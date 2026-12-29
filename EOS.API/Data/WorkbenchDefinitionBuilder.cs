@@ -142,12 +142,12 @@ public sealed class WorkbenchDefinitionBuilder(
         // 放在构造函数里缓存会让改完声明后链接目标仍停在进程启动时的那一份。
         var formOpenableModules = await formCapability.GetFormEnabledIdsAsync(token);
         var masterFields = await WorkbenchBrowseResolver.ResolveAsync(connection,
-            await ReadFields(connection, userId, master, master, canViewCost, canViewSecrecy, deniedMasterFields, token, orderByPhysicalColumns),
+            await ReadFields(connection, userId, master, master, canViewCost, canViewSecrecy, deniedMasterFields, token, orderByPhysicalColumns, moduleId),
             master, formOpenableModules, token);
         var detailFields = detail is null
             ? []
             : await WorkbenchBrowseResolver.ResolveAsync(connection,
-                await ReadFields(connection, userId, master, detail, canViewCost, canViewSecrecy, deniedDetailFields, token, orderByPhysicalColumns),
+                await ReadFields(connection, userId, master, detail, canViewCost, canViewSecrecy, deniedDetailFields, token, orderByPhysicalColumns, moduleId),
                 detail, formOpenableModules, token);
         var groupExpressions = await ReadGroupExpressionsAsync(connection, moduleId, token);
         // 版式段是模块级事实，随快照冻结；历史快照没有该段时按当前配置补读（含默认推导）
@@ -248,7 +248,7 @@ public sealed class WorkbenchDefinitionBuilder(
         // （迁移 321 删掉了那三个路由列；迁移 355 把能力从 appsettings 名单搬进 MODULES）。
         var formOpenableModules = await formCapability.GetFormEnabledIdsAsync(token);
         var masterFields=await WorkbenchBrowseResolver.ResolveAsync(connection,
-            await ReadFields(connection,userId,master,master,canViewCost,canViewSecrecy,deniedMasterFields,token,orderByPhysicalColumns),master,formOpenableModules,token);
+            await ReadFields(connection,userId,master,master,canViewCost,canViewSecrecy,deniedMasterFields,token,orderByPhysicalColumns,moduleId),master,formOpenableModules,token);
         var masterPkOrder=await WorkbenchSql.GetPrimaryKeyColumnsAsync(connection,null,master,token);
         // Business rule: a static mapping wins (it carries bill-number and offset-table config);
         // otherwise it is auto-registered from MODULES metadata.
@@ -280,7 +280,7 @@ public sealed class WorkbenchDefinitionBuilder(
         }
         WorkbenchDefinition definition=new(moduleId,title,master,detail,masterFields,
             detail is null?[]:await WorkbenchBrowseResolver.ResolveAsync(connection,
-                await ReadFields(connection,userId,master,detail,canViewCost,canViewSecrecy,deniedDetailFields,token,orderByPhysicalColumns),detail,formOpenableModules,token),NormalizeSort(defaultSort,master,masterFields),
+                await ReadFields(connection,userId,master,detail,canViewCost,canViewSecrecy,deniedDetailFields,token,orderByPhysicalColumns,moduleId),detail,formOpenableModules,token),NormalizeSort(defaultSort,master,masterFields),
             // HasAdd/HasEdit 在这里恒为 false：它由模块声明在请求期折叠（见 WorkbenchAccessPolicy.FoldRoutes）。
             // 写成推导值会让"能不能写"多出一处可能与声明不一致的真源——迁移 355 之后只剩 MODULES 两列一处。
             false,false,detailNoSave,
@@ -367,7 +367,7 @@ public sealed class WorkbenchDefinitionBuilder(
         var detailDfVerify="";
         if(definition.DetailTable is not null)
         {
-            var workbenchDetail=await ReadFields(connection,userId,definition.MasterTable,definition.DetailTable,canViewCost,canViewSecrecy,deniedDetailFields,token);
+            var workbenchDetail=await ReadFields(connection,userId,definition.MasterTable,definition.DetailTable,canViewCost,canViewSecrecy,deniedDetailFields,token,false,definition.ModuleId);
             var detailRows=await ReadFormFieldRows(connection,definition.MasterTable,definition.DetailTable,token,includeVirtual:true);
             var rowsByKey=new Dictionary<string,FormFieldRow>(StringComparer.OrdinalIgnoreCase);
             foreach(var row in detailRows) rowsByKey.TryAdd(row.Key,row);
@@ -671,6 +671,8 @@ public sealed class WorkbenchDefinitionBuilder(
                          WHEN col.CHARACTER_LENGTH_FLAG = 2 THEN col.MAX_LENGTH / 2
                          ELSE col.MAX_LENGTH END AS MAX_LENGTH,
                    f.FORM_OPTIONS AS FORM_OPTIONS,
+                   f.F_HELP AS F_HELP,f.PLACEHOLDER AS PLACEHOLDER,f.MIN_VALUE AS MIN_VALUE,f.MAX_VALUE AS MAX_VALUE,
+                   f.VERIFY_MESSAGE AS VERIFY_MESSAGE,f.REGEX_MESSAGE AS REGEX_MESSAGE,
                    col.TYPE_PRECISION AS TYPE_PRECISION,col.TYPE_SCALE AS TYPE_SCALE,
                    LTRIM(RTRIM(ISNULL(f.NUMERIC_ROLE,''))) AS NUMERIC_ROLE,
                    CAST(CASE WHEN col.COLUMN_NAME IS NULL THEN 0 ELSE 1 END AS bit) AS IS_PHYSICAL
@@ -753,7 +755,13 @@ public sealed class WorkbenchDefinitionBuilder(
             reader.GetBoolean(reader.GetOrdinal("IS_PHYSICAL")),
             reader.GetNullableInt32("TYPE_PRECISION"),
             reader.GetNullableInt32("TYPE_SCALE"),
-            reader.GetNullableString("NUMERIC_ROLE"));
+            reader.GetNullableString("NUMERIC_ROLE"),
+            reader.GetNullableString("F_HELP"),
+            reader.GetNullableString("PLACEHOLDER"),
+            reader.GetNullableString("MIN_VALUE"),
+            reader.GetNullableString("MAX_VALUE"),
+            reader.GetNullableString("VERIFY_MESSAGE"),
+            reader.GetNullableString("REGEX_MESSAGE"));
 
     /// <summary>Reads chooser data sources for all fields of the target table (FIELD_DATASOURCE, ordered by SERIAL_NO).</summary>
     private static async Task<Dictionary<string, IReadOnlyList<FormChooserRow>>> ReadChoosersByFieldAsync(
@@ -885,7 +893,7 @@ public sealed class WorkbenchDefinitionBuilder(
     /// 主键列不在此处补入：用户未勾选的主键列只用于行标识/子表关联，由查询层单独并入投影，
     /// 不参与渲染（行键与显示列元数据分离）。
     /// </summary>
-    private static async Task<IReadOnlyList<WorkbenchField>> ReadFields(SqlConnection connection,string userId,string masterTable,string targetTable,bool canViewCost,bool canViewSecrecy,IReadOnlySet<string> deniedFields,CancellationToken token,bool orderByPhysicalColumns=false)
+    private static async Task<IReadOnlyList<WorkbenchField>> ReadFields(SqlConnection connection,string userId,string masterTable,string targetTable,bool canViewCost,bool canViewSecrecy,IReadOnlySet<string> deniedFields,CancellationToken token,bool orderByPhysicalColumns=false,int moduleId=0)
     {
         const string sql="""
             WITH UserFields AS (
@@ -893,8 +901,12 @@ public sealed class WorkbenchDefinitionBuilder(
               WHERE USER_ID=@UserId AND T_ID=@MasterTable AND T_ID_R=@TargetTable
             ), HasConfig AS (SELECT CASE WHEN EXISTS(SELECT 1 FROM UserFields) THEN 1 ELSE 0 END Value)
             SELECT f.F_ID,COALESCE(NULLIF(NULLIF(NULLIF(LTRIM(RTRIM(f.F_DESC)),''),'NULL'),'&nbsp;'),LTRIM(RTRIM(f.F_ID))),COALESCE(f.F_TYPE,'nvarchar'),
-                   COALESCE(u.F_WIDTH,f.DISPLAY_LENGTH,100),NULLIF(LTRIM(RTRIM(f.ITEM_ALIGN)),''),CAST(CASE WHEN EXISTS(SELECT 1 FROM sys.indexes i2 JOIN sys.index_columns ic2 ON i2.object_id=ic2.object_id AND i2.index_id=ic2.index_id JOIN sys.columns c2 ON ic2.object_id=c2.object_id AND ic2.column_id=c2.column_id JOIN sys.tables t3 ON i2.object_id=t3.object_id JOIN sys.schemas s3 ON t3.schema_id=s3.schema_id WHERE s3.name=N'dbo' AND t3.name=@TargetTable AND i2.is_primary_key=1 AND c2.name=f.F_ID) THEN 1 ELSE 0 END AS bit),CAST(COALESCE(f.IS_QUERY,1) AS bit),CAST(COALESCE(f.IS_COST,0) AS bit),CAST(COALESCE(f.IS_SECRECY,0) AS bit),COALESCE(NULLIF(f.HEADER_ALIGN,''),'center'),f.DISPLAY_FORMAT,f.BROWSE_URL,f.BROWSE_M_IDX,CAST(COALESCE(f.IS_VIRTUAL,0) AS bit),f.VIRTUAL_EXP,f.CONVERT_FUNCTION
+                   COALESCE(u.F_WIDTH,f.DISPLAY_LENGTH,100),NULLIF(LTRIM(RTRIM(f.ITEM_ALIGN)),''),CAST(CASE WHEN EXISTS(SELECT 1 FROM sys.indexes i2 JOIN sys.index_columns ic2 ON i2.object_id=ic2.object_id AND i2.index_id=ic2.index_id JOIN sys.columns c2 ON ic2.object_id=c2.object_id AND ic2.column_id=c2.column_id JOIN sys.tables t3 ON i2.object_id=t3.object_id JOIN sys.schemas s3 ON t3.schema_id=s3.schema_id WHERE s3.name=N'dbo' AND t3.name=@TargetTable AND i2.is_primary_key=1 AND c2.name=f.F_ID) THEN 1 ELSE 0 END AS bit),CAST(COALESCE(f.IS_QUERY,1) AS bit),CAST(COALESCE(f.IS_COST,0) AS bit),CAST(COALESCE(f.IS_SECRECY,0) AS bit),COALESCE(NULLIF(f.HEADER_ALIGN,''),'center'),f.DISPLAY_FORMAT,f.BROWSE_URL,f.BROWSE_M_IDX,CAST(COALESCE(f.IS_VIRTUAL,0) AS bit),f.VIRTUAL_EXP,f.CONVERT_FUNCTION,
+                   l.CELL_GROUP,CAST(ISNULL(l.CELL_ROLE,0) AS int),l.CELL_TITLE
             FROM dbo.FIELDS f WITH (NOLOCK) CROSS JOIN HasConfig h LEFT JOIN UserFields u ON u.F_ID=f.F_ID
+            LEFT JOIN (SELECT LTRIM(RTRIM(F_ID)) AS F_ID,LTRIM(RTRIM(ISNULL(CELL_GROUP,''))) AS CELL_GROUP,CELL_ROLE,LTRIM(RTRIM(ISNULL(CELL_TITLE,''))) AS CELL_TITLE
+                       FROM dbo.MODULE_FORM_LAYOUT WITH (NOLOCK)
+                       WHERE M_IDX=@ModuleId AND LTRIM(RTRIM(T_ID))=@TargetTable) l ON l.F_ID=LTRIM(RTRIM(f.F_ID))
             LEFT JOIN sys.objects po ON po.name=@TargetTable AND po.type IN ('U','V')
                  AND po.schema_id=SCHEMA_ID(N'dbo')
             LEFT JOIN sys.columns pc ON pc.object_id=po.object_id AND pc.name=f.F_ID
@@ -918,11 +930,11 @@ public sealed class WorkbenchDefinitionBuilder(
                           ELSE COALESCE(u.F_IDX,COALESCE(f.VERIFY_INDEX,999)) END,
                      f.F_ID OPTION (OPTIMIZE FOR UNKNOWN);
             """;
-        await using var command=new SqlCommand(sql,connection);command.Parameters.Add("@UserId",SqlDbType.NChar,10).Value=userId.Trim();command.Parameters.Add("@MasterTable",SqlDbType.VarChar,100).Value=masterTable;command.Parameters.Add("@TargetTable",SqlDbType.VarChar,100).Value=targetTable;command.Parameters.Add("@OrderByPhysicalColumns",SqlDbType.Bit).Value=orderByPhysicalColumns;
+        await using var command=new SqlCommand(sql,connection);command.Parameters.Add("@UserId",SqlDbType.NChar,10).Value=userId.Trim();command.Parameters.Add("@MasterTable",SqlDbType.VarChar,100).Value=masterTable;command.Parameters.Add("@TargetTable",SqlDbType.VarChar,100).Value=targetTable;command.Parameters.Add("@OrderByPhysicalColumns",SqlDbType.Bit).Value=orderByPhysicalColumns;command.Parameters.Add("@ModuleId",SqlDbType.Int).Value=moduleId;
         var fields=new List<WorkbenchField>();
         await using(var reader=await command.ExecuteReaderAsync(token))
         {
-            while(await reader.ReadAsync(token)){var key=reader.GetString(0).Trim();if(WorkbenchSql.Identifier.IsMatch(key)&&!deniedFields.Contains(key)&&(canViewCost||!reader.GetBoolean(7))&&(canViewSecrecy||!reader.GetBoolean(8))){var isVirtual=reader.GetBoolean(13);var virtualExpression=reader.IsDBNull(14)?null:reader.GetString(14).Trim();var convertFunction=reader.IsDBNull(15)?null:reader.GetString(15).Trim();fields.Add(new(key,reader.GetString(1).Trim(),reader.GetString(2).Trim(),Math.Clamp(reader.GetInt32(3),40,300),reader.IsDBNull(4)?null:reader.GetString(4).Trim(),reader.GetBoolean(5),true,isVirtual?false:reader.GetBoolean(6),reader.GetString(9),reader.IsDBNull(10)?null:reader.GetString(10),reader.IsDBNull(11)?null:reader.GetString(11),reader.IsDBNull(12)?null:reader.GetInt32(12),isVirtual,virtualExpression,convertFunction));}}
+            while(await reader.ReadAsync(token)){var key=reader.GetString(0).Trim();if(WorkbenchSql.Identifier.IsMatch(key)&&!deniedFields.Contains(key)&&(canViewCost||!reader.GetBoolean(7))&&(canViewSecrecy||!reader.GetBoolean(8))){var isVirtual=reader.GetBoolean(13);var virtualExpression=reader.IsDBNull(14)?null:reader.GetString(14).Trim();var convertFunction=reader.IsDBNull(15)?null:reader.GetString(15).Trim();fields.Add(new(key,reader.GetString(1).Trim(),reader.GetString(2).Trim(),Math.Clamp(reader.GetInt32(3),40,300),reader.IsDBNull(4)?null:reader.GetString(4).Trim(),reader.GetBoolean(5),true,isVirtual?false:reader.GetBoolean(6),reader.GetString(9),reader.IsDBNull(10)?null:reader.GetString(10),reader.IsDBNull(11)?null:reader.GetString(11),reader.IsDBNull(12)?null:reader.GetInt32(12),isVirtual,virtualExpression,convertFunction,CellGroup:reader.IsDBNull(16)?null:reader.GetString(16).Trim(),CellRole:reader.IsDBNull(17)?0:reader.GetInt32(17),CellTitle:reader.IsDBNull(18)?null:reader.GetString(18).Trim()));}}
         }
         var virtualFields=fields.Where(field=>field.IsVirtual).ToList();
         if(virtualFields.Count>0)

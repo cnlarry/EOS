@@ -121,7 +121,19 @@ public sealed record FieldAdminInput(
     /// <summary>虚拟表达式：null = 本次不改，空串 = 清空，非空 = 设为该值（须字段为虚拟字段）。</summary>
     string? VirtualExpression = null,
     /// <summary>受控转换函数名：null = 本次不改，空串 = 清空，非空 = 须在注册表内。</summary>
-    string? ConvertFunction = null);
+    string? ConvertFunction = null,
+    /// <summary>终端录入帮助（FIELDS.F_HELP）：随表单定义下发，显示在主表字段标签后的 "?"。</summary>
+    string? Help = null,
+    /// <summary>输入框占位提示（FIELDS.PLACEHOLDER）。</summary>
+    string? Placeholder = null,
+    /// <summary>允许的最小值（FIELDS.MIN_VALUE），仅数值/日期字段成立。</summary>
+    string? MinValue = null,
+    /// <summary>允许的最大值（FIELDS.MAX_VALUE），仅数值/日期字段成立。</summary>
+    string? MaxValue = null,
+    /// <summary>必填失败提示文案（FIELDS.VERIFY_MESSAGE）。</summary>
+    string? VerifyMessage = null,
+    /// <summary>正则失败提示文案（FIELDS.REGEX_MESSAGE）。</summary>
+    string? RegexMessage = null);
 
 public sealed record FieldAdminMetadata(
     string TableId,

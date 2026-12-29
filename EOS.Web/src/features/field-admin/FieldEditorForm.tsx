@@ -85,6 +85,16 @@ export interface FieldInput {
   virtualExpression?: string | null
   /** 受控转换函数名：空串 = 清空，null/缺省 = 本次不改。 */
   convertFunction?: string | null
+  /** 字段帮助（F_HELP）：随表单定义下发，显示在主表字段标签后的 "?"。 */
+  help: string | null
+  /** 输入框占位提示（PLACEHOLDER）。 */
+  placeholder: string | null
+  /** 允许的最小值/最大值（MIN_VALUE / MAX_VALUE，仅数值/日期字段）。 */
+  minValue: string | null
+  maxValue: string | null
+  /** 必填/正则失败提示文案（VERIFY_MESSAGE / REGEX_MESSAGE）。 */
+  verifyMessage: string | null
+  regexMessage: string | null
 }
 
 export interface FieldMeta extends FieldInput {
@@ -221,6 +231,8 @@ function emptyDraft(tableId: string): FieldMeta {
     browseUrl: null, browseModuleId: null, onlyChoose: false, chooseMultiple: false, choosePage: null,
     choosers: emptyChoosers(),
     options: null,
+    help: null,
+    placeholder: null, minValue: null, maxValue: null, verifyMessage: null, regexMessage: null,
     isVirtual: false, virtualExpression: null, canCopy: true, isAutoIncrement: false, convertFunction: null,
     lastUpdatedBy: null, lastUpdatedAt: null,
   }
@@ -692,6 +704,73 @@ export function FieldEditorForm({ mode, tableId, fieldKey, endpoints, onCancel, 
                       <div className="col-12">
                         <label className="form-label">下拉选项（FORM_OPTIONS）</label>
                         <input className="form-control" value={draft.options ?? ''} disabled={locked} placeholder="如 O=外含税;I=内含税;N=不含税；有值即渲染下拉框；标签末尾加 ! 表示可见但不可选（未实现的档位）" onChange={event => setDraft({ ...draft, options: event.target.value || null })} />
+                      </div>
+                      <div className="col-12">
+                        <label className="form-label" htmlFor="field-help">字段帮助（F_HELP）</label>
+                        <textarea
+                          id="field-help"
+                          className="form-control"
+                          rows={2}
+                          value={draft.help ?? ''}
+                          disabled={locked}
+                          placeholder="显示在统一表单主表字段名后的 ? 帮助；纯文本，最多 1000 字"
+                          onChange={event => setDraft({ ...draft, help: event.target.value || null })}
+                        />
+                      </div>
+                      <div className="col-12">
+                        <label className="form-label" htmlFor="field-placeholder">占位提示（PLACEHOLDER）</label>
+                        <input
+                          id="field-placeholder"
+                          className="form-control"
+                          value={draft.placeholder ?? ''}
+                          disabled={locked}
+                          placeholder="输入框灰字示例；下拉字段作为空项标签（最多 200 字）"
+                          onChange={event => setDraft({ ...draft, placeholder: event.target.value || null })}
+                        />
+                      </div>
+                      <div className="col-md-6">
+                        <label className="form-label" htmlFor="field-min-value">最小值（MIN_VALUE）</label>
+                        <input
+                          id="field-min-value"
+                          className="form-control"
+                          value={draft.minValue ?? ''}
+                          disabled={locked}
+                          placeholder="仅数值/日期字段：如 0 或 2026-01-01"
+                          onChange={event => setDraft({ ...draft, minValue: event.target.value || null })}
+                        />
+                      </div>
+                      <div className="col-md-6">
+                        <label className="form-label" htmlFor="field-max-value">最大值（MAX_VALUE）</label>
+                        <input
+                          id="field-max-value"
+                          className="form-control"
+                          value={draft.maxValue ?? ''}
+                          disabled={locked}
+                          placeholder="如 100 或 2026-12-31"
+                          onChange={event => setDraft({ ...draft, maxValue: event.target.value || null })}
+                        />
+                      </div>
+                      <div className="col-md-6">
+                        <label className="form-label" htmlFor="field-verify-message">必填失败提示（VERIFY_MESSAGE）</label>
+                        <input
+                          id="field-verify-message"
+                          className="form-control"
+                          value={draft.verifyMessage ?? ''}
+                          disabled={locked}
+                          placeholder="留空使用系统默认文案"
+                          onChange={event => setDraft({ ...draft, verifyMessage: event.target.value || null })}
+                        />
+                      </div>
+                      <div className="col-md-6">
+                        <label className="form-label" htmlFor="field-regex-message">正则失败提示（REGEX_MESSAGE）</label>
+                        <input
+                          id="field-regex-message"
+                          className="form-control"
+                          value={draft.regexMessage ?? ''}
+                          disabled={locked}
+                          placeholder="留空使用系统默认文案"
+                          onChange={event => setDraft({ ...draft, regexMessage: event.target.value || null })}
+                        />
                       </div>
                       <div className="col-12 d-flex gap-4">
                         <label className="form-check">

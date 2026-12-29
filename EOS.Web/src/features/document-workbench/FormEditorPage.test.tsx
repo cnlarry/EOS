@@ -682,11 +682,11 @@ describe('FormEditorPage', () => {
     expect(inputs.find(input => input.value.startsWith('2026-08-10'))).toBeTruthy()
   })
 
-  it('明细网格显示序号与操作列', async () => {
+  it('明细网格显示序号列、不设行内操作列', async () => {
     renderEditor('/workbench/1209/edit/P1/A')
     await waitFor(() => expect(screen.getByRole('button', { name: '保存' })).toBeInTheDocument())
     expect(screen.getByText('序号')).toBeInTheDocument()
-    expect(screen.getByText('操作')).toBeInTheDocument()
+    expect(screen.queryByText('操作')).not.toBeInTheDocument()
     expect(screen.getByText('1')).toBeInTheDocument()
   })
 
@@ -888,7 +888,7 @@ describe('FormEditorPage', () => {
     fireEvent.click(screen.getByRole('button', { name: '保存' }))
     await waitFor(() => expect(screen.getByText(/数据校验未通过/)).toBeInTheDocument())
     expect(screen.getByText('该字段不能为空。')).toBeInTheDocument()
-    expect(apiClientMock.post).not.toHaveBeenCalled()
+    expect(apiClientMock.post).not.toHaveBeenCalledWith('/document-workbench/1209/record', expect.anything())
   })
 
   it('新增保存成功后进入浏览态', async () => {
@@ -982,15 +982,15 @@ describe('FormEditorPage', () => {
     await waitFor(() => expect(screen.getByText('请先填写主表字段：PRO_NO，再新增明细。')).toBeInTheDocument())
   })
 
-  it('新增与删除明细行', async () => {
+  it('新增与删除所选明细行', async () => {
     const { container } = renderEditor('/workbench/1209/new')
     await waitFor(() => expect(screen.getByRole('button', { name: '保存' })).toBeInTheDocument())
     fireEvent.change(masterInputs(container)[0], { target: { value: 'P9' } })
     fireEvent.click(screen.getByRole('button', { name: '新增一行' }))
-    // Row delete uses an icon button (aria-label 删除第N行)
-    await waitFor(() => expect(screen.getAllByRole('button', { name: '删除第1行' })).toHaveLength(1))
-    fireEvent.click(screen.getByRole('button', { name: '删除第1行' }))
-    await waitFor(() => expect(screen.queryByRole('button', { name: '删除第1行' })).not.toBeInTheDocument())
+    await waitFor(() => expect(container.querySelectorAll('.erp-detail-grid tbody tr:not(.erp-detail-filler)')).toHaveLength(1))
+    fireEvent.click(screen.getByRole('checkbox', { name: '选择第1行' }))
+    fireEvent.click(screen.getByRole('button', { name: /删除所选/ }))
+    await waitFor(() => expect(container.querySelectorAll('.erp-detail-grid tbody tr:not(.erp-detail-filler)')).toHaveLength(0))
   })
 
   it('新增明细行预填主表同名值', async () => {
@@ -1299,9 +1299,12 @@ describe('FormEditorPage', () => {
     fireEvent.change(detailInputs()[1], { target: { value: '100' } })  // PRICE
     fireEvent.change(detailInputs()[3], { target: { value: 'O' } })    // TAX_TYPE
     fireEvent.change(detailInputs()[2], { target: { value: '13' } })   // TAX_RATE
-    await waitFor(() => expect(detailInputs()[5].value).toBe('1000'))  // AMOUNT 预览
-    expect(detailInputs()[6].value).toBe('130')                        // TAX_SUM 预览
-    expect(detailInputs()[7].value).toBe('1130')                       // AMOUNT_TAX 预览
+    const staticText = (key: string) => container.querySelector(
+      `.erp-detail-grid tbody tr:not(.erp-detail-filler) td[data-col-id="${key}"]`,
+    )?.textContent ?? ''
+    await waitFor(() => expect(staticText('AMOUNT')).toMatch(/1[,.]?000/))  // AMOUNT 预览（只读格静态展示）
+    expect(staticText('TAX_SUM')).toMatch(/130/)                            // TAX_SUM 预览
+    expect(staticText('AMOUNT_TAX')).toMatch(/1[,.]?130/)                   // AMOUNT_TAX 预览
     // 主表金额汇总预览（明细走汇总时主表金额列强制只读，预览值写入 disabled input）
     const masterAmount = Array.from(container.querySelectorAll<HTMLInputElement>('.erp-form-grid input.form-control'))
       .find(input => input.value === '1000')

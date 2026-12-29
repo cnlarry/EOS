@@ -1,4 +1,4 @@
-import type { CSSProperties } from 'react'
+import { useState, type CSSProperties } from 'react'
 import type { FormDefinition } from './formDefinition'
 import { formatFieldValue } from './fieldFormat'
 import { buildLifecycleGroups, type LifecycleFieldLike, type LifecycleGroup } from './lifecycleGroups'
@@ -13,10 +13,43 @@ import { LIFECYCLE_KEYS, LIFECYCLE_PREFIXES } from './lifecycleKeys'
  * 两者都只消费 `FormDefinition.lifecycleFields`（浏览态才有值），不读版式行；
  * 没有结案能力的模块（`hasFinishCapability = false`）只出批核状态、底部三组。
  */
+export interface LifecycleHistoryEntry {
+  kind: string
+  occurredAt: string | null
+  action: string | null
+  actor: string | null
+  summary: string | null
+  success: boolean
+  errorCode: string | null
+}
+
 export interface LifecycleDisplayProps {
   form: FormDefinition
   master?: Record<string, unknown> | null
   flowInProgress?: boolean
+  /** 状态徽标悬停历史：由页面在首次悬停时按需拉取 */
+  history?: LifecycleHistoryEntry[] | null
+  historyLoading?: boolean
+  onHistoryOpen?: () => void
+}
+
+const HISTORY_ACTION_LABELS: Record<string, string> = {
+  INSERT: '新增',
+  UPDATE: '修改',
+  DELETE: '删除',
+  APPROVE: '批核',
+  DEAPPROVE: '解批',
+  ENDCASE: '结案',
+  UNENDCASE: '取消结案',
+  ACTION_CONFIRM: '确认操作',
+  CREATE: '新增',
+  SAVE: '保存',
+}
+
+function historyActionLabel(entry: LifecycleHistoryEntry): string {
+  const action = (entry.action ?? '').trim()
+  if (!action) return entry.kind === 'approval' ? '审批' : '操作'
+  return HISTORY_ACTION_LABELS[action.toUpperCase()] ?? action
 }
 
 /** 能力判定与 `formToolbar` 的结案按钮显隐同源；`hasFinishCapability` 缺省时向字段/记录值回退。 */
@@ -67,7 +100,8 @@ function statusTitle(text: string, person: string, date: string): string {
  * 工具栏右侧状态：批核 / 结案各一枚徽标。
  * 无结案能力时只渲染批核；记录尚未到达时不猜状态（避免先显示"未批核"再翻成"已批核"）。
  */
-export function LifecycleStatusBar({ form, master, flowInProgress = false }: LifecycleDisplayProps) {
+export function LifecycleStatusBar({ form, master, flowInProgress = false, history = null, historyLoading = false, onHistoryOpen }: LifecycleDisplayProps) {
+  const [historyOpen, setHistoryOpen] = useState(false)
   if (!master) return null
   const { hasApprove, hasFinish } = lifecycleCapabilities(form, master)
   const showApprove = hasApprove && master[LIFECYCLE_KEYS.approved] !== undefined
@@ -98,8 +132,24 @@ export function LifecycleStatusBar({ form, master, flowInProgress = false }: Lif
     dateOf(closeGroup, master),
   )
 
+  const openHistory = () => {
+    setHistoryOpen(true)
+    onHistoryOpen?.()
+  }
+
   return (
-    <div className="erp-doc-status" role="status" aria-label="单据状态">
+    <div
+      className="erp-doc-status"
+      role="status"
+      aria-label="单据状态"
+      tabIndex={0}
+      onMouseEnter={openHistory}
+      onMouseLeave={() => setHistoryOpen(false)}
+      onFocus={openHistory}
+      onBlur={event => {
+        if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setHistoryOpen(false)
+      }}
+    >
       {showApprove ? (
         <span className={`badge erp-doc-status-badge ${approveClass}`} title={approveTitle}>
           <span className="erp-doc-status-dot" aria-hidden="true" />
@@ -111,6 +161,30 @@ export function LifecycleStatusBar({ form, master, flowInProgress = false }: Lif
           <span className="erp-doc-status-dot" aria-hidden="true" />
           {finishText}
         </span>
+      ) : null}
+      {historyOpen ? (
+        <div className="erp-doc-history-popover" role="note" aria-label="单据历史" onClick={event => event.stopPropagation()}>
+          <div className="erp-doc-history-title">单据历史</div>
+          {historyLoading && !history?.length ? <div className="erp-doc-history-empty">正在加载…</div> : null}
+          {!historyLoading && history && history.length === 0 ? <div className="erp-doc-history-empty">暂无历史记录。</div> : null}
+          {history && history.length > 0 ? (
+            <ol className="erp-doc-history-list">
+              {history.map((entry, index) => (
+                <li key={`${entry.occurredAt ?? ''}-${entry.action ?? ''}-${index}`} className={`erp-doc-history-item${entry.success ? '' : ' is-failed'}`}>
+                  <div className="erp-doc-history-head">
+                    <span className="erp-doc-history-action">{historyActionLabel(entry)}</span>
+                    <span className="erp-doc-history-time">{entry.occurredAt ?? ''}</span>
+                  </div>
+                  <div className="erp-doc-history-meta">
+                    {entry.actor ? <span>{entry.actor}</span> : null}
+                    {!entry.success ? <span className="text-danger">{entry.errorCode ? `失败（${entry.errorCode}）` : '失败'}</span> : null}
+                  </div>
+                  {entry.summary ? <div className="erp-doc-history-summary">{entry.summary}</div> : null}
+                </li>
+              ))}
+            </ol>
+          ) : null}
+        </div>
       ) : null}
     </div>
   )

@@ -1,6 +1,7 @@
 using EOS.API.Data;
 using EOS.API.Data.DocumentActions;
 using EOS.API.Data.Workbench;
+using EOS.API.Features.Assistant.Tools;
 using EOS.API.Errors;
 using EOS.API.Models;
 using EOS.API.Security;
@@ -11,7 +12,7 @@ using Microsoft.Data.SqlClient;
 namespace EOS.API.Controllers;
 
 [ApiController, Authorize, Route("api/v1/document-workbench/{moduleId:int}")]
-public sealed class DocumentWorkbenchController(DocumentWorkbenchRepository repository, WorkbenchChooserService chooser, WorkbenchAccessPolicy policy, WorkbenchAuditWriter auditWriter, DocumentActionExecutor documentActions, EOS.API.Security.CurrentUserContext userContext, ChooserMemoryRepository chooserMemory, NumericContextReader numericContext, ILogger<DocumentWorkbenchController> logger) : ControllerBase
+public sealed class DocumentWorkbenchController(DocumentWorkbenchRepository repository, WorkbenchChooserService chooser, WorkbenchAccessPolicy policy, WorkbenchAuditWriter auditWriter, DocumentActionExecutor documentActions, EOS.API.Security.CurrentUserContext userContext, ChooserMemoryRepository chooserMemory, NumericContextReader numericContext, DbConnectionFactory connections, IRecordHistoryGateway recordHistory, ILogger<DocumentWorkbenchController> logger) : ControllerBase
 {
     /// <summary>当前请求的用户号（授权判定与数据装配的主体）。</summary>
     private string? UserId => User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;
@@ -104,6 +105,81 @@ public sealed class DocumentWorkbenchController(DocumentWorkbenchRepository repo
         var granted=access.Value!;
         var result=await repository.GetRecordAsync(granted.Definition,granted.Form,keyValues,granted.Rights.DataFilter,token);
         return MapReadResult(result);
+    }
+
+    /// <summary>新增/复制表单：预占一个真实单号（同一用户+模块复用未过期预占；无自动单号规则返回 number=null）。</summary>
+    /// <summary>
+    /// 单据生命周期历史（浏览态状态徽标悬停下拉）：先按当前权限读取记录校验数据范围（越权/不存在 404），
+    /// 再合并审批时间线（工作流引擎）与审计操作记录（AUDIT_EVENT，工作台单据资源），按时间倒序返回。
+    /// </summary>
+    [HttpGet("history")]
+    public async Task<IActionResult> History(int moduleId,[FromQuery]string key,CancellationToken token=default)
+    {
+        var access=await policy.AuthorizeFormAsync(UserId,moduleId,"view",token);
+        if(!access.Allowed)access=await policy.AuthorizeFormAsync(UserId,moduleId,"edit",token);
+        if(!access.Allowed)return NotFound();
+        var keyValues=ParseKey(key);
+        if(keyValues is null)return BadRequest(ApiProblem.Create(StatusCodes.Status400BadRequest,"INVALID_RECORD_KEY","key 必须是主键值数组的 JSON 编码（如 [\"A\",\"B\"]）。"));
+        var granted=access.Value!;
+        var record=await repository.GetRecordAsync(granted.Definition,granted.Form,keyValues,granted.Rights.DataFilter,token);
+        if(record.Status is not RecordAccessStatus.Ok)return NotFound();
+        var approvals=await recordHistory.GetApprovalHistoryAsync(moduleId,granted.Definition.MasterPkOrder,keyValues,token);
+        var activities=await recordHistory.GetRecentActivityAsync(moduleId,keyValues,200,3650,token);
+        var entries=new List<RecordHistoryEntry>();
+        foreach(var activity in activities)
+        {
+            entries.Add(new RecordHistoryEntry(
+                "activity",
+                activity.OccurredAt,
+                activity.Action,
+                activity.Actor,
+                activity.Summary,
+                activity.Success,
+                activity.ErrorCode));
+        }
+        foreach(var approval in approvals)
+        {
+            var summary=string.Join(" · ",new[]{approval.State,approval.Message}.Where(text=>!string.IsNullOrWhiteSpace(text)));
+            entries.Add(new RecordHistoryEntry(
+                "approval",
+                approval.Date,
+                string.IsNullOrWhiteSpace(approval.StepDesc)?approval.Step:approval.StepDesc,
+                approval.Approver,
+                string.IsNullOrWhiteSpace(summary)?null:summary,
+                true,
+                null));
+        }
+        var ordered=entries.OrderByDescending(entry=>entry.OccurredAt??string.Empty,StringComparer.Ordinal).ToList();
+        return Ok(new{entries=ordered});
+    }
+
+    [HttpPost("reserve-number")]
+    public async Task<IActionResult> ReserveNumber(int moduleId,CancellationToken token=default)
+    {
+        var access=await policy.AuthorizeFormAsync(UserId,moduleId,"new",token);
+        if(!access.Allowed)return Denied(access.Denial!);
+        var reservation=await DocumentNumberReservationService.ReserveAsync(connections,access.Value!.Definition,UserId!,token);
+        return Ok(new {
+            number=reservation?.Number,
+            billField=reservation?.BillField,
+            billTypeField=reservation?.BillTypeField,
+            billType=reservation?.BillType,
+            expiresAt=reservation?.ExpiresAt
+        });
+    }
+
+    [HttpPost("release-number")]
+    public async Task<IActionResult> ReleaseNumber(int moduleId,[FromBody]ReleaseNumberRequest? request,CancellationToken token=default)
+    {
+        var access=await policy.AuthorizeFormAsync(UserId,moduleId,"new",token);
+        if(!access.Allowed)return Denied(access.Denial!);
+        if(request is null||string.IsNullOrWhiteSpace(request.Number))
+        {
+            await DocumentNumberReservationService.ReleaseAsync(connections,access.Value!.Definition,UserId!,null,token);
+            return NoContent();
+        }
+        await DocumentNumberReservationService.ReleaseAsync(connections,access.Value!.Definition,UserId!,request.Number,token);
+        return NoContent();
     }
 
     [HttpPost("record")]

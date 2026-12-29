@@ -173,6 +173,83 @@
       "input": "2026-08-23",
       "expectedCode": "ok",
       "expectedValue": "2026-08-23"
+    },
+    {
+      "name": "必填失败文案取 VERIFY_MESSAGE",
+      "field": { "key": "A", "dataType": "nvarchar", "isRequired": true, "verifyMessage": "请填写单号" },
+      "input": "   ",
+      "expectedCode": "REQUIRED_FIELD_MISSING",
+      "expectedMessage": "请填写单号"
+    },
+    {
+      "name": "正则失败文案取 REGEX_MESSAGE",
+      "field": { "key": "A", "dataType": "nvarchar", "regex": "^\\d{4}$", "regexMessage": "必须是四位数字" },
+      "input": "abcd",
+      "expectedCode": "REGEX_MISMATCH",
+      "expectedMessage": "必须是四位数字"
+    },
+    {
+      "name": "数值低于最小值拒绝",
+      "field": { "key": "N", "dataType": "decimal", "minValue": "0" },
+      "input": "-1",
+      "expectedCode": "RANGE_VIOLATION",
+      "expectedMessage": "不得小于 0。"
+    },
+    {
+      "name": "数值高于最大值拒绝",
+      "field": { "key": "N", "dataType": "decimal", "maxValue": "10" },
+      "input": "10.5",
+      "expectedCode": "RANGE_VIOLATION",
+      "expectedMessage": "不得大于 10。"
+    },
+    {
+      "name": "数值在区间内放行",
+      "field": { "key": "N", "dataType": "int", "minValue": "0", "maxValue": "10" },
+      "input": "5",
+      "expectedCode": "ok",
+      "expectedValue": "5"
+    },
+    {
+      "name": "整数低于最小值拒绝",
+      "field": { "key": "N", "dataType": "int", "minValue": "1" },
+      "input": "0",
+      "expectedCode": "RANGE_VIOLATION",
+      "expectedMessage": "不得小于 1。"
+    },
+    {
+      "name": "日期早于最小值拒绝",
+      "field": { "key": "D", "dataType": "date", "minValue": "2026-01-01" },
+      "input": "2025-12-31",
+      "expectedCode": "RANGE_VIOLATION",
+      "expectedMessage": "不得早于 2026-01-01。"
+    },
+    {
+      "name": "日期晚于最大值拒绝",
+      "field": { "key": "D", "dataType": "date", "maxValue": "2026-12-31" },
+      "input": "2027-01-01",
+      "expectedCode": "RANGE_VIOLATION",
+      "expectedMessage": "不得晚于 2026-12-31。"
+    },
+    {
+      "name": "日期时间在区间内放行",
+      "field": { "key": "D", "dataType": "datetime", "minValue": "2026-01-01 00:00:00", "maxValue": "2026-12-31 23:59:59" },
+      "input": "2026-06-01T12:00:00",
+      "expectedCode": "ok",
+      "expectedValue": "2026-06-01T12:00:00"
+    },
+    {
+      "name": "下拉选项值在范围内放行",
+      "field": { "key": "O", "dataType": "nvarchar", "options": [{ "value": "O" }, { "value": "I" }] },
+      "input": "O",
+      "expectedCode": "ok",
+      "expectedValue": "O"
+    },
+    {
+      "name": "下拉选项值不在范围内拒绝",
+      "field": { "key": "O", "dataType": "nvarchar", "options": [{ "value": "O" }, { "value": "I" }] },
+      "input": "X",
+      "expectedCode": "INVALID_OPTION",
+      "expectedMessage": "内容不在下拉选项范围内。"
     }
   ]
 }

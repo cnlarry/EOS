@@ -30,7 +30,7 @@ function fieldInput(overrides: Partial<FieldInput> = {}): FieldInput {
     isCost: false, isSecrecy: false, defaultValue: null, verifyIndex: null, regex: null, remark: null,
     browseUrl: null, browseModuleId: null, onlyChoose: false, chooseMultiple: false, choosePage: null,
     choosers: [], canCopy: true,
-    options: null, ...overrides,
+    options: null, help: null, placeholder: null, minValue: null, maxValue: null, verifyMessage: null, regexMessage: null, ...overrides,
   }
 }
 

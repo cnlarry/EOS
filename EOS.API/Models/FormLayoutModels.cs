@@ -27,7 +27,8 @@ public sealed record FormLayoutRow(
     string? SectionId,
     string? CellGroup,
     int CellRole,
-    bool Hidden);
+    bool Hidden,
+    string? CellTitle = null);
 
 /// <summary>明细字段的版式行：明细是网格，只消费列顺序与列显隐。</summary>
 public sealed record FormDetailLayoutRow(string Key, int OrderNo, bool Hidden);

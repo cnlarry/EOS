@@ -3,6 +3,8 @@ import { Button } from '../../components/ui/Button'
 import { IconListDetails } from '@tabler/icons-react'
 import type { FormFieldDefinition } from './formDefinition'
 import { fieldVariant, isFullWidthField, type FieldVariant } from './formFieldKind'
+import { FieldHelp } from './FieldHelp'
+import { AreaCascade } from './AreaCascade'
 import { formatFieldValue } from './fieldFormat'
 import { canonicalizeDecimalValue } from './formEditorUtils'
 import { fromDateTimeControlValue, toDateTimeControlValue } from './dateTimeValue'
@@ -59,6 +61,7 @@ function TextControl({ field, value, disabled, onChange, onBlur, error }: Contro
       // 格式要求用控件自身的 pattern 表达，不在下方另起一行显示正则文本：
       // 浏览器可据此原生长度/格式提示，正则细节不外显到界面上
       pattern={field.regex ?? undefined}
+      placeholder={field.placeholder ?? undefined}
       disabled={disabled}
       onChange={event => onChange(event.target.value)}
       onBlur={onBlur}
@@ -87,6 +90,7 @@ function DecimalControl({ field, value, disabled, onChange, onBlur, error }: Con
       className={controlClassName(error)}
       value={value}
       maxLength={field.maxLength ?? undefined}
+      placeholder={field.placeholder ?? undefined}
       disabled={disabled}
       onChange={event => onChange(event.target.value)}
       onBlur={handleBlur}
@@ -132,6 +136,7 @@ function TextareaControl({ field, value, disabled, onChange, onBlur, error }: Co
       style={{ minHeight: `${rowSpan * 26}px` }}
       value={value}
       maxLength={field.maxLength ?? undefined}
+      placeholder={field.placeholder ?? undefined}
       disabled={disabled}
       onChange={event => onChange(event.target.value)}
       onBlur={onBlur}
@@ -148,7 +153,7 @@ function SelectControl({ field, value, disabled, onChange, onBlur, error }: Cont
       onChange={event => onChange(event.target.value)}
       onBlur={onBlur}
     >
-      {value === '' ? <option value="">请选择</option> : null}
+      {value === '' ? <option value="">{field.placeholder || '请选择'}</option> : null}
       {field.options.map(option => (
         <option key={option.value} value={option.value} disabled={option.disabled === true}>{option.label}</option>
       ))}
@@ -213,6 +218,8 @@ export function FormFieldRenderer({ field, value, error, onChange, onChoose, onF
         {display || '—'}
       </span>
     )
+  } else if (field.area) {
+    control = <AreaCascade value={value} onChange={onChange} disabled={disabled} />
   } else {
     control = CONTROL_RENDERERS[variant]({
       field,
@@ -262,12 +269,19 @@ export function FormFieldRenderer({ field, value, error, onChange, onChoose, onF
   return (
     <div className={className} data-field-key={field.key}>
       <label
-        className="erp-form-label"
+        className={`erp-form-label${field.help ? ' has-help' : ''}`}
         title={field.label}
         onContextMenu={onFieldSetup ? event => { event.preventDefault(); onFieldSetup(field, event.clientX, event.clientY) } : undefined}
       >
         {/* 只能选入的字段只是"不能手输"，仍然要用户填（选择器），必填星号照常显示 */}
-        {field.label}{!readOnlyStatic && variant !== 'checkbox' && (!disabled || chooseOnlyLocked) && field.isRequired ? ' *' : ''}
+        {field.help
+          ? (
+            <span className="erp-form-label-text">
+              {field.label}{!readOnlyStatic && variant !== 'checkbox' && (!disabled || chooseOnlyLocked) && field.isRequired ? ' *' : ''}
+            </span>
+          )
+          : <>{field.label}{!readOnlyStatic && variant !== 'checkbox' && (!disabled || chooseOnlyLocked) && field.isRequired ? ' *' : ''}</>}
+        {field.help ? <FieldHelp help={field.help} label={field.label} /> : null}
       </label>
       {container}
     </div>

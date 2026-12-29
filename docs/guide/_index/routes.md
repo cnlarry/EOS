@@ -1,4 +1,4 @@
-<!-- code-map-fingerprint: 73888d462afa5222 -->
+<!-- code-map-fingerprint: 130adb28c69b88a0 -->
 # 代码地图（路由与页面）
 
 > 本文件由 [`scripts/gen-code-map.ps1`](../../../scripts/gen-code-map.ps1) **生成**，不要手改；
@@ -11,7 +11,7 @@
 
 ## 一、后端路由
 
-- 控制器 42 个、方法级路由属性 306 处、解析出 306 条（两者必须相等，否则 `-Check` 报 FAIL）。
+- 控制器 43 个、方法级路由属性 310 处、解析出 310 条（两者必须相等，否则 `-Check` 报 FAIL）。
 
 | 方法 | 路径 | 处理函数 | 文件 |
 |---|---|---|---|
@@ -149,6 +149,7 @@
 | PUT | `api/v1/admin/users/{userId}/rights` | SaveUserRights | `RightsAdminController.cs` |
 | PUT | `api/v1/admin/users/{userId}/status` | SetStatus | `UserAdminController.cs` |
 | GET | `api/v1/app/bootstrap` | Bootstrap | `ApplicationController.cs` |
+| GET | `api/v1/areas` | List | `AreaController.cs` |
 | POST | `api/v1/assistant/apply-changeset` | ApplyChangeSet | `AssistantController.cs` |
 | POST | `api/v1/assistant/approval-requests/confirm` | Confirm | `AssistantApprovalRequestController.cs` |
 | POST | `api/v1/assistant/approval-requests/preview` | Preview | `AssistantApprovalRequestController.cs` |
@@ -218,6 +219,7 @@
 | GET | `api/v1/document-workbench/{moduleId:int}/field-settings/lookups/{kind}` | FieldSettingsLookups | `DocumentWorkbenchController.cs` |
 | GET | `api/v1/document-workbench/{moduleId:int}/form-chooser/{fieldKey}` | FormChooser | `DocumentWorkbenchController.cs` |
 | GET | `api/v1/document-workbench/{moduleId:int}/form-definition` | FormDefinition | `DocumentWorkbenchController.cs` |
+| GET | `api/v1/document-workbench/{moduleId:int}/history` | History | `DocumentWorkbenchController.cs` |
 | GET | `api/v1/document-workbench/{moduleId:int}/numeric-context` | NumericContext | `DocumentWorkbenchController.cs` |
 | POST | `api/v1/document-workbench/{moduleId:int}/query` | Query | `DocumentWorkbenchController.cs` |
 | DELETE | `api/v1/document-workbench/{moduleId:int}/record` | DeleteRecord | `DocumentWorkbenchController.cs` |
@@ -225,6 +227,8 @@
 | POST | `api/v1/document-workbench/{moduleId:int}/record` | CreateRecord | `DocumentWorkbenchController.cs` |
 | PUT | `api/v1/document-workbench/{moduleId:int}/record` | UpdateRecord | `DocumentWorkbenchController.cs` |
 | GET | `api/v1/document-workbench/{moduleId:int}/records` | Records | `DocumentWorkbenchController.cs` |
+| POST | `api/v1/document-workbench/{moduleId:int}/release-number` | ReleaseNumber | `DocumentWorkbenchController.cs` |
+| POST | `api/v1/document-workbench/{moduleId:int}/reserve-number` | ReserveNumber | `DocumentWorkbenchController.cs` |
 | POST | `api/v1/document-workbench/{moduleId:int}/unendcase` | UnEndCase | `DocumentWorkbenchController.cs` |
 | POST | `api/v1/import/parse` | Parse | `ImportController.cs` |
 | GET | `api/v1/import/targets` | Targets | `ImportController.cs` |

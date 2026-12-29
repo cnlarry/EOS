@@ -34,7 +34,14 @@ internal sealed record FormFieldRow(
     int? TypePrecision = null,
     int? TypeScale = null,
     /// <summary>数值语义族（ADR-038）：AMOUNT/QTY/PRICE/RATE/PERCENT/NON_NUMERIC，未登记为 null。</summary>
-    string? NumericRole = null);
+    string? NumericRole = null,
+    /// <summary>终端录入帮助（FIELDS.F_HELP）。</summary>
+    string? Help = null,
+    string? Placeholder = null,
+    string? MinValue = null,
+    string? MaxValue = null,
+    string? VerifyMessage = null,
+    string? RegexMessage = null);
 
 internal sealed record FormChooserRow(
     bool Active,
@@ -76,25 +83,9 @@ internal static class FormFieldSelector
     /// 标签以 `!` 结尾表示"**可见但不可选**"（未实现的档位要让人看见，但不能被选中——
     /// 灰显比隐藏诚实：隐藏会让人以为这个能力不存在，可选则会让配置进得去、运行期没人读）。
     /// </summary>
-    internal static IReadOnlyList<FormOptionItem> ParseOptions(string? raw)
-    {
-        if (string.IsNullOrWhiteSpace(raw)) return [];
-        var options = new List<FormOptionItem>();
-        foreach (var part in raw.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
-        {
-            var eq = part.IndexOf('=');
-            if (eq <= 0) continue;
-            var value = part[..eq].Trim();
-            var label = part[(eq + 1)..].Trim();
-            var disabled = label.EndsWith('!');
-            if (disabled) label = label[..^1].TrimEnd();
-            if (value.Length == 0 || label.Length == 0) continue;
-            options.Add(new FormOptionItem(value, label, disabled));
-        }
-        return options;
-    }
+    internal static IReadOnlyList<FormOptionItem> ParseOptions(string? raw) => FieldOptionParser.Parse(raw);
 
-    /// <summary>规范化选择器回填目标（去掉 txt_/cho_/dro_/chk_/lab_/hidd_ 前缀，与前端一致）。</summary>
+    /// <summary>旧入口保留为委托，读侧唯一实现在 <see cref="FieldOptionParser"/>。</summary>规范化选择器回填目标（去掉 txt_/cho_/dro_/chk_/lab_/hidd_ 前缀，与前端一致）。</summary>
     internal static string NormalizeChooserTarget(string target)
     {
         var trimmed = target.Trim();
@@ -178,6 +169,7 @@ internal static class FormFieldSelector
                     source.SourceKey))
                 .ToArray();
 
+            var isArea = AreaFieldOptions.TryParse(row.Options, out var areaOptions);
             result.Add(new FormFieldDefinition(
                 row.Key,
                 row.Label,
@@ -203,13 +195,23 @@ internal static class FormFieldSelector
                 row.MaxLength,
                 // 版面占位（页签/顺序/跨度/换行/复合格角色）由模块级版式在 Select 之后施加；
                 // 幽灵从字段标记（DisplayOnly）随字段级 FORM_CELL_ROLE 退役，此处恒为 false
-                Options: ParseOptions(row.Options),
+                Options: isArea ? [] : ParseOptions(row.Options),
                 DisplayOnly: false,
                 CanCopy: row.CanCopy,
                 Precision: row.TypePrecision,
                 Scale: row.TypeScale,
-                NumericRole: row.NumericRole));
+                NumericRole: row.NumericRole,
+                Help: NullIfBlank(row.Help),
+                Placeholder: NullIfBlank(row.Placeholder),
+                MinValue: NullIfBlank(row.MinValue),
+                MaxValue: NullIfBlank(row.MaxValue),
+                VerifyMessage: NullIfBlank(row.VerifyMessage),
+                RegexMessage: NullIfBlank(row.RegexMessage),
+                Area: isArea ? new AreaFieldConfig(areaOptions.NameField, areaOptions.MaxLevel, areaOptions.RequireFull) : null));
         }
         return result;
     }
+
+    private static string? NullIfBlank(string? value) =>
+        string.IsNullOrWhiteSpace(value) ? null : value.Trim();
 }

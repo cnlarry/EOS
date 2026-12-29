@@ -56,7 +56,7 @@ public sealed class WorkbenchFieldMetaMapper(
             input.BrowseUrl,input.BrowseModuleId,input.OnlyChoose,input.ChooseMultiple,input.ChoosePage,
             input.Choosers.Select(MapChooser).ToArray(),metadata.IsVirtual,metadata.VirtualExpression,input.CanCopy,
             metadata.IsAutoIncrement,metadata.ConvertFunction,metadata.LastUpdatedBy,metadata.LastUpdatedAt,
-            input.Options);
+            input.Options,input.Help,input.Placeholder,input.MinValue,input.MaxValue,input.VerifyMessage,input.RegexMessage);
     }
 
     private static FieldChooserSource MapChooser(FieldAdminChooser source)=>
@@ -157,7 +157,7 @@ public sealed class WorkbenchFieldMetaMapper(
         update.DefaultValue,update.VerifyIndex,update.Regex,update.Remark,update.BrowseUrl,update.BrowseModuleId,
         update.OnlyChoose,update.ChooseMultiple,update.ChoosePage,
         update.Choosers.Select(MapInputChooser).ToArray(),update.CanCopy,
-        update.FormOptions);
+        update.FormOptions,update.Help,update.Placeholder,update.MinValue,update.MaxValue,update.VerifyMessage,update.RegexMessage);
 
     private static FieldAdminInput MapInput(WorkbenchFieldMetadata metadata)=>new(
         metadata.Label,metadata.DataType,metadata.Width,metadata.Align,metadata.HeaderAlign,metadata.Format,
@@ -165,7 +165,7 @@ public sealed class WorkbenchFieldMetaMapper(
         metadata.DefaultValue,metadata.VerifyIndex,metadata.Regex,metadata.Remark,metadata.BrowseUrl,metadata.BrowseModuleId,
         metadata.OnlyChoose,metadata.ChooseMultiple,metadata.ChoosePage,
         metadata.Choosers.Select(MapInputChooser).ToArray(),metadata.CanCopy,
-        metadata.FormOptions);
+        metadata.FormOptions,metadata.Help,metadata.Placeholder,metadata.MinValue,metadata.MaxValue,metadata.VerifyMessage,metadata.RegexMessage);
 
     private static FieldAdminChooser MapInputChooser(FieldChooserSource source)=>
         new(source.Active,source.Table,source.Description,source.ModuleId,source.Filter,source.ReturnMapping,source.SerialNo);

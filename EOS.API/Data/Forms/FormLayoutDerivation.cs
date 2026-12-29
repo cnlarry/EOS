@@ -84,6 +84,7 @@ public static class FormLayoutDerivation
                 SectionId = row.SectionId,
                 CellGroup = string.IsNullOrWhiteSpace(row.CellGroup) ? null : row.CellGroup.Trim(),
                 CellRole = row.CellRole,
+                CellTitle = string.IsNullOrWhiteSpace(row.CellTitle) ? null : row.CellTitle.Trim(),
             });
         }
         return result;

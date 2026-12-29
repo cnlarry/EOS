@@ -16,7 +16,9 @@ public sealed record FormChooserResult(
     string? TargetTable = null,
     ChooserMemoryResponse? AppliedMemory = null);
 
-internal sealed record FormChooserColumnRow(string Key, string Label, string DataType, bool IsCost, bool IsSecrecy, int OrderIndex, bool IsVisible, string? DisplayFormat);
+internal sealed record FormChooserColumnRow(
+    string Key, string Label, string DataType, bool IsCost, bool IsSecrecy, int OrderIndex, bool IsVisible, string? DisplayFormat,
+    bool SelectedByUser = false, int? UserOrderIndex = null, bool SelectedByDefault = false, bool IsPrimaryKey = false);
 
 /// <summary>
 /// 选择器显示列选择逻辑（与数据库解耦，便于单元测试）。

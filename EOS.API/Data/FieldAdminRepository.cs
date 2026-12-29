@@ -715,7 +715,8 @@ public sealed class FieldAdminRepository(
                    CAST(COALESCE(IS_COST,0) AS bit),CAST(COALESCE(IS_SECRECY,0) AS bit),DFT_VALUE,VERIFY_INDEX,REGEX,F_REMARK,
                    BROWSE_URL,BROWSE_M_IDX,CAST(COALESCE(ONLY_CHOOSE,0) AS bit),CAST(COALESCE(CHOOSE_MULTI,0) AS bit),CHOOSE_PAGE,
                    CAST(COALESCE(IS_VIRTUAL,0) AS bit),VIRTUAL_EXP,CAST(COALESCE(CAN_COPY,1) AS bit),CAST(COALESCE(IS_AUTOINC,0) AS bit),
-                   CONVERT_FUNCTION,MODIFIED_BY,MODIFIED_TIME,CAST(COALESCE(IS_PK,0) AS bit)
+                   CONVERT_FUNCTION,MODIFIED_BY,MODIFIED_TIME,CAST(COALESCE(IS_PK,0) AS bit),F_HELP,
+                   PLACEHOLDER,MIN_VALUE,MAX_VALUE,VERIFY_MESSAGE,REGEX_MESSAGE
             FROM dbo.FIELDS WITH (NOLOCK)
             WHERE T_ID=@TableId AND LTRIM(RTRIM(F_ID))=@FieldId;
             """;
@@ -744,8 +745,23 @@ public sealed class FieldAdminRepository(
         var lastUpdatedBy = reader.IsDBNull(28) ? null : reader.GetString(28);
         DateTime? lastUpdatedAt = reader.IsDBNull(29) ? null : reader.GetDateTime(29);
         var isPrimaryKey = reader.GetBoolean(30);
+        var help = reader.IsDBNull(31) ? null : reader.GetString(31);
+        var placeholder = reader.IsDBNull(32) ? null : reader.GetString(32);
+        var minValue = reader.IsDBNull(33) ? null : reader.GetString(33);
+        var maxValue = reader.IsDBNull(34) ? null : reader.GetString(34);
+        var verifyMessage = reader.IsDBNull(35) ? null : reader.GetString(35);
+        var regexMessage = reader.IsDBNull(36) ? null : reader.GetString(36);
         await reader.CloseAsync();
-        input = input with { Choosers = await ReadFieldChoosersAsync(connection, null, tableId, field, token) };
+        input = input with
+        {
+            Choosers = await ReadFieldChoosersAsync(connection, null, tableId, field, token),
+            Help = help,
+            Placeholder = placeholder,
+            MinValue = minValue,
+            MaxValue = maxValue,
+            VerifyMessage = verifyMessage,
+            RegexMessage = regexMessage,
+        };
         var physicalType = await GetPhysicalTypeAsync(connection, tableId, field, token);
         return new(tableId, field, input,
             isVirtual, virtualExpression, isAutoIncrement, convertFunction,
@@ -934,7 +950,8 @@ public sealed class FieldAdminRepository(
     public async Task CreateAsync(CreateFieldAdminRequest request, string updatedBy, CancellationToken token)
     {
         EnsureIdentifier(request.TableId, request.FieldId);
-        Validate(request.Field);
+        var field = NormalizeInput(request.Field);
+        Validate(field);
         await using var connection = CreateConnection();
         await connection.OpenAsync(token);
         await using var transaction = (SqlTransaction)await connection.BeginTransactionAsync(token);
@@ -968,12 +985,12 @@ public sealed class FieldAdminRepository(
                     nameof(request));
         }
         // 新增出来的字段是物理列（IS_VIRTUAL=0）：虚拟表达式一律拒绝，转换函数可随新增一起配置
-        if (!string.IsNullOrWhiteSpace(request.Field.VirtualExpression))
+        if (!string.IsNullOrWhiteSpace(field.VirtualExpression))
             throw new ArgumentException("新增字段是物理列，不接受虚拟表达式；虚拟字段需另行登记。", nameof(request));
-        if (!string.IsNullOrWhiteSpace(request.Field.ConvertFunction))
+        if (!string.IsNullOrWhiteSpace(field.ConvertFunction))
         {
             var validation = await expressionService.ValidateAsync(
-                RestrictedExpressionKind.ConvertFunction, request.TableId, request.FieldId, request.Field.ConvertFunction, token);
+                RestrictedExpressionKind.ConvertFunction, request.TableId, request.FieldId, field.ConvertFunction, token);
             if (!validation.Ok) throw new ArgumentException(string.Join("；", validation.Errors), nameof(request));
         }
 
@@ -982,24 +999,26 @@ public sealed class FieldAdminRepository(
                 (T_ID,F_ID,F_DESC,F_TYPE,BROWSE_URL,BROWSE_M_IDX,ONLY_CHOOSE,CHOOSE_PAGE,CHOOSE_MULTI,
                  REGEX,DISPLAY_LENGTH,DISPLAY_FORMAT,HEADER_ALIGN,ITEM_ALIGN,IS_VERIFY,VERIFY_INDEX,
                  IS_READONLY,IS_VISIBLE,IS_VIRTUAL,IS_AUTOINC,IS_QUERY,IS_COST,IS_SECRECY,DFT_VALUE,
-                 CAN_COPY,IS_DEFAULT_FIELDS,CONVERT_FUNCTION,F_REMARK,MODIFIED_BY,MODIFIED_TIME)
+                 CAN_COPY,IS_DEFAULT_FIELDS,CONVERT_FUNCTION,F_REMARK,F_HELP,
+                 PLACEHOLDER,MIN_VALUE,MAX_VALUE,VERIFY_MESSAGE,REGEX_MESSAGE,MODIFIED_BY,MODIFIED_TIME)
             VALUES
                 (@TableId,@FieldId,@Label,@DataType,NULL,@BrowseModuleId,@OnlyChoose,@ChoosePage,@ChooseMultiple,
                  @Regex,@Width,@Format,@HeaderAlign,@Align,@Required,@VerifyIndex,
                  @Readonly,@Visible,0,0,@Queryable,@Cost,@Secrecy,@DefaultValue,
-                 @CanCopy,@Default,@ConvertFunction,@Remark,@UpdatedBy,GETDATE());
+                 @CanCopy,@Default,@ConvertFunction,@Remark,@Help,
+                 @Placeholder,@MinValue,@MaxValue,@VerifyMessage,@RegexMessage,@UpdatedBy,GETDATE());
             """;
         await using var command = new SqlCommand(sql, connection, transaction);
         AddIdentity(command, request.TableId, request.FieldId);
-        AddInput(command, request.Field, updatedBy);
+        AddInput(command, field, updatedBy);
         if (await command.ExecuteNonQueryAsync(token) != 1)
             throw new InvalidOperationException("新增字段失败。");
         // Write chooser data sources in the same transaction (ordered by SERIAL_NO)
-        await ReplaceChoosersAsync(connection, transaction, request.TableId, request.FieldId.Trim(), request.Field.Choosers, updatedBy, token);
+        await ReplaceChoosersAsync(connection, transaction, request.TableId, request.FieldId.Trim(), field.Choosers, updatedBy, token);
         await dirtyMarker.MarkDirtyForTableAsync(connection, transaction, request.TableId, updatedBy, token);
         await auditWriter.WriteEventAsync(connection, transaction, null, $"{request.TableId}.{request.FieldId}",
             "CREATE", "字段维护新增", updatedBy, "FIELD_ADMIN", result: 1,
-            [new AuditFieldChange("(field)", null, JsonSerializer.Serialize(DescribeInput(request.Field)), null)],
+            [new AuditFieldChange("(field)", null, JsonSerializer.Serialize(DescribeInput(field)), null)],
             token);
         await transaction.CommitAsync(token);
         logger.LogInformation("新增字段 table={Table} field={Field} by={UpdatedBy}", request.TableId, request.FieldId, updatedBy);
@@ -1046,6 +1065,7 @@ public sealed class FieldAdminRepository(
         CancellationToken token)
     {
         EnsureIdentifier(tableId, fieldId);
+        field = NormalizeInput(field);
         Validate(field);
         // 表达式随字段一起保存：先过受控校验（空值表示清空，不解析），不通过则整单拒绝
         await ValidateExpressionsAsync(tableId, fieldId, field, token);
@@ -1095,7 +1115,10 @@ public sealed class FieldAdminRepository(
                 F_DESC=@Label,F_TYPE=@DataType,DISPLAY_LENGTH=@Width,ITEM_ALIGN=@Align,HEADER_ALIGN=@HeaderAlign,
                 DISPLAY_FORMAT=@Format,IS_VISIBLE=@Visible,IS_DEFAULT_FIELDS=@Default,IS_QUERY=@Queryable,
                 IS_READONLY=@Readonly,IS_VERIFY=@Required,IS_COST=@Cost,IS_SECRECY=@Secrecy,DFT_VALUE=@DefaultValue,
-                VERIFY_INDEX=@VerifyIndex,REGEX=@Regex,F_REMARK=@Remark,BROWSE_URL=@BrowseUrl,BROWSE_M_IDX=@BrowseModuleId,
+                VERIFY_INDEX=@VerifyIndex,REGEX=@Regex,F_REMARK=@Remark,F_HELP=@Help,
+                PLACEHOLDER=@Placeholder,MIN_VALUE=@MinValue,MAX_VALUE=@MaxValue,
+                VERIFY_MESSAGE=@VerifyMessage,REGEX_MESSAGE=@RegexMessage,
+                BROWSE_URL=@BrowseUrl,BROWSE_M_IDX=@BrowseModuleId,
                 ONLY_CHOOSE=@OnlyChoose,CHOOSE_MULTI=@ChooseMultiple,CHOOSE_PAGE=@ChoosePage,CAN_COPY=@CanCopy,
                 FORM_OPTIONS=@FormOptions,
                 VIRTUAL_EXP=CASE WHEN @WriteVirtualExp=1 THEN @VirtualExp ELSE VIRTUAL_EXP END,
@@ -1171,7 +1194,8 @@ public sealed class FieldAdminRepository(
                    CAST(COALESCE(IS_SECRECY,0) AS bit),DFT_VALUE,VERIFY_INDEX,REGEX,F_REMARK,BROWSE_URL,BROWSE_M_IDX,
                    CAST(COALESCE(ONLY_CHOOSE,0) AS bit),CAST(COALESCE(CHOOSE_MULTI,0) AS bit),CHOOSE_PAGE,
                    CAST(COALESCE(CAN_COPY,1) AS bit),FORM_OPTIONS,
-                   LTRIM(RTRIM(ISNULL(VIRTUAL_EXP,''))),LTRIM(RTRIM(ISNULL(CONVERT_FUNCTION,'')))
+                   LTRIM(RTRIM(ISNULL(VIRTUAL_EXP,''))),LTRIM(RTRIM(ISNULL(CONVERT_FUNCTION,''))),F_HELP,
+                   PLACEHOLDER,MIN_VALUE,MAX_VALUE,VERIFY_MESSAGE,REGEX_MESSAGE
             FROM dbo.FIELDS WITH (NOLOCK)
             WHERE T_ID=@TableId AND LTRIM(RTRIM(F_ID))=@FieldId;
             """;
@@ -1194,7 +1218,13 @@ public sealed class FieldAdminRepository(
             reader.IsDBNull(reader.GetOrdinal("FORM_OPTIONS")) ? null : reader.GetString(reader.GetOrdinal("FORM_OPTIONS")),
             // 表达式列补在 FORM_OPTIONS 之后（按序号取，前面每加一列都要跟着挪）
             reader.GetString(24),
-            reader.GetString(25));
+            reader.GetString(25),
+            Help: reader.IsDBNull(26) ? null : reader.GetString(26),
+            Placeholder: reader.IsDBNull(27) ? null : reader.GetString(27),
+            MinValue: reader.IsDBNull(28) ? null : reader.GetString(28),
+            MaxValue: reader.IsDBNull(29) ? null : reader.GetString(29),
+            VerifyMessage: reader.IsDBNull(30) ? null : reader.GetString(30),
+            RegexMessage: reader.IsDBNull(31) ? null : reader.GetString(31));
         await reader.CloseAsync();
         return result with { Choosers = await ReadFieldChoosersAsync(connection, transaction, tableId, fieldId, token) };
     }
@@ -1269,6 +1299,12 @@ public sealed class FieldAdminRepository(
         command.Parameters.Add("@ChoosePage", SqlDbType.NVarChar, 500).Value = DbValue(input.ChoosePage);
         command.Parameters.Add("@CanCopy", SqlDbType.Bit).Value = input.CanCopy;
         command.Parameters.Add("@FormOptions", SqlDbType.NVarChar, 500).Value = DbValue(input.Options);
+        command.Parameters.Add("@Help", SqlDbType.NVarChar, 1000).Value = DbValue(input.Help);
+        command.Parameters.Add("@Placeholder", SqlDbType.NVarChar, 200).Value = DbValue(input.Placeholder);
+        command.Parameters.Add("@MinValue", SqlDbType.NVarChar, 200).Value = DbValue(input.MinValue);
+        command.Parameters.Add("@MaxValue", SqlDbType.NVarChar, 200).Value = DbValue(input.MaxValue);
+        command.Parameters.Add("@VerifyMessage", SqlDbType.NVarChar, 200).Value = DbValue(input.VerifyMessage);
+        command.Parameters.Add("@RegexMessage", SqlDbType.NVarChar, 200).Value = DbValue(input.RegexMessage);
         // 表达式三态：null = 本次不改（UPDATE 里写回原值），空串 = 清空，非空 = 设为该值
         command.Parameters.Add("@WriteVirtualExp", SqlDbType.Bit).Value = input.VirtualExpression is not null;
         command.Parameters.Add("@VirtualExp", SqlDbType.NVarChar, 2000).Value = DbValue(input.VirtualExpression);
@@ -1306,6 +1342,12 @@ public sealed class FieldAdminRepository(
             ["CHOOSE_PAGE"] = DbText(input.ChoosePage),
             ["CAN_COPY"] = Bit(input.CanCopy),
             ["FORM_OPTIONS"] = DbText(input.Options),
+            ["F_HELP"] = DbText(input.Help),
+            ["PLACEHOLDER"] = DbText(input.Placeholder),
+            ["MIN_VALUE"] = DbText(input.MinValue),
+            ["MAX_VALUE"] = DbText(input.MaxValue),
+            ["VERIFY_MESSAGE"] = DbText(input.VerifyMessage),
+            ["REGEX_MESSAGE"] = DbText(input.RegexMessage),
         };
         for (var i = 0; i < input.Choosers.Count; i++)
         {
@@ -1371,6 +1413,12 @@ public sealed class FieldAdminRepository(
         && NullableEquals(a.BrowseUrl, b.BrowseUrl) && a.BrowseModuleId == b.BrowseModuleId
         && a.OnlyChoose == b.OnlyChoose && a.ChooseMultiple == b.ChooseMultiple && NullableEquals(a.ChoosePage, b.ChoosePage)
         && a.CanCopy == b.CanCopy
+        && NullableEquals(a.Help, b.Help)
+        && NullableEquals(a.Placeholder, b.Placeholder)
+        && NullableEquals(a.MinValue, b.MinValue)
+        && NullableEquals(a.MaxValue, b.MaxValue)
+        && NullableEquals(a.VerifyMessage, b.VerifyMessage)
+        && NullableEquals(a.RegexMessage, b.RegexMessage)
         && a.Choosers.Count == b.Choosers.Count
         && a.Choosers.Zip(b.Choosers).All(pair => SameChooser(pair.First, pair.Second))
         // 表达式：null = 调用方本次不改（如工作台列宽保存路径），不参与冲突判定
@@ -1410,6 +1458,12 @@ public sealed class FieldAdminRepository(
             IsDefault = current.IsDefault,
             IsQueryable = current.IsQueryable,
             Remark = current.Remark,
+            Help = current.Help,
+            Placeholder = current.Placeholder,
+            MinValue = current.MinValue,
+            MaxValue = current.MaxValue,
+            VerifyMessage = current.VerifyMessage,
+            RegexMessage = current.RegexMessage,
             VerifyIndex = current.VerifyIndex,
         };
         if (!SameInput(editableOnly, current) || !NullableEquals(current.Options, next.Options))
@@ -1471,6 +1525,34 @@ public sealed class FieldAdminRepository(
         changes.Add(new AuditFieldChange(column, oldValue, newValue, null));
     }
 
+    /// <summary>保存前的录入期属性规范化：文本去空白/空串归 null，区间按字段类型解析并统一规范写法；非法即拒。</summary>
+    internal static FieldAdminInput NormalizeInput(FieldAdminInput input)
+    {
+        static string Fail(string message) => throw new ArgumentException(message, nameof(input));
+        var placeholder = FieldAttributeNormalizer.NormalizeText(input.Placeholder, "占位提示");
+        if (placeholder.Error != null) Fail(placeholder.Error);
+        var verifyMessage = FieldAttributeNormalizer.NormalizeText(input.VerifyMessage, "必填提示文案");
+        if (verifyMessage.Error != null) Fail(verifyMessage.Error);
+        var regexMessage = FieldAttributeNormalizer.NormalizeText(input.RegexMessage, "正则提示文案");
+        if (regexMessage.Error != null) Fail(regexMessage.Error);
+        var bounds = FieldAttributeNormalizer.NormalizeBounds(input.MinValue, input.MaxValue, input.DataType);
+        if (bounds.Error != null) Fail(bounds.Error);
+        var options = FieldOptionNormalizer.Normalize(input.Options);
+        if (options.Error != null) Fail(options.Error);
+        var help = string.IsNullOrWhiteSpace(input.Help) ? null : input.Help.Trim();
+        if (help is { Length: > 1000 }) Fail("字段帮助过长。");
+        return input with
+        {
+            Help = help,
+            Placeholder = placeholder.Value,
+            MinValue = bounds.MinValue,
+            MaxValue = bounds.MaxValue,
+            VerifyMessage = verifyMessage.Value,
+            RegexMessage = regexMessage.Value,
+            Options = options.Value,
+        };
+    }
+
     private static void Validate(FieldAdminInput input)
     {
         if (string.IsNullOrWhiteSpace(input.Label) || input.Label.Trim().Length > 300)
@@ -1487,6 +1569,12 @@ public sealed class FieldAdminRepository(
         if (!string.IsNullOrWhiteSpace(input.Regex) && !IsCompilableRegex(input.Regex))
             throw new ArgumentException("正则表达式无法编译，请检查语法。");
         if ((input.Remark?.Length ?? 0) > 500) throw new ArgumentException("备注过长。");
+        if ((input.Help?.Length ?? 0) > 1000) throw new ArgumentException("字段帮助过长。");
+        if ((input.Placeholder?.Length ?? 0) > 200) throw new ArgumentException("占位提示过长。");
+        if ((input.MinValue?.Length ?? 0) > 200 || (input.MaxValue?.Length ?? 0) > 200)
+            throw new ArgumentException("最小值/最大值最多 200 个字符。");
+        if ((input.VerifyMessage?.Length ?? 0) > 200) throw new ArgumentException("必填提示文案过长。");
+        if ((input.RegexMessage?.Length ?? 0) > 200) throw new ArgumentException("正则提示文案过长。");
         if (input.VerifyIndex is < 0 or > 9999) throw new ArgumentException("校验顺序无效。");
         if ((input.BrowseUrl?.Length ?? 0) > 1000) throw new ArgumentException("查看详情 URL 过长。");
         if (!string.IsNullOrWhiteSpace(input.BrowseUrl) &&

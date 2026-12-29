@@ -4,7 +4,7 @@ using System.Text.Json;
 namespace EOS.API.Models;
 
 /// <summary>Field projection for workbench lists and forms.</summary>
-public sealed record WorkbenchField(string Key, string Label, string DataType, int Width, string? Align, bool IsPrimaryKey, bool IsVisible = true, bool IsQueryable = true, string HeaderAlign = "center", string? Format = null, string? BrowseUrl = null, int? BrowseModuleId = null, bool IsVirtual = false, [property: JsonIgnore] string? VirtualExpression = null, [property: JsonIgnore] string? ConvertFunction = null, IReadOnlyList<string>? BrowseKeyFields = null);
+public sealed record WorkbenchField(string Key, string Label, string DataType, int Width, string? Align, bool IsPrimaryKey, bool IsVisible = true, bool IsQueryable = true, string HeaderAlign = "center", string? Format = null, string? BrowseUrl = null, int? BrowseModuleId = null, bool IsVirtual = false, [property: JsonIgnore] string? VirtualExpression = null, [property: JsonIgnore] string? ConvertFunction = null, IReadOnlyList<string>? BrowseKeyFields = null, string? CellGroup = null, int CellRole = 0, string? CellTitle = null);
 public sealed record WorkbenchColumn(string Key, string Label, bool IsVisible, int Order, bool IsVirtual = false);
 public sealed record WorkbenchColumnSettings(IReadOnlyList<WorkbenchColumn> Master, IReadOnlyList<WorkbenchColumn> Detail);
 public sealed record SaveWorkbenchColumns(IReadOnlyList<string> Master, IReadOnlyList<string> Detail);
@@ -33,8 +33,10 @@ public sealed record FieldChooserSource(
 // 内置动作「受控注册码」字段（FORM_BUTTONS）与它的 WorkbenchButton 契约已于迁移 320 退役：
 // 工具栏按钮改由「能力 + 权限」决定（批核/解批/结案/附件/打印…），不再有白名单开关列；
 // 自定义按钮走 MODULE_BUSINESS_ACTION（EVENT_CODE='MANUAL'），是另一条独立通路。
-public sealed record WorkbenchFieldMetadata(string Key, string Label, string DataType, int Width, string? Align, string HeaderAlign, string? Format, bool IsVisible, bool IsDefault, bool IsQueryable, bool IsReadonly, bool IsRequired, bool IsCost, bool IsSecrecy, string? DefaultValue, int? VerifyIndex, string? Regex, string? Remark, string? BrowseUrl, int? BrowseModuleId, bool OnlyChoose, bool ChooseMultiple, string? ChoosePage, IReadOnlyList<FieldChooserSource> Choosers, bool IsVirtual, string? VirtualExpression, bool CanCopy, bool IsAutoIncrement, string? ConvertFunction, string? LastUpdatedBy, DateTime? LastUpdatedAt, string? FormOptions = null);
-public sealed record UpdateWorkbenchFieldMetadata(string Label, string DataType, int Width, string Align, string HeaderAlign, string? Format, bool IsVisible, bool IsDefault, bool IsQueryable, bool IsReadonly, bool IsRequired, bool IsCost, bool IsSecrecy, string? DefaultValue, int? VerifyIndex, string? Regex, string? Remark, string? BrowseUrl, int? BrowseModuleId, bool OnlyChoose, bool ChooseMultiple, string? ChoosePage, IReadOnlyList<FieldChooserSource> Choosers, bool CanCopy, WorkbenchFieldMetadata? Original, string? FormOptions = null);
+public sealed record WorkbenchFieldMetadata(string Key, string Label, string DataType, int Width, string? Align, string HeaderAlign, string? Format, bool IsVisible, bool IsDefault, bool IsQueryable, bool IsReadonly, bool IsRequired, bool IsCost, bool IsSecrecy, string? DefaultValue, int? VerifyIndex, string? Regex, string? Remark, string? BrowseUrl, int? BrowseModuleId, bool OnlyChoose, bool ChooseMultiple, string? ChoosePage, IReadOnlyList<FieldChooserSource> Choosers, bool IsVirtual, string? VirtualExpression, bool CanCopy, bool IsAutoIncrement, string? ConvertFunction, string? LastUpdatedBy, DateTime? LastUpdatedAt, string? FormOptions = null, string? Help = null,
+    string? Placeholder = null, string? MinValue = null, string? MaxValue = null, string? VerifyMessage = null, string? RegexMessage = null);
+public sealed record UpdateWorkbenchFieldMetadata(string Label, string DataType, int Width, string Align, string HeaderAlign, string? Format, bool IsVisible, bool IsDefault, bool IsQueryable, bool IsReadonly, bool IsRequired, bool IsCost, bool IsSecrecy, string? DefaultValue, int? VerifyIndex, string? Regex, string? Remark, string? BrowseUrl, int? BrowseModuleId, bool OnlyChoose, bool ChooseMultiple, string? ChoosePage, IReadOnlyList<FieldChooserSource> Choosers, bool CanCopy, WorkbenchFieldMetadata? Original, string? FormOptions = null, string? Help = null,
+    string? Placeholder = null, string? MinValue = null, string? MaxValue = null, string? VerifyMessage = null, string? RegexMessage = null);
 
 /// <summary>Runtime workbench definition for one module (fields, permissions and workflow flags).</summary>
 public sealed record WorkbenchDefinition(
@@ -146,7 +148,21 @@ public sealed record FormFieldDefinition(string Key, string Label, string DataTy
     /// 前端需要时再单独开一个轻量端点下发，不动这个结构。
     /// </summary>
     [property: JsonIgnore]
-    string? NumericRole = null);
+    string? NumericRole = null,
+    /// <summary>终端录入帮助（FIELDS.F_HELP）：主表字段标签后的 "?" 展示，空值不下发。</summary>
+    string? Help = null,
+    string? Placeholder = null,
+    string? MinValue = null,
+    string? MaxValue = null,
+    string? VerifyMessage = null,
+    string? RegexMessage = null,
+    /// <summary>通用区划控件配置（FIELDS.FORM_OPTIONS 为 {"control":"area",...} 时下发）。</summary>
+    AreaFieldConfig? Area = null,
+    /// <summary>复合格自定义标题（同组主字段行承载，为空回退主字段标签）。</summary>
+    string? CellTitle = null);
+
+/// <summary>通用区划控件配置（只下发解析后的形状）。</summary>
+public sealed record AreaFieldConfig(string? NameField, int MaxLevel, bool RequireFull);
 public sealed record WorkbenchData(IReadOnlyList<Dictionary<string, object?>> Items, int Total, int Page, int PageSize);
 public sealed record WorkbenchQueryCondition(string Field, string Operator, string? Value, string? ValueTo, IReadOnlyList<string>? Values, string Logic = "and");
 public sealed record WorkbenchQuery(IReadOnlyList<WorkbenchQueryCondition> Conditions);

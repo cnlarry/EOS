@@ -105,6 +105,33 @@ public sealed class FieldAdminRepositoryTests
     }
 
     [Fact]
+    public async Task CreateField_RejectsOverlongHelpBeforeOpeningConnection()
+    {
+        var repository = CreateRepository();
+        var request = new CreateFieldAdminRequest("COMPANY", "COMPANY_ID", FieldInput() with { Help = new string('说', 1001) });
+        await Assert.ThrowsAsync<ArgumentException>(
+            () => repository.CreateAsync(request, "IT", CancellationToken.None));
+    }
+
+    [Fact]
+    public void DiffInputs_ReportsHelpChange()
+    {
+        var before = FieldInput();
+        var after = before with { Help = "只允许填写已批准的供应商" };
+        var change = FieldAdminRepository.DiffInputs(before, after).Single(item => item.FieldName == "F_HELP");
+        Assert.Null(change.OldValue);
+        Assert.Equal("只允许填写已批准的供应商", change.NewValue);
+    }
+
+    [Fact]
+    public void SystemColumnUpdate_AllowsHelpChange()
+    {
+        var current = FieldInput();
+        Assert.Null(FieldAdminRepository.BuildSystemColumnUpdateError(
+            current, current with { Help = "经办人说明" }));
+    }
+
+    [Fact]
     public async Task CreateUnmanagedFields_RejectsEmptySelection()
     {
         var repository = CreateRepository();
@@ -289,6 +316,21 @@ public sealed class FieldAdminRepositoryTests
             current with { VirtualExpression = null, ConvertFunction = null }, current));
         // 表达式给了值就要比对
         Assert.False(FieldAdminRepository.IsNoOpUpdate(current with { ConvertFunction = "f_get_name" }, current));
+    }
+
+    [Fact]
+    public void NormalizeInput_NormalizesBoundsByTypeAndRejectsInvalidShapes()
+    {
+        var numeric = FieldAdminRepository.NormalizeInput(FieldInput() with { DataType = "decimal", MinValue = " 1,000 ", MaxValue = "2000.50" });
+        Assert.Equal("1000", numeric.MinValue);
+        Assert.Equal("2000.50", numeric.MaxValue);
+        var date = FieldAdminRepository.NormalizeInput(FieldInput() with { DataType = "date", MinValue = "2026/01/01" });
+        Assert.Equal("2026-01-01", date.MinValue);
+        Assert.Throws<ArgumentException>(() => FieldAdminRepository.NormalizeInput(FieldInput() with { DataType = "nvarchar", MinValue = "1" }));
+        Assert.Throws<ArgumentException>(() => FieldAdminRepository.NormalizeInput(FieldInput() with { DataType = "int", MinValue = "9", MaxValue = "1" }));
+        Assert.Throws<ArgumentException>(() => FieldAdminRepository.NormalizeInput(FieldInput() with { DataType = "int", MinValue = "abc" }));
+        Assert.Throws<ArgumentException>(() => FieldAdminRepository.NormalizeInput(FieldInput() with { Placeholder = new string('x', 201) }));
+        Assert.Throws<ArgumentException>(() => FieldAdminRepository.NormalizeInput(FieldInput() with { Options = "A=1;A=2" }));
     }
 
     [Fact]

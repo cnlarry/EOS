@@ -250,6 +250,27 @@ describe('FormFieldRenderer', () => {
     expect(container.querySelector('.erp-form-control')).not.toBeNull()
   })
 
+  describe('字段帮助（F_HELP）', () => {
+    it('主表字段标签后渲染 ?，点击开合、Esc 收起并归还焦点', () => {
+      render(<FormFieldRenderer field={field({ help: '用于区分内部与外部工单' })} value="" onChange={() => undefined} />)
+      const trigger = screen.getByRole('button', { name: '查看「字段一」说明' })
+      expect(trigger).toHaveAttribute('aria-expanded', 'false')
+      fireEvent.click(trigger)
+      expect(trigger).toHaveAttribute('aria-expanded', 'true')
+      expect(screen.getByRole('note')).toHaveTextContent('用于区分内部与外部工单')
+      fireEvent.keyDown(document, { key: 'Escape' })
+      expect(screen.queryByRole('note')).toBeNull()
+      expect(trigger).toHaveFocus()
+    })
+
+    it('浏览态同样显示帮助；没有帮助时不渲染', () => {
+      const { rerender } = render(<FormFieldRenderer field={field({ help: '浏览态可看' })} value="" viewing onChange={() => undefined} />)
+      expect(screen.getByRole('button', { name: '查看「字段一」说明' })).toBeInTheDocument()
+      rerender(<FormFieldRenderer field={field({ help: null })} value="" viewing onChange={() => undefined} />)
+      expect(screen.queryByRole('button', { name: '查看「字段一」说明' })).toBeNull()
+    })
+  })
+
   describe('数据仅可选入（ONLY_CHOOSE）', () => {
     const activeChooser = [{ active: true, table: 'PRODUCT', description: null, moduleId: null, filter: null, returnMapping: '[{"target":"code","column":"PRO_NO"}]', serialNo: 1 }]
 

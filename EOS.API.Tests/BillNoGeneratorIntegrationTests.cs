@@ -1,7 +1,9 @@
 using System.Data;
 using System.Globalization;
 using EOS.API.Data;
+using EOS.API.Models;
 using Microsoft.Data.SqlClient;
+using Microsoft.Extensions.Configuration;
 using Xunit;
 using Xunit.Abstractions;
 
@@ -102,6 +104,62 @@ public sealed class BillNoGeneratorIntegrationTests
 
             var after = await BillNoGenerator.PeekAsync(connection, null, SyntheticModuleId, CancellationToken.None);
             Assert.NotEqual(taken, after);
+        }
+        finally
+        {
+            await DropSyntheticRuleAsync(connectionString);
+        }
+    }
+
+    [Fact]
+    public async Task 预占号_复用同一预占_释放退回尾号_保存消费核销()
+    {
+        var connectionString = ConnectionString.Value;
+        if (connectionString is null) return;
+
+        await EnsureSequenceTableAsync();
+        await ResetSyntheticRuleAsync(connectionString);
+        var configuration = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?> { ["ConnectionStrings:ErpDatabase"] = connectionString })
+            .Build();
+        var connections = new DbConnectionFactory(configuration);
+        var definition = new WorkbenchDefinition(
+            SyntheticModuleId, "预约测试", "T", null, [], [], null, false, false, false, [], "",
+            false, BusinessRule: new ModuleBusinessRule(SyntheticModuleId, true, "BILL_NO", "BILL_TYPE"));
+        try
+        {
+            var first = await DocumentNumberReservationService.ReserveAsync(connections, definition, "u1", CancellationToken.None);
+            Assert.NotNull(first);
+            var second = await DocumentNumberReservationService.ReserveAsync(connections, definition, "u1", CancellationToken.None);
+            Assert.Equal(first!.Number, second!.Number);
+
+            // 释放后尾号退回：再次预占应拿到同一单号
+            Assert.True(await DocumentNumberReservationService.ReleaseAsync(connections, definition, "u1", first.Number, CancellationToken.None));
+            var again = await DocumentNumberReservationService.ReserveAsync(connections, definition, "u1", CancellationToken.None);
+            Assert.Equal(first.Number, again!.Number);
+
+            // 保存消费：本人预占核销成功
+            await using (var connection = new SqlConnection(connectionString))
+            {
+                await connection.OpenAsync();
+                await using var transaction = (SqlTransaction)await connection.BeginTransactionAsync();
+                var values = new Dictionary<string, object?> { ["BILL_NO"] = again.Number };
+                var outcome = await DocumentNumberReservationService.ConsumeForCreateAsync(
+                    connection, transaction, definition, values, "u1", CancellationToken.None);
+                Assert.Null(outcome.ErrorCode);
+                await transaction.CommitAsync();
+            }
+            // 核销后再次消费同号：无预占记录按既有直接路径放行（不报他人预占）
+            await using (var connection = new SqlConnection(connectionString))
+            {
+                await connection.OpenAsync();
+                await using var transaction = (SqlTransaction)await connection.BeginTransactionAsync();
+                var outcome = await DocumentNumberReservationService.ConsumeForCreateAsync(
+                    connection, transaction, definition, new Dictionary<string, object?> { ["BILL_NO"] = again.Number },
+                    "u1", CancellationToken.None);
+                Assert.Null(outcome.ErrorCode);
+                await transaction.RollbackAsync();
+            }
         }
         finally
         {
@@ -226,6 +284,7 @@ public sealed class BillNoGeneratorIntegrationTests
         await connection.OpenAsync();
         const string sql = """
             DELETE dbo.BILL_NO_SEQUENCE WHERE BILL_CODE = @BillCode;
+            DELETE dbo.DOC_NUMBER_RESERVATION WHERE M_IDX = @ModuleId;
             DELETE dbo.BILLKIND WHERE BILL_CODE = @BillCode;
             INSERT dbo.BILLKIND (BILL_CODE, BILL_NAME, B_M_IDX, IS_AUTO, IS_DEFAULT, USED_BILL_NO)
             VALUES (@BillCode, N'自动编号并发用例', @ModuleId, 1, 1, @Expression);
@@ -244,9 +303,11 @@ public sealed class BillNoGeneratorIntegrationTests
         const string sql = """
             DELETE dbo.BILLKIND WHERE BILL_CODE = @BillCode;
             DELETE dbo.BILL_NO_SEQUENCE WHERE BILL_CODE = @BillCode;
+            DELETE dbo.DOC_NUMBER_RESERVATION WHERE M_IDX = @ModuleId;
             """;
         await using var command = new SqlCommand(sql, connection);
         command.Parameters.Add("@BillCode", System.Data.SqlDbType.NVarChar, 20).Value = SyntheticBillCode;
+        command.Parameters.Add("@ModuleId", System.Data.SqlDbType.Int).Value = SyntheticModuleId;
         await command.ExecuteNonQueryAsync();
     }
 

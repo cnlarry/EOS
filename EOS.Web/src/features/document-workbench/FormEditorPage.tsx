@@ -4,7 +4,7 @@ import { Component, createContext, memo, useCallback, useContext, useEffect, use
 import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { useCloseTab, useOpenTab } from '../../components/layout/WorkspaceNavContext'
 import { createPortal } from 'react-dom'
-import { IconDots, IconPlayerPlay, IconTrash } from '@tabler/icons-react'
+import { IconDots, IconPlayerPlay } from '@tabler/icons-react'
 import { ErrorState, LoadingState } from '../../components/common/AsyncState'
 import { Button } from '../../components/ui/Button'
 import { Modal } from '../../components/ui/Modal'
@@ -31,8 +31,9 @@ import { apiClient } from '../../services/api'
 import { ApiError } from '../../types/api'
 import { assistantPrefillKey } from '../../lib/storageKeys'
 import { FormFieldRenderer, type ChooserAnchor } from './FormFieldRenderer'
+import { FieldHelp } from './FieldHelp'
 import { ChooserSourceMenu } from './ChooserSourceMenu'
-import { LifecycleInfoBlock, LifecycleStatusBar } from './LifecycleInfo'
+import { LifecycleInfoBlock, LifecycleStatusBar, type LifecycleHistoryEntry } from './LifecycleInfo'
 import { LIFECYCLE_KEYS } from './lifecycleKeys'
 import type { FormChooserSource, FormDefinition, FormFieldDefinition } from './formDefinition'
 import { alignClass, formatFieldValue } from './fieldFormat'
@@ -71,7 +72,7 @@ function sortDetailIndices(rows: Record<string, string>[], key: string, dir: 1 |
  * 有值才比对正则——所以不会出现"前端放过、保存被服务端拒"的两套口径。
  */
 function blurVerdict(field: FormFieldDefinition, value: string): string | null {
-  return field.regex ? validateField(field, value) : null
+  return field.regex || field.minValue || field.maxValue ? validateField(field, value) : null
 }
 
 /** 错误表增删一条：没有错误就删键（错误表里不留空串，保存前的"有错即拦"据此判定） */
@@ -127,6 +128,52 @@ interface FormDialogShell {
  * （弹窗一收一放，看着像在抖）。**写入权始终是服务端定义**：定义一到就用它覆盖本记忆，
  * 所以改完打开方式/尺寸并发布后，最迟一次定义返回就切到新容器。
  */
+interface NumberReservationResponse {
+  number: string | null
+  billField: string | null
+  billTypeField?: string | null
+  billType?: string | null
+  expiresAt?: string | null
+}
+interface ReservedNumber {
+  number: string
+  billField: string
+}
+/** 同一表单上下文的在途预占请求（StrictMode 双挂载 / 重复渲染复用同一次请求，不占两个号）。 */
+const reservationRequests = new Map<string, Promise<NumberReservationResponse | null>>()
+/** 离开新增/复制页时延迟释放预占号：StrictMode 假卸载后立刻重挂载可取消。 */
+const scheduledNumberReleases = new Map<string, number>()
+
+function requestNumberReservation(moduleId: string, contextKey: string): Promise<NumberReservationResponse | null> {
+  const existing = reservationRequests.get(contextKey)
+  if (existing) return existing
+  const request = apiClient.post<NumberReservationResponse>(`/document-workbench/${moduleId}/reserve-number`, {})
+    .catch(() => null)
+    .then(result => {
+      reservationRequests.delete(contextKey)
+      return result
+    })
+  reservationRequests.set(contextKey, request)
+  return request
+}
+
+function cancelScheduledNumberRelease(contextKey: string) {
+  const timer = scheduledNumberReleases.get(contextKey)
+  if (timer !== undefined) {
+    window.clearTimeout(timer)
+    scheduledNumberReleases.delete(contextKey)
+  }
+}
+
+function scheduleNumberRelease(contextKey: string, moduleId: string, number: string) {
+  cancelScheduledNumberRelease(contextKey)
+  const timer = window.setTimeout(() => {
+    scheduledNumberReleases.delete(contextKey)
+    apiClient.post(`/document-workbench/${moduleId}/release-number`, { number }).catch(() => undefined)
+  }, 800)
+  scheduledNumberReleases.set(contextKey, timer)
+}
+
 const dialogShellMemory = new Map<string, FormDialogShell | null>()
 
 /**
@@ -275,15 +322,56 @@ const MasterFormGrid = memo(function MasterFormGrid({ form, activeTabNo, hasTabs
       )
     }
     const isBoolean = main.dataType.toLowerCase().includes('bit')
+    const groupTitle = main.cellTitle?.trim() || main.label
+    const allBoolean = [main, ...companions].every(field => (field.dataType ?? '').toLowerCase().includes('bit'))
+    if (allBoolean) {
+      return (
+        <div key={main.key} className="erp-form-cell erp-bool-option-group">
+          {main.cellTitle?.trim()
+            ? <label className="erp-form-label" title={groupTitle}>{groupTitle}</label>
+            : <span className="erp-form-label" aria-hidden="true" />}
+          <div className="erp-form-cell-controls is-bool-group">
+            {[main, ...companions].map(field => (
+              <label key={field.key} className="erp-bool-option">
+                <MasterField
+                  field={field}
+                  value={masterValues[field.key] ?? ''}
+                  error={fieldErrors[field.key]}
+                  bare
+                  viewing={viewing}
+                  canSetup={canSetup}
+                  masterAmountLocked={masterAmountLocked}
+                  chooserMenuKey={chooserMenuKey}
+                  chooserMenuDirection={chooserMenuDirection}
+                  onFieldChange={onFieldChange}
+                  onOpenChooser={onOpenChooser}
+                  onFieldSetup={onFieldSetup}
+                  onFieldBlur={onFieldBlur}
+                />
+                <span>{field.label}</span>
+              </label>
+            ))}
+          </div>
+        </div>
+      )
+    }
     return (
       <div key={main.key} className="erp-form-cell">
         <label
-          className="erp-form-label"
+          className={`erp-form-label${main.help ? ' has-help' : ''}`}
+          title={groupTitle}
           onContextMenu={canSetup ? event => { event.preventDefault(); onFieldSetup(main, event.clientX, event.clientY) } : undefined}
         >
-          {main.label}{!isBoolean && !main.isReadonly && !main.serverFilled && main.isRequired ? ' *' : ''}
+          {main.help
+            ? (
+              <span className="erp-form-label-text">
+                {groupTitle}{!isBoolean && !main.isReadonly && !main.serverFilled && main.isRequired ? ' *' : ''}
+              </span>
+            )
+            : <>{groupTitle}{!isBoolean && !main.isReadonly && !main.serverFilled && main.isRequired ? ' *' : ''}</>}
+          {main.help ? <FieldHelp help={main.help} label={groupTitle} /> : null}
         </label>
-        <div className="erp-form-cell-controls">
+        <div className={`erp-form-cell-controls${companions.length === 1 ? ' is-pair' : ''}`}>
           {[main, ...companions].map(field => (
             <MasterField
               key={field.key}
@@ -410,7 +498,6 @@ interface DetailFormGridProps {
   actions?: ReactNode
   storageKey: string
   onAddRow: () => void
-  onRemoveRow: (index: number) => void
   onRemoveSelected: () => void
   /** 正展开来源菜单的明细字段键 + 弹出方向（按钮与菜单连成一体） */
   chooserMenuKey: string | null
@@ -487,7 +574,7 @@ function gridMoveOf(event: ReactKeyboardEvent, target: HTMLElement): GridMove | 
 }
 
 /** 明细卡（memo）：主表字段输入等不涉及明细行的状态变化时不重渲染；浏览态只读展示，不提供增删入口 */
-const DetailFormGrid = memo(function DetailFormGrid({ form, detailRows, detailErrors, sortedIndices, detailSort, selectedDetailRows, viewing, actions, storageKey, onAddRow, onRemoveRow, onRemoveSelected, chooserMenuKey, chooserMenuDirection, onFieldChange, onChoose, onFieldBlur, onSortChange, onSelectionChange, onResize, onPasteRange, onClearRange, onFillDown }: DetailFormGridProps) {
+const DetailFormGrid = memo(function DetailFormGrid({ form, detailRows, detailErrors, sortedIndices, detailSort, selectedDetailRows, viewing, actions, storageKey, onAddRow, onRemoveSelected, chooserMenuKey, chooserMenuDirection, onFieldChange, onChoose, onFieldBlur, onSortChange, onSelectionChange, onResize, onPasteRange, onClearRange, onFillDown }: DetailFormGridProps) {
   /**
    * 明细网格键盘：Enter/Shift+Enter 上下格、Tab/Shift+Tab 左右格（行尾折行）、
    * 上下方向键在单行文本框里也走格子；Enter 越过末行时新增一行并落光标。
@@ -620,9 +707,11 @@ const DetailFormGrid = memo(function DetailFormGrid({ form, detailRows, detailEr
     },
     ...visibleDetail.map((field): ColumnDef<DetailGridRow, unknown> => {
       const isBit = (field.dataType ?? '').toLowerCase() === 'bit'
-      // 浏览态与工作台子表同口径：纯文本展示（bit 用禁用复选框），保留电子表格能力
-      //（表头排序/列宽拖拽/复制/键盘导航/吸顶表头由 ErpTable 默认提供；title/copyText 取展示文本）
-      if (viewing) {
+      const hasChooser = field.choosers.some(source => source.active && source.table)
+      // 浏览态、虚拟列、只读/服务端填充/displayOnly 且无可用选择器的格：静态展示（不进键盘/粘贴/清空/填充）
+      const staticCell = viewing || field.isVirtual || field.displayOnly || field.serverFilled
+        || (field.isReadonly && !hasChooser)
+      if (staticCell) {
         const formatted = (value: unknown) => formatFieldValue(value, field.dataType, field.displayFormat, { numericRole: field.numericRole })
         return {
           id: field.key,
@@ -632,8 +721,9 @@ const DetailFormGrid = memo(function DetailFormGrid({ form, detailRows, detailEr
           meta: {
             minWidth: field.displayLength,
             dataType: field.dataType,
-            cellClassName: isBit ? 'text-center' : alignClass(undefined, field.dataType),
+            cellClassName: [isBit ? 'text-center' : alignClass(undefined, field.dataType), viewing ? '' : 'erp-detail-readonly-cell'].filter(Boolean).join(' '),
             truncate: isBit ? false : undefined,
+            cellSelectable: false,
             title: ({ value }) => formatted(value) || undefined,
             copyText: ({ value }) => formatted(value) || '—',
           },
@@ -644,8 +734,8 @@ const DetailFormGrid = memo(function DetailFormGrid({ form, detailRows, detailEr
               return <input type="checkbox" className="form-check-input" checked={checked} disabled aria-label={field.label} />
             }
             const text = formatted(raw)
-            if (!text) return '—'
-            return text
+            if (!text) return viewing ? '—' : <span className="erp-detail-readonly-cell-content erp-form-static">{'—'}</span>
+            return viewing ? text : <span className="erp-detail-readonly-cell-content erp-form-static">{text}</span>
           },
         }
       }
@@ -658,26 +748,7 @@ const DetailFormGrid = memo(function DetailFormGrid({ form, detailRows, detailEr
         cell: DetailEditCell,
       }
     }),
-    ...(!viewing ? [{
-      id: '__actions',
-      header: '操作',
-      enableSorting: false,
-      enableHiding: false,
-      // 删除按钮冻结在右侧：列多时不必滚到最右才找得到
-      meta: { className: 'erp-detail-actions text-center', resizable: false, truncate: false, cellSelectable: false, minWidth: 74, frozenRight: true },
-      cell: ({ row }: { row: { original: DetailGridRow; index: number } }) => (
-        // Inline delete as icon button, aligned with command bar icon conventions
-        <Button
-          size="sm"
-          variant="danger"
-          icon={<IconTrash size={16} />}
-          title="删除本行"
-          aria-label={`删除第${row.index + 1}行`}
-          onClick={() => onRemoveRow(row.original.__index)}
-        />
-      ),
-    } as ColumnDef<DetailGridRow, unknown>] : []),
-  ], [visibleDetail, viewing, onRemoveRow])
+  ], [visibleDetail, viewing])
   // 浏览态默认不显示这一排；有明细级自定义按钮（或视图排序提示）时它才是自定义按钮的落点。
   const showToolbar = !viewing || Boolean(detailSort) || Boolean(actions)
   return (
@@ -796,6 +867,10 @@ export function FormEditorPage() {
   const masterChooserSourcesRef = useRef<Record<string, number>>({})
   // Idempotency key = one user save intent; rotate on success/cancel, reuse on validation failure
   const idempotencyRef = useRef(newIdempotencyKey())
+  const lastDetailIndexMapRef = useRef<number[]>([])
+  const [reservedNumber, setReservedNumber] = useState<ReservedNumber | null>(null)
+  const reservedNumberRef = useRef<ReservedNumber | null>(null)
+  const numberConsumedRef = useRef(false)
   const [masterValues, setMasterValues] = useState<Record<string, string>>({})
   const [detailRows, setDetailRows] = useState<Record<string, string>[]>([])
   const [chooserField, setChooserField] = useState<FormFieldDefinition | null>(null)
@@ -853,6 +928,15 @@ export function FormEditorPage() {
     () => withNumericRoles(formQuery.data, numericContextQuery.data?.fieldRoles),
     [formQuery.data, numericContextQuery.data?.fieldRoles],
   )
+  const [lifecycleHistoryOpen, setLifecycleHistoryOpen] = useState(false)
+  useEffect(() => { setLifecycleHistoryOpen(false) }, [keyParam, moduleId])
+  const lifecycleHistoryQuery = useQuery({
+    queryKey: ['workbench', moduleId, 'lifecycle-history', keyParam ?? ''],
+    queryFn: () => apiClient.get<{ entries: LifecycleHistoryEntry[] }>(
+      `/document-workbench/${moduleId}/history`, { query: { key: keyParam ?? '' } }),
+    enabled: isView && Boolean(keyParam) && lifecycleHistoryOpen,
+    staleTime: 60_000,
+  })
   const recordQuery = useQuery({
     queryKey: ['workbench', moduleId, 'record', keyParam ?? copyFrom],
     queryFn: () => apiClient.get<RecordBundle>(`/document-workbench/${moduleId}/record`, { query: { key: keyParam ?? copyFrom ?? '' } }),
@@ -894,7 +978,44 @@ export function FormEditorPage() {
     setFieldErrors({})
     setSaveError(null)
     masterChooserSourcesRef.current = {}
+    reservedNumberRef.current = null
+    numberConsumedRef.current = false
+    setReservedNumber(null)
   }, [moduleId, wbAction, keyParam, copyFrom])
+
+  const reservationContextKey = `${moduleId}:${wbAction}:${keyParam ?? ''}:${copyFrom ?? ''}`
+  const formReady = Boolean(formQuery.data)
+  useEffect(() => {
+    if (isEdit || isView || !formReady) return
+    cancelScheduledNumberRelease(reservationContextKey)
+    let cancelled = false
+    void requestNumberReservation(moduleId, reservationContextKey).then(result => {
+      if (cancelled || !result?.number || !result.billField) return
+      const info: ReservedNumber = { number: result.number, billField: result.billField }
+      reservedNumberRef.current = info
+      setReservedNumber(info)
+    })
+    return () => {
+      cancelled = true
+      const info = reservedNumberRef.current
+      if (info && !numberConsumedRef.current) {
+        scheduleNumberRelease(reservationContextKey, moduleId, info.number)
+      }
+    }
+  }, [reservationContextKey, isEdit, isView, formReady, moduleId])
+
+  // 预占号回填到单号字段：只在字段为空或仍是 preview 默认值时覆盖，不抢用户已输入的编号
+  useEffect(() => {
+    if (!reservedNumber || !formQuery.data) return
+    const { billField, number } = reservedNumber
+    const preview = formQuery.data.defaultValues?.[billField] ?? ''
+    setMasterValues(previous => {
+      const current = previous[billField] ?? ''
+      if (current === number) return previous
+      if (current !== '' && current !== preview) return previous
+      return { ...previous, [billField]: number }
+    })
+  }, [reservedNumber, formQuery.data])
 
   useEffect(() => {
     if (!formQuery.data || isEdit || isView || isCopy) return
@@ -967,6 +1088,8 @@ export function FormEditorPage() {
       for (const field of formQuery.data.masterFields) {
         if (field.isVisible && defaults[field.key] != null) master[field.key] = defaults[field.key]
       }
+      const reserved = reservedNumberRef.current
+      if (reserved && reserved.billField in master) master[reserved.billField] = reserved.number
     }
     originalRef.current = {}
     masterChooserSourcesRef.current = {}
@@ -1073,6 +1196,9 @@ export function FormEditorPage() {
       if (chooserSources) body.chooserSources = chooserSources
       if (detailChooserSources.some(item => item !== null)) body.detailChooserSources = detailChooserSources
       if (detailSerials.some(item => item !== null)) body.detailSerials = detailSerials
+      lastDetailIndexMapRef.current = detailRows
+        .map((row, index) => (isBlankNewRow(row) ? -1 : index))
+        .filter(index => index >= 0)
       if (isEdit) {
         body.original = originalRef.current
         return apiClient.put<RecordSaveResponse>(`/document-workbench/${moduleId}/record?key=${encodeURIComponent(recordKey())}`, body)
@@ -1080,6 +1206,8 @@ export function FormEditorPage() {
       return apiClient.post<RecordSaveResponse>(`/document-workbench/${moduleId}/record`, body)
     },
     onSuccess: async response => {
+      numberConsumedRef.current = true
+      reservedNumberRef.current = null
       setDirty(false)
       clearServerNotice()
       idempotencyRef.current = newIdempotencyKey()
@@ -1093,16 +1221,31 @@ export function FormEditorPage() {
     onError: cause => {
       if (cause instanceof ApiError && cause.status === 400 && Array.isArray(cause.body.fieldErrors) && cause.body.fieldErrors.length > 0) {
         const masterKeys = new Set((formQuery.data?.masterFields ?? []).map(field => field.key))
+        const detailKeys = new Set((formQuery.data?.detailFields ?? []).map(field => field.key))
         const master: FieldErrors = {}
-        const detail: FieldErrors = {}
-        for (const error of cause.body.fieldErrors) {
-          if (!error.field) continue
-          if (masterKeys.has(error.field)) master[error.field] = error.message ?? '校验失败。'
-          else detail[error.field] = error.message ?? '校验失败。'
+        const detailBuckets: FieldErrors[] = detailRows.map(() => ({}))
+        for (const rawError of cause.body.fieldErrors as ({ field?: string; message?: string; rowIndex?: number | null }[]) ) {
+          if (!rawError.field) continue
+          const message = rawError.message ?? '校验失败。'
+          if (rawError.rowIndex != null) {
+            const physical = lastDetailIndexMapRef.current[rawError.rowIndex] ?? rawError.rowIndex
+            if (detailBuckets[physical]) detailBuckets[physical][rawError.field] = message
+            else master[rawError.field] = message
+            continue
+          }
+          if (masterKeys.has(rawError.field)) {
+            master[rawError.field] = message
+          } else if (detailKeys.has(rawError.field)) {
+            const physical = lastDetailIndexMapRef.current[0] ?? 0
+            if (detailBuckets[physical]) detailBuckets[physical][rawError.field] = message
+            else master[rawError.field] = message
+          } else {
+            master[rawError.field] = message
+          }
         }
         setFieldErrors(master)
-        setDetailErrors(Object.keys(detail).length > 0 ? [detail] : [])
-        const summary = `数据校验未通过：${summarizeFieldErrors(master, [detail])}`
+        setDetailErrors(detailBuckets.some(row => Object.keys(row).length > 0) ? detailBuckets : [])
+        const summary = `数据校验未通过：${summarizeFieldErrors(master, detailBuckets.filter(row => Object.keys(row).length > 0))}`
         setSaveError(summary)
         reportSaveRejection(cause, summary)
         return
@@ -1609,15 +1752,21 @@ export function FormEditorPage() {
       }
       return target
     }
-    // 明细多选：逐条追加明细行
+    // 明细多选：首条回填当前行，其余按「新增一行」初始化规则追加新行（不残留空行）
+    const first = rows[0]
+    if (first && mapping.length > 0) {
+      const patch: Record<string, string> = {}
+      for (const item of mapping) {
+        if (first[item.column] === undefined) continue
+        patch[item.target] = String(first[item.column] ?? '')
+      }
+      updateDetailRowValues(index, withDetailChooserSource(patch, field.key, source?.serialNo))
+    }
     if (field.chooseMultiple && rows.length > 1) {
       const currentRows = detailRowsRef.current
       const def = formDefRef.current
-      const newRows = rows.map(row => {
-        const empty: Record<string, string> = {}
-        for (const fieldDef of def?.detailFields ?? []) {
-          if (fieldDef.isVisible) empty[fieldDef.key] = masterValuesRef.current[fieldDef.key] ?? emptyValue(fieldDef)
-        }
+      const newRows = rows.slice(1).map(row => {
+        const empty = def ? buildEmptyDetailRow(def) : {}
         return mappedOf(empty, row)
       })
       const mergedRows = [...currentRows, ...newRows.map(row => withDetailChooserSource(row, field.key, source?.serialNo))]
@@ -1628,33 +1777,9 @@ export function FormEditorPage() {
       syncMasterPreviewRows(mergedRows)
       setDetailErrors(current => [...current, ...newRows.map(() => ({}))])
       setDirty(true)
-      setDetailChooser(null)
-      return
-    }
-    const row = rows[0]
-    if (mapping.length > 0) {
-      const patch: Record<string, string> = {}
-      for (const item of mapping) {
-        if (row[item.column] === undefined) continue
-        patch[item.target] = String(row[item.column] ?? '')
-      }
-      updateDetailRowValues(index, withDetailChooserSource(patch, field.key, source?.serialNo))
     }
     setDetailChooser(null)
   }
-
-  const removeDetailRow = useCallback((index: number) => {
-    const rows = detailRowsRef.current
-    const nextRows = rows.filter((_, i) => i !== index)
-    detailRowsRef.current = nextRows
-    setDetailRows(nextRows)
-    // 快照视图：移除对应行并把大于它的行号前移
-    setSortedIndices(current => current ? current.filter(i => i !== index).map(i => (i > index ? i - 1 : i)) : current)
-    syncMasterPreviewRows(nextRows)
-    setDetailErrors(current => current.filter((_, i) => i !== index))
-    setSelectedDetailRows(current => new Set([...current].filter(i => i !== index).map(i => i > index ? i - 1 : i)))
-    setDirty(true)
-  }, [syncMasterPreviewRows])
 
   const removeSelectedDetailRows = useCallback(() => {
     const removed = selectedDetailRowsRef.current
@@ -1924,6 +2049,9 @@ export function FormEditorPage() {
       form={form}
       master={recordQuery.data?.master}
       flowInProgress={recordQuery.data?.flowState === 'InProgress'}
+      history={lifecycleHistoryQuery.data?.entries ?? null}
+      historyLoading={lifecycleHistoryQuery.isFetching}
+      onHistoryOpen={() => setLifecycleHistoryOpen(true)}
     />
   ) : null
 
@@ -2062,7 +2190,6 @@ export function FormEditorPage() {
           ) : null}
           storageKey={`form-detail-${moduleId}`}
           onAddRow={addDetailRow}
-          onRemoveRow={removeDetailRow}
           onRemoveSelected={removeSelectedDetailRows}
           chooserMenuKey={sourceMenu?.kind === 'detail' ? sourceMenu.field.key : null}
           chooserMenuDirection={sourceMenu?.direction ?? 'down'}
@@ -2082,7 +2209,7 @@ export function FormEditorPage() {
           open
           title={chooserTitle(chooserField)}
           source={chooserSourceOf(chooserField, chooserSource, chooserSerial, masterValues)}
-          mode={chooserField.chooseMultiple ? 'multi' : 'single'}
+          mode="single"
           masterValues={masterValues}
           onPick={rows => applyChooser(chooserField, rows[0])}
           onClose={() => { setChooserField(null); setChooserSerial(null) }}

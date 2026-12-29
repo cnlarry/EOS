@@ -64,7 +64,8 @@ public sealed record FormLayoutDesignRow(
     bool Required,
     bool IsPrimaryKey,
     bool HasChooser,
-    bool IsVirtual);
+    bool IsVirtual,
+    string? CellTitle = null);
 
 /// <summary>字段池条目：已注册但未排进本模块表单；<c>UserVisible</c> 供锁图标提示。</summary>
 public sealed record FormLayoutPoolField(
@@ -113,7 +114,8 @@ public sealed record FormLayoutRowInput(
     string? SectionId = null,
     string? CellGroup = null,
     int CellRole = 0,
-    bool Hidden = false);
+    bool Hidden = false,
+    string? CellTitle = null);
 
 public sealed record FormDetailLayoutRowInput(string Key, bool Hidden = false);
 

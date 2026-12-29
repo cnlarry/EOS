@@ -24,6 +24,18 @@ public sealed record PrepayOffsetRequest(string Type, string No, decimal? Amount
 
 public sealed record ApproveWorkflowRequest(string Key, string? IdempotencyKey = null, string? Message = null);
 
+public sealed record ReleaseNumberRequest(string? Number);
+
+/// <summary>单据生命周期历史条目：Kind=activity（审计操作）或 approval（审批时间线）。</summary>
+public sealed record RecordHistoryEntry(
+    string Kind,
+    string? OccurredAt,
+    string? Action,
+    string? Actor,
+    string? Summary,
+    bool Success,
+    string? ErrorCode);
+
 /// <summary>字段级校验错误：RowIndex 仅明细行错误携带（0 起），主表/整单级为 null。</summary>
 public sealed record FieldError(string Field, string Message, string Code, int? RowIndex = null);
 

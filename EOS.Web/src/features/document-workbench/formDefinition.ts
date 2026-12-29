@@ -49,6 +49,22 @@ export interface FormTab {
 export interface FormFieldDefinition {
   key: string
   label: string
+  /** 终端录入帮助（FIELDS.F_HELP）；空值不下发。 */
+  help?: string | null
+  /** 输入框占位提示（FIELDS.PLACEHOLDER）；空值不下发。 */
+  placeholder?: string | null
+  /** 数值/日期最小值（FIELDS.MIN_VALUE）。 */
+  minValue?: string | null
+  /** 数值/日期最大值（FIELDS.MAX_VALUE）。 */
+  maxValue?: string | null
+  /** 必填失败提示文案（FIELDS.VERIFY_MESSAGE）。 */
+  verifyMessage?: string | null
+  /** 正则失败提示文案（FIELDS.REGEX_MESSAGE）。 */
+  regexMessage?: string | null
+  /** 通用区划控件配置（FORM_OPTIONS 为 {"control":"area",...}）：三级联动，只提交最深区划码。 */
+  area?: { nameField?: string | null; maxLevel: number; requireFull: boolean } | null
+  /** 复合格自定义标题（同组主字段行承载；空值回退主字段标签）。 */
+  cellTitle?: string | null
   dataType: string
   displayLength: number
   displayFormat: string | null

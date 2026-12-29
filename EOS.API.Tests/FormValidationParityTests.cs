@@ -16,8 +16,11 @@ namespace EOS.API.Tests;
 public class FormValidationParityTests
 {
     public sealed record ParityFile(List<ParityCase> Cases);
-    public sealed record ParityCase(string Name, ParityField Field, string? Input, string ExpectedCode, string? ExpectedValue);
-    public sealed record ParityField(string Key, string DataType, int? MaxLength, bool? IsRequired, string? Regex, int? Precision, int? Scale);
+    public sealed record ParityCase(string Name, ParityField Field, string? Input, string ExpectedCode, string? ExpectedValue, string? ExpectedMessage = null);
+    public sealed record ParityOption(string Value, string? Label = null, bool? Disabled = null);
+    public sealed record ParityField(string Key, string DataType, int? MaxLength, bool? IsRequired, string? Regex, int? Precision, int? Scale,
+        string? MinValue = null, string? MaxValue = null, string? VerifyMessage = null, string? RegexMessage = null,
+        List<ParityOption>? Options = null);
 
     private static string FindFixturePath()
     {
@@ -52,7 +55,10 @@ public class FormValidationParityTests
             IsReadonly: false, IsVisible: true, OnlyChoose: false, ChooseMultiple: false, ChoosePage: null,
             Choosers: Array.Empty<FieldChooserSource>(), IsPrimaryKey: false, IsAutoIncrement: false, IsVirtual: false,
             IsCost: false, IsSecrecy: false, ServerFilled: false, MaxLength: field.MaxLength,
-            Precision: field.Precision, Scale: field.Scale);
+            Precision: field.Precision, Scale: field.Scale,
+            MinValue: field.MinValue, MaxValue: field.MaxValue,
+            VerifyMessage: field.VerifyMessage, RegexMessage: field.RegexMessage,
+            Options: field.Options?.Select(option => new FormOptionItem(option.Value, option.Label ?? option.Value, option.Disabled ?? false)).ToArray() ?? []);
 
     /// <summary>服务端转换值 → 与客户端 canonicalize 输出可比的不变文化串（date 类型仅日期部分）。</summary>
     private static string Serialize(object? value, string dataType) => value switch
@@ -86,10 +92,12 @@ public class FormValidationParityTests
 
         var validation = RecordPayloadValidator.ValidateSubmitted(fields, values);
         string actualCode;
+        string? actualMessage = null;
         object? converted = null;
         if (validation.Errors.Count > 0)
         {
             actualCode = validation.Errors[0].Code;
+            actualMessage = validation.Errors[0].Message;
         }
         else
         {
@@ -98,6 +106,7 @@ public class FormValidationParityTests
             if (finalErrors.Count > 0)
             {
                 actualCode = finalErrors[0].Code;
+                actualMessage = finalErrors[0].Message;
             }
             else
             {
@@ -108,6 +117,11 @@ public class FormValidationParityTests
 
         Assert.True(actualCode == parityCase.ExpectedCode,
             $"用例「{parityCase.Name}」判定不一致：期望 {parityCase.ExpectedCode}，实际 {actualCode}。");
+        if (parityCase.ExpectedMessage is not null)
+        {
+            Assert.True(actualMessage == parityCase.ExpectedMessage,
+                $"用例「{parityCase.Name}」文案不一致：期望 {parityCase.ExpectedMessage}，实际 {actualMessage}。");
+        }
         if (parityCase.ExpectedCode == "ok" && parityCase.ExpectedValue is not null)
         {
             var serialized = Serialize(converted, parityCase.Field.DataType);

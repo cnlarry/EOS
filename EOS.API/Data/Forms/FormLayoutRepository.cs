@@ -317,9 +317,9 @@ public sealed class FormLayoutRepository(
         const string rowSql = """
             INSERT INTO dbo.MODULE_FORM_LAYOUT
                 (M_IDX, T_ID, F_ID, TAB_NO, ORDER_NO, SPAN, ROW_SPAN, NEW_LINE, SECTION_ID, CELL_GROUP, CELL_ROLE,
-                 IS_HIDDEN, MODIFIED_BY, MODIFIED_TIME)
+                 IS_HIDDEN, CELL_TITLE, MODIFIED_BY, MODIFIED_TIME)
             VALUES (@ModuleId, @Table, @Field, @TabNo, @OrderNo, @Span, @RowSpan, @NewLine, @SectionId, @CellGroup,
-                    @CellRole, @Hidden, @UpdatedBy, SYSUTCDATETIME());
+                    @CellRole, @Hidden, @CellTitle, @UpdatedBy, SYSUTCDATETIME());
             """;
         foreach (var row in layout.Master)
         {
@@ -336,6 +336,7 @@ public sealed class FormLayoutRepository(
             command.Parameters.Add("@CellGroup", SqlDbType.NVarChar, 50).Value = (object?)row.CellGroup ?? DBNull.Value;
             command.Parameters.Add("@CellRole", SqlDbType.TinyInt).Value = (byte)row.CellRole;
             command.Parameters.Add("@Hidden", SqlDbType.Bit).Value = row.Hidden;
+            command.Parameters.Add("@CellTitle", SqlDbType.NVarChar, 200).Value = (object?)row.CellTitle ?? DBNull.Value;
             command.Parameters.Add("@UpdatedBy", SqlDbType.NVarChar, 50).Value = (object?)userId ?? DBNull.Value;
             await command.ExecuteNonQueryAsync(token);
         }
@@ -359,6 +360,7 @@ public sealed class FormLayoutRepository(
             command.Parameters.Add("@CellGroup", SqlDbType.NVarChar, 50).Value = DBNull.Value;
             command.Parameters.Add("@CellRole", SqlDbType.TinyInt).Value = (byte)0;
             command.Parameters.Add("@Hidden", SqlDbType.Bit).Value = row.Hidden;
+            command.Parameters.Add("@CellTitle", SqlDbType.NVarChar, 200).Value = DBNull.Value;
             command.Parameters.Add("@UpdatedBy", SqlDbType.NVarChar, 50).Value = (object?)userId ?? DBNull.Value;
             await command.ExecuteNonQueryAsync(token);
         }
@@ -401,7 +403,7 @@ public sealed class FormLayoutRepository(
         }
         const string rowSql = """
             SELECT LTRIM(RTRIM(T_ID)), LTRIM(RTRIM(F_ID)), TAB_NO, ORDER_NO, SPAN, ROW_SPAN, NEW_LINE,
-                   SECTION_ID, CELL_GROUP, CELL_ROLE, IS_HIDDEN
+                   SECTION_ID, CELL_GROUP, CELL_ROLE, IS_HIDDEN, CELL_TITLE
             FROM dbo.MODULE_FORM_LAYOUT WHERE M_IDX=@ModuleId;
             """;
         await using (var command = new SqlCommand(rowSql, connection))
@@ -415,7 +417,8 @@ public sealed class FormLayoutRepository(
                     reader.GetByte(4), reader.GetByte(5), reader.GetBoolean(6),
                     reader.IsDBNull(7) ? null : reader.GetString(7).Trim(),
                     reader.IsDBNull(8) ? null : reader.GetString(8).Trim(),
-                    reader.GetByte(9), reader.GetBoolean(10))));
+                    reader.GetByte(9), reader.GetBoolean(10),
+                    reader.IsDBNull(11) ? null : reader.GetString(11).Trim())));
             }
         }
 
@@ -511,9 +514,9 @@ public sealed class FormLayoutRepository(
             const string rowSql = """
                 INSERT INTO dbo.MODULE_FORM_LAYOUT
                     (M_IDX, T_ID, F_ID, TAB_NO, ORDER_NO, SPAN, ROW_SPAN, NEW_LINE, SECTION_ID, CELL_GROUP,
-                     CELL_ROLE, IS_HIDDEN, MODIFIED_BY, MODIFIED_TIME)
+                     CELL_ROLE, IS_HIDDEN, CELL_TITLE, MODIFIED_BY, MODIFIED_TIME)
                 VALUES (@ModuleId, @Table, @Field, @TabNo, @OrderNo, @Span, @RowSpan, @NewLine, @SectionId,
-                        @CellGroup, @CellRole, @Hidden, @UpdatedBy, SYSUTCDATETIME());
+                        @CellGroup, @CellRole, @Hidden, @CellTitle, @UpdatedBy, SYSUTCDATETIME());
                 """;
             foreach (var (table, row) in backup.Rows)
             {
@@ -530,6 +533,7 @@ public sealed class FormLayoutRepository(
                 command.Parameters.Add("@CellGroup", SqlDbType.NVarChar, 50).Value = (object?)row.CellGroup ?? DBNull.Value;
                 command.Parameters.Add("@CellRole", SqlDbType.TinyInt).Value = (byte)row.CellRole;
                 command.Parameters.Add("@Hidden", SqlDbType.Bit).Value = row.Hidden;
+                command.Parameters.Add("@CellTitle", SqlDbType.NVarChar, 200).Value = (object?)row.CellTitle ?? DBNull.Value;
                 command.Parameters.Add("@UpdatedBy", SqlDbType.NVarChar, 50).Value = (object?)userId ?? DBNull.Value;
                 await command.ExecuteNonQueryAsync(token);
             }
@@ -701,7 +705,8 @@ public sealed class FormLayoutRepository(
                 field?.IsRequired ?? false,
                 fact?.IsPrimaryKey ?? false,
                 fact?.HasActiveChooser ?? false,
-                field?.IsVirtual ?? false));
+                field?.IsVirtual ?? false,
+                row.CellTitle));
         }
 
         var pool = new List<FormLayoutPoolField>();

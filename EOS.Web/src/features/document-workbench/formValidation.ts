@@ -1,7 +1,7 @@
 import type { FormFieldDefinition } from './formDefinition'
 import { canonicalizeDecimalValue } from './formEditorUtils'
 import { fieldVariant } from './formFieldKind'
-import { isParseableDateText } from './dateTimeValue'
+import { dateTextTimestamp, isParseableDateText } from './dateTimeValue'
 
 export type FieldErrors = Record<string, string>
 
@@ -18,6 +18,8 @@ export type FieldVerdictCode =
   | 'INVALID_VALUE'
   | 'SCALE_EXCEEDED'
   | 'PRECISION_EXCEEDED'
+  | 'RANGE_VIOLATION'
+  | 'INVALID_OPTION'
 
 /** 判定码 → 展示文案（与服务端 FieldError.Message 文本保持一致） */
 export const VERDICT_MESSAGES: Record<Exclude<FieldVerdictCode, 'ok'>, string> = {
@@ -27,6 +29,9 @@ export const VERDICT_MESSAGES: Record<Exclude<FieldVerdictCode, 'ok'>, string> =
   INVALID_VALUE: '数值格式不正确。',
   SCALE_EXCEEDED: '小数位超出精度。',
   PRECISION_EXCEEDED: '数值超出精度范围。',
+  // 区间越界与自定义提示文案由 verdict.message 直接给出
+  RANGE_VIOLATION: '',
+  INVALID_OPTION: '内容不在下拉选项范围内。',
 }
 
 export interface FieldVerdict {
@@ -34,6 +39,8 @@ export interface FieldVerdict {
   /** 规范化后的提交值（trim 契约 / 数值规范化）；错误时为原输入 */
   value: string
   messageArgs?: Record<string, number>
+  /** 覆盖默认文案（自定义必填/正则提示、区间越界）；为空则按判定码取 VERDICT_MESSAGES */
+  message?: string
 }
 
 const DECIMAL_VARIANT_TYPES = /decimal|numeric/
@@ -93,11 +100,14 @@ export function evaluateField(
   }
   if (trimmed === '') {
     // 空串等价 null：长度/正则不适用；必填在此拦截（与服务端转换后 null 一致）
-    if (field.isRequired) return { code: 'REQUIRED_FIELD_MISSING', value: trimmed }
+    if (field.isRequired) return { code: 'REQUIRED_FIELD_MISSING', value: trimmed, message: customText(field.verifyMessage) }
     return { code: 'ok', value: '' }
   }
   if (field.maxLength != null && trimmed.length > field.maxLength) {
     return { code: 'VALUE_TOO_LONG', value: trimmed, messageArgs: { max: field.maxLength } }
+  }
+  if ((field.options?.length ?? 0) > 0 && !field.options.some(option => option.value === trimmed)) {
+    return { code: 'INVALID_OPTION', value: trimmed }
   }
   const variant = fieldVariant(field)
   let value = trimmed
@@ -126,9 +136,11 @@ export function evaluateField(
   } else if (variant === 'date' || variant === 'datetime') {
     if (!isParseableDateText(trimmed)) return { code: 'INVALID_VALUE', value: trimmed }
   }
+  const rangeMessage = rangeViolation(field, variant, value)
+  if (rangeMessage) return { code: 'RANGE_VIOLATION', value: trimmed, message: rangeMessage }
   if (field.regex) {
     try {
-      if (!new RegExp(field.regex).test(value)) return { code: 'REGEX_MISMATCH', value }
+      if (!new RegExp(field.regex).test(value)) return { code: 'REGEX_MISMATCH', value, message: customText(field.regexMessage) }
     } catch {
       // 忽略非法正则（服务端仍会校验），避免前端崩溃
     }
@@ -136,13 +148,58 @@ export function evaluateField(
   return { code: 'ok', value }
 }
 
+/** 自定义提示文案：空串/纯空白视为未配置，回落到默认文案。 */
+function customText(text?: string | null): string | undefined {
+  const trimmed = (text ?? '').trim()
+  return trimmed ? trimmed : undefined
+}
+
+/**
+ * 区间校验（FIELDS.MIN_VALUE / MAX_VALUE）：数值按规范化十进制比较，日期按共享解析器比较；
+ * 解析不了的边界视为未配置（由字段维护保存阶段拦下），提示语引用配置原文。
+ */
+function rangeViolation(field: FormFieldDefinition, variant: ReturnType<typeof fieldVariant>, value: string): string | null {
+  if (!field.minValue && !field.maxValue) return null
+  if (variant === 'decimal') {
+    const numeric = Number(canonicalizeDecimalValue(value))
+    if (!Number.isFinite(numeric)) return null
+    const min = numericBound(field.minValue)
+    if (min != null && numeric < min) return `不得小于 ${field.minValue!.trim()}。`
+    const max = numericBound(field.maxValue)
+    if (max != null && numeric > max) return `不得大于 ${field.maxValue!.trim()}。`
+    return null
+  }
+  if (variant === 'date' || variant === 'datetime') {
+    const moment = dateTextTimestamp(value)
+    if (moment == null) return null
+    const min = field.minValue ? dateTextTimestamp(field.minValue) : null
+    if (min != null && moment < min) return `不得早于 ${field.minValue!.trim()}。`
+    const max = field.maxValue ? dateTextTimestamp(field.maxValue) : null
+    if (max != null && moment > max) return `不得晚于 ${field.maxValue!.trim()}。`
+  }
+  return null
+}
+
+function numericBound(raw?: string | null): number | null {
+  const text = (raw ?? '').trim()
+  if (!text) return null
+  const numeric = Number(canonicalizeDecimalValue(text))
+  return Number.isFinite(numeric) ? numeric : null
+}
+
 function verdictMessage(verdict: FieldVerdict): string {
   if (verdict.code === 'ok') return ''
+  if (verdict.message) return verdict.message
   const template = VERDICT_MESSAGES[verdict.code]
   if (verdict.code === 'VALUE_TOO_LONG') return template.replace('{max}', String(verdict.messageArgs?.max ?? ''))
   if (verdict.code === 'SCALE_EXCEEDED') return template.replace('{scale}', String(verdict.messageArgs?.scale ?? ''))
   if (verdict.code === 'PRECISION_EXCEEDED') return template.replace('{integerDigits}', String(verdict.messageArgs?.integerDigits ?? ''))
   return template
+}
+
+/** 判定结果 → 展示文案（页面与一致性比对共用；自定义提示与区间越界走 verdict.message）。 */
+export function describeVerdict(verdict: FieldVerdict): string {
+  return verdictMessage(verdict)
 }
 
 /** 校验作用域：数值精度上下文 + 本单金额精度（按单据币别解出）。 */
@@ -188,29 +245,63 @@ export function validateMasterFields(
 /**
  * 明细行校验：数量精度逐行按 `UNIT_ID` 取——同一张单里"个"和"千克"可以并存，
  * 用同一个常数会把其中一种判错。
+ *
+ * 重复行口径：同一明细表内**全部可见且用户可写**的字段值相同即重复
+ * （虚拟/只读/服务端填充/隐藏列不参与；完全空白或仅含默认值的新行不参与；
+ * 数值按规范化值比较、布尔假值等于空值）；错误定位到后一行首个可写字段。
+ * 完全空白的新行既不校验也不参与重复判断（与保存提交时过滤空白新行的口径一致）。
  */
+function isWritableDetailField(field: FormFieldDefinition): boolean {
+  return field.isVisible && !field.isReadonly && !field.serverFilled && !field.displayOnly && !field.isVirtual
+}
+
+function normalizeDetailDupValue(field: FormFieldDefinition, raw: string | undefined): string {
+  const text = (raw ?? '').trim()
+  const type = (field.dataType ?? '').toLowerCase()
+  if (type.includes('bit')) return text === '1' || text.toLowerCase() === 'true' || text === '是' ? '1' : ''
+  if (fieldVariant(field) === 'decimal') {
+    if (text === '') return ''
+    const canonical = canonicalizeDecimalValue(text)
+    return Number.isFinite(Number(canonical)) ? canonical : text
+  }
+  if (fieldVariant(field) === 'date' || fieldVariant(field) === 'datetime') return text
+  return text
+}
+
+function isDefaultOnlyDetailRow(fields: FormFieldDefinition[], row: Record<string, string>): boolean {
+  for (const field of fields) {
+    const value = normalizeDetailDupValue(field, row[field.key])
+    if (value === '') continue
+    const defaultValue = normalizeDetailDupValue(field, field.defaultValue ?? undefined)
+    if (defaultValue !== '' && value === defaultValue) continue
+    // 布尔假值等于空值；数值 0 是有效值不是空值
+    return false
+  }
+  return true
+}
+
 export function validateDetailRows(
   fields: FormFieldDefinition[],
   rows: Record<string, string>[],
-  dfVerify = '',
+  _dfVerify = '',
   scope?: ValidationScope,
 ): FieldErrors[] {
-  const result = rows.map((row) => {
+  const writable = fields.filter(isWritableDetailField)
+  const skipRow = rows.map(row => isDefaultOnlyDetailRow(writable, row))
+  const result = rows.map((row, index) => {
+    if (skipRow[index]) return {}
     const unitId = (row.UNIT_ID ?? row.unit_id ?? '').trim().toUpperCase()
     const quantityDecimals = scope?.context && unitId ? scope.context.unitDecimals[unitId] : undefined
     return validateFields(fields, row, scope, quantityDecimals)
   })
-  if (dfVerify) {
-    const keys = dfVerify.split(';').map(key => key.trim()).filter(Boolean)
-    if (keys.length > 0) {
-      const seen = new Map<string, number>()
-      rows.forEach((row, index) => {
-        const groupKey = keys.map(key => row[key] ?? '').join('\u0001')
-        const first = seen.get(groupKey)
-        if (first === undefined) seen.set(groupKey, index)
-        else if (!result[index][keys[0]]) result[index][keys[0]] = '明细表资料重复。'
-      })
-    }
-  }
+  if (writable.length === 0) return result
+  const seen = new Map<string, number>()
+  rows.forEach((row, index) => {
+    if (skipRow[index]) return
+    const key = writable.map(field => normalizeDetailDupValue(field, row[field.key])).join('\u0001')
+    const first = seen.get(key)
+    if (first === undefined) seen.set(key, index)
+    else if (!result[index][writable[0].key]) result[index][writable[0].key] = '明细表资料重复。'
+  })
   return result
 }

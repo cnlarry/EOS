@@ -55,6 +55,7 @@ import {
   removeSection,
   renameSection,
   renameTab,
+  setCellTitle,
   RESIDENT_TAB_NO,
   resetRow,
   setHidden,
@@ -873,9 +874,20 @@ export default function FormDesignerPage({ moduleId, onExit }: FormDesignerPageP
                       </button>
                     ) : null}
                     {menuRow.cellRole !== 0 ? (
-                      <button type="button" onClick={() => runMenu(() => detachFromCell(menuRow.key))}>
-                        移出复合格
-                      </button>
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const name = window.prompt('复合格标题（留空 = 用主字段名称）', menuRow.cellTitle ?? '')
+                            if (name !== null) runMenu(() => apply(setCellTitle(draft, menuRow.key, name)))
+                          }}
+                        >
+                          复合格标题…
+                        </button>
+                        <button type="button" onClick={() => runMenu(() => detachFromCell(menuRow.key))}>
+                          移出复合格
+                        </button>
+                      </>
                     ) : null}
                     <button
                       type="button"

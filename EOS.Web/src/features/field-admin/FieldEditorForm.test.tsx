@@ -22,6 +22,8 @@ function meta(overrides: Partial<FieldMeta> = {}): FieldMeta {
     isVirtual: false, virtualExpression: null, canCopy: true, isAutoIncrement: false,
     convertFunction: null, lastUpdatedBy: 'admin', lastUpdatedAt: '2026-08-01T00:00:00Z',
     options: null,
+    help: null,
+    placeholder: null, minValue: null, maxValue: null, verifyMessage: null, regexMessage: null,
     ...overrides,
   }
 }

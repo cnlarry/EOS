@@ -53,6 +53,12 @@ public sealed class ConfigClonePlanner(
         ("CHOOSE_PAGE", "选择页类型", input => input.ChoosePage),
         ("CAN_COPY", "可复制", input => Flag(input.CanCopy)),
         ("FORM_OPTIONS", "选项", input => input.Options),
+        ("F_HELP", "字段帮助", input => input.Help),
+        ("PLACEHOLDER", "占位提示", input => input.Placeholder),
+        ("MIN_VALUE", "最小值", input => input.MinValue),
+        ("MAX_VALUE", "最大值", input => input.MaxValue),
+        ("VERIFY_MESSAGE", "必填提示", input => input.VerifyMessage),
+        ("REGEX_MESSAGE", "正则提示", input => input.RegexMessage),
     ];
 
     /// <summary>动作面搬运的属性（按钮与效果共用同一批列，差别只在参与筛选的事件）。</summary>
@@ -388,6 +394,12 @@ public sealed class ConfigClonePlanner(
         ChoosePage = source.ChoosePage,
         CanCopy = source.CanCopy,
         Options = source.Options,
+        Help = source.Help,
+        Placeholder = source.Placeholder,
+        MinValue = source.MinValue,
+        MaxValue = source.MaxValue,
+        VerifyMessage = source.VerifyMessage,
+        RegexMessage = source.RegexMessage,
     };
 
     private static IReadOnlyList<string> BuildActionImpacts(BusinessActionDto action)

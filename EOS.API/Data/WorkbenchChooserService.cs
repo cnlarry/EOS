@@ -51,8 +51,15 @@ public sealed class WorkbenchChooserService(
         using var timing = DbTimingCollector.Instance.Measure();
         if(!WorkbenchSql.Identifier.IsMatch(table))return null;
         await using var connection=connections.Create(); await connection.OpenAsync(token);
-        var all=await ReadChooserColumnRows(connection,table,token);
+        var all=await ReadChooserColumnRows(connection,table,userId,token);
         if(all.Count==0)return null;
+        // 显示列优先级：用户按表偏好（SYS_USER_COLUMN，T_ID=T_ID_R=源表）→ 系统默认列（SYS_DEFAULT_COLUMN）
+        // → 无配置时沿用全部可见字段（与迁移前一致）。不可见/成本/保密/禁看列仍留在解析白名单里。
+        var hasUserConfig = all.Any(row => row.SelectedByUser);
+        var hasDefaultConfig = all.Any(row => row.SelectedByDefault);
+        var displayRows = all.Where(row => hasUserConfig ? row.SelectedByUser : !hasDefaultConfig || row.SelectedByDefault).ToList();
+        if (hasUserConfig)
+            displayRows = displayRows.OrderBy(row => row.UserOrderIndex ?? row.OrderIndex).ToList();
         var allowedFields=all.Select(row=>row.Key).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var columnTypes=all.ToDictionary(row=>row.Key,row=>row.DataType,StringComparer.OrdinalIgnoreCase);
         logger.LogDebug("选择器过滤 table={Table} filter={Filter}", table, filterStruct is null ? null : filterStruct.ToJson());
@@ -142,55 +149,94 @@ public sealed class WorkbenchChooserService(
                 joins.Add(joinClause);
             }
         }
-        // 显示列：回填映射列优先（保证主键/名称可见），其余按 SYS_DEFAULT_COLUMN 顺序，
-        // 保留审计/状态列
-        var preferred = (returnItems ?? [])
-            .Select(pair => pair.Column.Trim())
-            .Where(column => all.Any(row => row.Key.Equals(column,StringComparison.OrdinalIgnoreCase)))
-            .Distinct(StringComparer.OrdinalIgnoreCase)
-            .ToList();
-        var selected=ChooserColumnSelector.Select(all,canViewCost,canViewSecrecy,deniedFields,max: all.Count)
-            .ToList();
-        var orderIndex = selected.ToDictionary(column=>column.Key,column=>all.First(row=>row.Key.Equals(column.Key,StringComparison.OrdinalIgnoreCase)).OrderIndex,StringComparer.OrdinalIgnoreCase);
-        var columns=preferred
-            .Select(key=>selected.FirstOrDefault(column=>column.Key.Equals(key,StringComparison.OrdinalIgnoreCase)))
-            .OfType<FormChooserColumn>()
-            .Concat(selected
-                .Where(column=>!preferred.Any(key=>key.Equals(column.Key,StringComparison.OrdinalIgnoreCase)))
-                .OrderBy(column=>orderIndex[column.Key]))
-            .Take(30)
-            .ToList();
-        if(columns.Count==0)return new FormChooserResult([],[],0);
-        // 过滤字段白名单校验：不在显示列内则忽略（回退为跨列模糊搜索）
-        if(!string.IsNullOrWhiteSpace(filterField) && !columns.Any(column=>column.Key.Equals(filterField,StringComparison.OrdinalIgnoreCase)))
-            filterField=null;
-        // Virtual columns referenced by the return mapping (e.g. CLIENT.SALES_NAME=SYS_EMPLOYEE.EMP_NAME)
-        // are resolved through the controlled VirtualColumnResolver (QUERY_RELATION whitelist JOIN),
-        // so selecting a row also brings back display names, not just the code.
-        string? virtualSelect=null;
-        string? virtualJoin=null;
+        // 显示列：回填映射列优先（保证主键/名称可见），其余按用户/默认列序；
+        // 回填映射里被用户隐藏的列不展示，但仍在回填查询里取数（行对象带键）。
         var returnColumns=(returnItems ?? [])
             .Select(pair=>pair.Column.Trim())
             .Where(column=>WorkbenchSql.Identifier.IsMatch(column))
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .ToList();
+        var preferred = returnColumns
+            .Select(column => column.Trim())
+            .Where(column => all.Any(row => row.Key.Equals(column,StringComparison.OrdinalIgnoreCase)))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+        var selected=ChooserColumnSelector.Select(displayRows,canViewCost,canViewSecrecy,deniedFields,max: all.Count)
+            .ToList();
+        if (selected.Count == 0)
+        {
+            // 所有列都被隐藏时兜底：主键 + 一个可见业务列，避免选择器无列可看
+            var visibleAllowed = all
+                .Where(row => row.IsVisible && (!row.IsCost || canViewCost) && (!row.IsSecrecy || canViewSecrecy) && !deniedFields.Contains(row.Key))
+                .ToList();
+            var fallbackRows = visibleAllowed.Where(row => row.IsPrimaryKey).Take(1)
+                .Concat(visibleAllowed.Where(row => !row.IsPrimaryKey).Take(1))
+                .ToList();
+            if (fallbackRows.Count == 0) fallbackRows = visibleAllowed.Take(2).ToList();
+            selected = ChooserColumnSelector.Select(fallbackRows, canViewCost, canViewSecrecy, deniedFields, max: all.Count).ToList();
+        }
+        var columns=preferred
+            .Select(key=>selected.FirstOrDefault(column=>column.Key.Equals(key,StringComparison.OrdinalIgnoreCase)))
+            .OfType<FormChooserColumn>()
+            .Concat(selected
+                .Where(column=>!preferred.Any(key=>key.Equals(column.Key,StringComparison.OrdinalIgnoreCase))))
+            .Take(30)
+            .ToList();
+        if(columns.Count==0)return new FormChooserResult([],[],0);
+        // 回填映射中未展示但物理存在的列：只进 SQL 取数，不进显示的 columns 列表
+        var hiddenReturnColumns = returnColumns
+            .Where(column => all.Any(row => row.Key.Equals(column, StringComparison.OrdinalIgnoreCase)
+                && (!row.IsCost || canViewCost) && (!row.IsSecrecy || canViewSecrecy) && !deniedFields.Contains(row.Key)))
+            .Where(column => !columns.Any(existing => existing.Key.Equals(column, StringComparison.OrdinalIgnoreCase)))
+            .Select(column => all.First(row => row.Key.Equals(column, StringComparison.OrdinalIgnoreCase)))
+            .GroupBy(row => row.Key, StringComparer.OrdinalIgnoreCase)
+            .Select(group => new FormChooserColumn(group.First().Key, group.First().Label, group.First().DataType, group.First().DisplayFormat))
+            .ToList();
+        // Virtual columns referenced by the return mapping (e.g. CLIENT.SALES_NAME=SYS_EMPLOYEE.EMP_NAME)
+        // or needed by keyword/filter search are resolved through the controlled VirtualColumnResolver
+        // (QUERY_RELATION whitelist JOIN). Only return-mapping columns are added to display columns;
+        // search-only virtual fields contribute JOIN + LIKE expression only.
+        string? virtualSelect=null;
+        string? virtualJoin=null;
         var missingColumns=returnColumns
             .Where(column=>!all.Any(row=>row.Key.Equals(column,StringComparison.OrdinalIgnoreCase)))
             .ToList();
-        var resolvedVirtualKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        if(missingColumns.Count>0)
+        var needsVirtualSearch = !string.IsNullOrWhiteSpace(keyword) || !string.IsNullOrWhiteSpace(filterField);
+        var virtualFields=missingColumns.Count>0
+            ? (await ReadChooserVirtualFieldsAsync(connection,table,missingColumns,token)).ToList()
+            : new List<WorkbenchField>();
+        if (needsVirtualSearch)
         {
-            var virtualFields=await ReadChooserVirtualFieldsAsync(connection,table,missingColumns,token);
-            if(virtualFields.Count>0)
+            var existingVirtualKeys = virtualFields.Select(field => field.Key).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            foreach (var field in await ReadAllTextVirtualFieldsAsync(connection, table, token))
             {
-                var resolution=await new VirtualColumnResolver(connection).ResolveAsync(table,virtualFields,token,alreadyJoined:filterJoinAliases);
-                if(resolution.ResolvedKeys.Count>0)
+                if (existingVirtualKeys.Add(field.Key)) virtualFields.Add(field);
+            }
+        }
+        var resolvedVirtualKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var virtualExpressions = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        if (virtualFields.Count > 0)
+        {
+            var resolution=await new VirtualColumnResolver(connection).ResolveAsync(table,virtualFields,token,alreadyJoined:filterJoinAliases);
+            if(resolution.ResolvedKeys.Count>0)
+            {
+                virtualJoin=resolution.JoinFragment;
+                for (var index = 0; index < resolution.ResolvedKeys.Count && index < resolution.SelectFragments.Count; index++)
                 {
-                    virtualSelect=string.Join(",",resolution.SelectFragments);
-                    virtualJoin=resolution.JoinFragment;
+                    var key = resolution.ResolvedKeys[index];
+                    var fragment = resolution.SelectFragments[index];
+                    var aliasSuffix = " AS [" + key + "]";
+                    var expression = fragment.EndsWith(aliasSuffix, StringComparison.OrdinalIgnoreCase)
+                        ? fragment[..^aliasSuffix.Length] : fragment;
+                    if (WorkbenchSql.Identifier.IsMatch(key)) virtualExpressions[key] = expression;
+                }
+                var returnMissing = missingColumns.Where(column => resolution.ResolvedKeys.Contains(column, StringComparer.OrdinalIgnoreCase)).ToList();
+                if (returnMissing.Count > 0)
+                {
+                    virtualSelect = string.Join(",", resolution.SelectFragments.Where((fragment, index) => returnMissing.Contains(resolution.ResolvedKeys[index], StringComparer.OrdinalIgnoreCase)));
                     foreach(var field in virtualFields)
                     {
-                        if(!resolution.ResolvedKeys.Contains(field.Key,StringComparer.OrdinalIgnoreCase))continue;
+                        if(!returnMissing.Contains(field.Key, StringComparer.OrdinalIgnoreCase))continue;
                         // 虚拟列仅作为返回给前端的显示列（经 virtualSelect 别名取数），
                         // 不能进入基表物理 SELECT（基表无此列，拼入会导致 Invalid column name）
                         columns.Add(new FormChooserColumn(field.Key,field.Label,field.DataType,null));
@@ -199,11 +245,26 @@ public sealed class WorkbenchChooserService(
                 }
             }
         }
-        // 物理 SELECT 列 = 显示列剔除虚拟列（虚拟列片段已由 virtualSelect 携带）
-        var physicalColumns=resolvedVirtualKeys.Count>0
-            ? columns.Where(column=>!resolvedVirtualKeys.Contains(column.Key)).ToList()
-            : columns;
-        var (rows,total)=await ReadChooserRowsAsync(connection,connections,table,physicalColumns,keyword,filterField,scopePredicate,scopeParameters,joins,conditions,allowedFields,sortField,sortDirection,page,pageSize,virtualSelect,virtualJoin,resolvedVirtualKeys,token);        return new FormChooserResult(columns,rows,total);
+        // 过滤字段白名单校验：不在显示列/虚拟列内则忽略（回退为跨列模糊搜索）
+        if(!string.IsNullOrWhiteSpace(filterField)
+           && !columns.Any(column=>column.Key.Equals(filterField,StringComparison.OrdinalIgnoreCase))
+           && !virtualExpressions.ContainsKey(filterField))
+            filterField=null;
+        var searchColumns = all
+            .Where(row => IsTextLike(row.DataType))
+            .Select(row => row.Key)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+        // 物理 SELECT 列 = 显示列剔除虚拟列（虚拟列片段已由 virtualSelect 携带），
+        // 外加只取数不展示的回填列
+        var physicalColumns=columns.Where(column=>!resolvedVirtualKeys.Contains(column.Key)).ToList();
+        foreach (var hidden in hiddenReturnColumns)
+        {
+            if (resolvedVirtualKeys.Contains(hidden.Key)) continue;
+            if (!physicalColumns.Any(existing => existing.Key.Equals(hidden.Key, StringComparison.OrdinalIgnoreCase)))
+                physicalColumns.Add(hidden);
+        }
+        var (rows,total)=await ReadChooserRowsAsync(connection,connections,table,physicalColumns,keyword,filterField,scopePredicate,scopeParameters,joins,conditions,allowedFields,sortField,sortDirection,page,pageSize,virtualSelect,virtualJoin,resolvedVirtualKeys,searchColumns,virtualExpressions,token);        return new FormChooserResult(columns,rows,total);
     }
 
     /// <summary>
@@ -355,26 +416,51 @@ public sealed class WorkbenchChooserService(
             match => $"@df{offset + int.Parse(match.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture)}");
     }
 
-    private static async Task<IReadOnlyList<FormChooserColumnRow>> ReadChooserColumnRows(SqlConnection connection,string table,CancellationToken token)
+    private static async Task<IReadOnlyList<FormChooserColumnRow>> ReadChooserColumnRows(SqlConnection connection,string table,string userId,CancellationToken token)
     {
         const string sql="""
+            WITH UserFields AS (
+              SELECT LTRIM(RTRIM(F_ID)) AS F_ID, MIN(F_IDX) AS F_IDX, MIN(F_WIDTH) AS F_WIDTH
+              FROM dbo.SYS_USER_COLUMN WITH (NOLOCK)
+              WHERE USER_ID=@UserId AND T_ID=@Table AND T_ID_R=@Table
+              GROUP BY LTRIM(RTRIM(F_ID))
+            ), DefaultFields AS (
+              SELECT LTRIM(RTRIM(F_ID)) AS F_ID, MIN(F_IDX) AS F_IDX
+              FROM dbo.SYS_DEFAULT_COLUMN WITH (NOLOCK)
+              WHERE T_ID=@Table AND T_ID_R=@Table
+              GROUP BY LTRIM(RTRIM(F_ID))
+            )
             SELECT LTRIM(RTRIM(f.F_ID)),COALESCE(NULLIF(LTRIM(RTRIM(f.F_DESC)),''),LTRIM(RTRIM(f.F_ID))),
                    COALESCE(NULLIF(LTRIM(RTRIM(f.F_TYPE)),''),'nvarchar'),CAST(COALESCE(f.IS_COST,0) AS bit),CAST(COALESCE(f.IS_SECRECY,0) AS bit),CAST(COALESCE(f.IS_VISIBLE,1) AS bit) AS IS_VISIBLE,
                    CAST(COALESCE(d.F_IDX,COALESCE(f.VERIFY_INDEX,999)) AS int) AS ORDER_IDX,
-                   f.DISPLAY_FORMAT
+                   f.DISPLAY_FORMAT,
+                   CASE WHEN u.F_ID IS NULL THEN 0 ELSE 1 END AS SELECTED_BY_USER,
+                   u.F_IDX AS USER_ORDER_IDX,
+                   CASE WHEN d.F_ID IS NULL THEN 0 ELSE 1 END AS SELECTED_BY_DEFAULT,
+                   CAST(CASE WHEN EXISTS (SELECT 1 FROM sys.indexes i2 JOIN sys.index_columns ic2 ON i2.object_id=ic2.object_id AND i2.index_id=ic2.index_id
+                                         JOIN sys.columns c2 ON ic2.object_id=c2.object_id AND ic2.column_id=c2.column_id
+                                         JOIN sys.tables t2 ON i2.object_id=t2.object_id JOIN sys.schemas s2 ON t2.schema_id=s2.schema_id
+                                         WHERE s2.name=N'dbo' AND t2.name=@Table AND i2.is_primary_key=1 AND c2.name=f.F_ID) THEN 1 ELSE 0 END AS bit) AS IS_PK
             FROM dbo.FIELDS f WITH (NOLOCK)
-            LEFT JOIN (SELECT T_ID,T_ID_R,LTRIM(RTRIM(F_ID)) AS F_ID,MIN(F_IDX) AS F_IDX
-                       FROM dbo.SYS_DEFAULT_COLUMN WITH (NOLOCK)
-                       GROUP BY T_ID,T_ID_R,LTRIM(RTRIM(F_ID))) d
-              ON d.T_ID=@Table AND d.T_ID_R=@Table AND d.F_ID=LTRIM(RTRIM(f.F_ID))
+            LEFT JOIN DefaultFields d ON d.F_ID=LTRIM(RTRIM(f.F_ID))
+            LEFT JOIN UserFields u ON u.F_ID=LTRIM(RTRIM(f.F_ID))
             WHERE f.T_ID=@Table AND COALESCE(f.IS_VIRTUAL,0)=0
               AND EXISTS (SELECT 1 FROM sys.columns c JOIN sys.objects o ON c.object_id=o.object_id AND o.type IN ('U','V') JOIN sys.schemas s ON o.schema_id=s.schema_id WHERE s.name=N'dbo' AND o.name=@Table AND c.name=f.F_ID)
             ORDER BY CASE WHEN d.F_IDX IS NULL THEN 1 ELSE 0 END,COALESCE(d.F_IDX,COALESCE(f.VERIFY_INDEX,999)),f.F_ID;
             """;
-        await using var command=new SqlCommand(sql,connection);command.Parameters.Add("@Table",SqlDbType.NVarChar,100).Value=table;
+        await using var command=new SqlCommand(sql,connection);
+        command.Parameters.Add("@Table",SqlDbType.NVarChar,100).Value=table;
+        command.Parameters.Add("@UserId",SqlDbType.NChar,10).Value=userId.Trim();
         await using var reader=await command.ExecuteReaderAsync(token);
         var rows=new List<FormChooserColumnRow>();
-        while(await reader.ReadAsync(token))rows.Add(new(reader.GetString(0),reader.GetString(1),reader.GetString(2),reader.GetBoolean(3),reader.GetBoolean(4),reader.GetInt32(reader.GetOrdinal("ORDER_IDX")),reader.GetBoolean(reader.GetOrdinal("IS_VISIBLE")),reader.IsDBNull(reader.GetOrdinal("DISPLAY_FORMAT"))?null:reader.GetString(reader.GetOrdinal("DISPLAY_FORMAT"))));
+        while(await reader.ReadAsync(token))rows.Add(new(
+            reader.GetString(0),reader.GetString(1),reader.GetString(2),reader.GetBoolean(3),reader.GetBoolean(4),
+            reader.GetInt32(reader.GetOrdinal("ORDER_IDX")),reader.GetBoolean(reader.GetOrdinal("IS_VISIBLE")),
+            reader.IsDBNull(reader.GetOrdinal("DISPLAY_FORMAT"))?null:reader.GetString(reader.GetOrdinal("DISPLAY_FORMAT")),
+            reader.GetBoolean(reader.GetOrdinal("SELECTED_BY_USER")),
+            reader.IsDBNull(reader.GetOrdinal("USER_ORDER_IDX"))?null:reader.GetInt32(reader.GetOrdinal("USER_ORDER_IDX")),
+            reader.GetBoolean(reader.GetOrdinal("SELECTED_BY_DEFAULT")),
+            reader.GetBoolean(reader.GetOrdinal("IS_PK"))));
         return rows;
     }
 
@@ -407,8 +493,33 @@ public sealed class WorkbenchChooserService(
         return result;
     }
 
+    private static async Task<IReadOnlyList<WorkbenchField>> ReadAllTextVirtualFieldsAsync(
+        SqlConnection connection,string table,CancellationToken token)
+    {
+        const string sql="""
+            SELECT LTRIM(RTRIM(f.F_ID)),COALESCE(NULLIF(LTRIM(RTRIM(f.F_DESC)),''),LTRIM(RTRIM(f.F_ID))),
+                   COALESCE(NULLIF(LTRIM(RTRIM(f.F_TYPE)),''),'nvarchar'),LTRIM(RTRIM(ISNULL(f.VIRTUAL_EXP,'')))
+            FROM dbo.FIELDS f WITH (NOLOCK)
+            WHERE f.T_ID=@Table AND COALESCE(f.IS_VIRTUAL,0)=1 AND LTRIM(RTRIM(ISNULL(f.VIRTUAL_EXP,'')))<>'';
+            """;
+        await using var command=new SqlCommand(sql,connection);
+        command.Parameters.Add("@Table",SqlDbType.NVarChar,128).Value=table;
+        var result=new List<WorkbenchField>();
+        await using var reader=await command.ExecuteReaderAsync(token);
+        while(await reader.ReadAsync(token))
+        {
+            var key=reader.GetString(0).Trim();
+            var label=reader.GetString(1).Trim();
+            var dataType=reader.GetString(2).Trim();
+            var virtualExp=reader.GetString(3).Trim();
+            if(!IsTextLike(dataType)||virtualExp.Length==0)continue;
+            result.Add(new WorkbenchField(key,label,dataType,100,null,false,IsVirtual:true,VirtualExpression:virtualExp));
+        }
+        return result;
+    }
+
     private static async Task<(IReadOnlyList<IReadOnlyDictionary<string,object?>> Rows,int Total)> ReadChooserRowsAsync(
-        SqlConnection connection,DbConnectionFactory connections,string table,IReadOnlyList<FormChooserColumn> columns,string? keyword,string? filterField,string? scopePredicate,IReadOnlyList<object> scopeParameters,IReadOnlyList<string> joins,IReadOnlyList<UnifiedChooserCondition>? conditions,IReadOnlySet<string> allowedFields,string? sortField,string? sortDirection,int page,int pageSize,string? virtualSelect,string? virtualJoin,IReadOnlySet<string> virtualKeys,CancellationToken token)
+        SqlConnection connection,DbConnectionFactory connections,string table,IReadOnlyList<FormChooserColumn> columns,string? keyword,string? filterField,string? scopePredicate,IReadOnlyList<object> scopeParameters,IReadOnlyList<string> joins,IReadOnlyList<UnifiedChooserCondition>? conditions,IReadOnlySet<string> allowedFields,string? sortField,string? sortDirection,int page,int pageSize,string? virtualSelect,string? virtualJoin,IReadOnlySet<string> virtualKeys,IReadOnlyList<string> searchColumns,IReadOnlyDictionary<string,string> virtualExpressions,CancellationToken token)
     {
         var select=string.Join(',',columns.Select(column=>$"[{table}].[{column.Key}]"));
         if(!string.IsNullOrWhiteSpace(virtualSelect))select+=","+virtualSelect;
@@ -420,17 +531,32 @@ public sealed class WorkbenchChooserService(
         // 选择器都走这一处，加一次全覆盖。
         var approvedPredicate=await ReferenceApproval.PredicateAsync(connections,table,table,token);
         if(approvedPredicate.Length>0)predicates.Add(approvedPredicate);
+        var keywordUsesVirtual = false;
         if(!string.IsNullOrWhiteSpace(keyword))
         {
             // 关键字里的 % _ [ 是 LIKE 通配符：按 ESCAPE 规则转义，否则用户搜 "50%" 会命中一切
-            // 指定字段 → 单列模糊；未指定（全部）→ 跨文本列 OR LIKE
+            // 指定字段 → 单列模糊（支持虚拟列表达式）；未指定（全部）→ 全部物理文本列 + 已解析文本虚拟列 OR LIKE
             if(!string.IsNullOrWhiteSpace(filterField))
-                predicates.Add($"[{table}].[{filterField}] LIKE @kw ESCAPE '\\'");
+            {
+                if (virtualExpressions.TryGetValue(filterField, out var virtualExpression))
+                {
+                    predicates.Add($"({virtualExpression}) LIKE @kw ESCAPE '\\'");
+                    keywordUsesVirtual = true;
+                }
+                else
+                {
+                    predicates.Add($"[{table}].[{filterField}] LIKE @kw ESCAPE '\\'");
+                }
+            }
             else
             {
-                var textColumns=columns.Where(column=>IsTextLike(column.DataType)).ToList();
-                if(textColumns.Count>0)
-                    predicates.Add("("+string.Join(" OR ",textColumns.Select(column=>$"[{table}].[{column.Key}] LIKE @kw ESCAPE '\\'"))+")");
+                var textPredicates = searchColumns
+                    .Select(column=>$"[{table}].[{column}] LIKE @kw ESCAPE '\\'")
+                    .Concat(virtualExpressions.Values.Select(expression => $"({expression}) LIKE @kw ESCAPE '\\'"))
+                    .ToList();
+                if(textPredicates.Count>0)
+                    predicates.Add("("+string.Join(" OR ",textPredicates)+")");
+                keywordUsesVirtual = virtualExpressions.Count > 0;
             }
         }
         if(!string.IsNullOrWhiteSpace(scopePredicate))predicates.Add($"({scopePredicate})");
@@ -449,6 +575,7 @@ public sealed class WorkbenchChooserService(
         if(!string.IsNullOrWhiteSpace(virtualJoin))from+=virtualJoin;
         var countFrom=$"FROM dbo.[{table}] WITH (NOLOCK)";
         if(joins.Count>0)countFrom+=" "+string.Join(" ",joins);
+        if(keywordUsesVirtual && !string.IsNullOrWhiteSpace(virtualJoin))countFrom+=virtualJoin;
         // 排序字段必须在显示列白名单内（服务端校验），否则回退首列；方向仅 asc/desc。
         // 虚拟列（由 VirtualColumnResolver 解析出的显示列）不在物理列里，按 SELECT 别名排序
         // （SQL Server 允许 ORDER BY 使用选择列表别名）——否则点它的表头会静默按首列排。

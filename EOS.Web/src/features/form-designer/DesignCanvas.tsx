@@ -207,7 +207,7 @@ export default function DesignCanvas({
                   onContextMenu={(x, y) => onRowContextMenu?.(cell[0].key, x, y)}
                 >
                   <label className="erp-form-label">
-                    {cell[0].label}
+                    {cell[0].cellTitle?.trim() || cell[0].label}
                     {cell[0].required ? ' *' : ''}
                     {cell[0].locked ? (
                       <span className="erp-designer-lock" title={cell[0].lockReason ?? ''}>

@@ -79,23 +79,26 @@ describe('formValidation', () => {
     expect(errors.b).toBeDefined()
   })
 
-  it('validateDetailRows 检测 DF_VERIFY 重复明细', () => {
+  it('validateDetailRows 全部可写字段相同才算重复明细，空白/仅默认值行不参与', () => {
     const fields = [field({ key: 'product' }), field({ key: 'qty', isRequired: true })]
     const rows = [
       { product: 'P1', qty: '1' },
       { product: 'P1', qty: '2' },
-      { product: 'P2', qty: '1' },
+      { product: 'P1', qty: '1' },
+      { product: '', qty: '' },
     ]
     const errors = validateDetailRows(fields, rows, 'product')
     expect(errors[0]).toEqual({})
-    expect(errors[1].product).toBe('明细表资料重复。')
-    expect(errors[2]).toEqual({})
+    expect(errors[1]).toEqual({})
+    expect(errors[2].product).toBe('明细表资料重复。')
+    expect(errors[3]).toEqual({})
   })
 
-  it('validateDetailRows 无 dfVerify 时只做字段校验', () => {
+  it('validateDetailRows 完全空白的新行既不校验也不参与重复', () => {
     const fields = [field({ key: 'qty', isRequired: true })]
-    const errors = validateDetailRows(fields, [{ qty: '' }])
-    expect(errors[0].qty).toBeDefined()
+    const errors = validateDetailRows(fields, [{ qty: '' }, { qty: '1' }])
+    expect(errors[0]).toEqual({})
+    expect(errors[1]).toEqual({})
   })
 
   it('业务精度优先于存储精度（ADR-037）：日元 0 位、个 0 位', () => {

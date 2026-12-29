@@ -28,12 +28,13 @@ const summaryNumber=new Intl.NumberFormat('zh-CN',{maximumFractionDigits:4})
 import { useAuth } from '../auth/authContext'
 import { alignClass, formatFieldValue } from './fieldFormat'
 import { FieldBrowseLink } from './FieldBrowseLink'
+import { pairDisplayLines, pairFields, pairHeaderLabel } from './listPairing'
 import { useOpenWorkbenchForm } from './formOpenMode'
 import { workbenchNew, workbenchView } from './workbenchPath'
 import { readListState, writeListState } from './listStateUrl'
 import { reportListFilters, reportSelection } from '../assistant/situationSource'
 
-interface Field { key:string; label:string; dataType:string; width:number; align:string|null; isPrimaryKey:boolean; isQueryable:boolean; headerAlign:string; format:string|null; browseUrl:string|null; browseModuleId:number|null; browseKeyFields:string[]|null; isVirtual?:boolean }
+interface Field { key:string; label:string; dataType:string; width:number; align:string|null; isPrimaryKey:boolean; isQueryable:boolean; headerAlign:string; format:string|null; browseUrl:string|null; browseModuleId:number|null; browseKeyFields:string[]|null; isVirtual?:boolean; cellGroup?:string|null; cellRole?:number; cellTitle?:string|null }
 interface Definition { moduleId:number; title:string; masterTable:string; detailTable?:string; masterFields:Field[]; detailFields:Field[]; hasAdd:boolean; hasEdit:boolean; masterPkOrder:string[]; hasWorkflow:boolean; ifCopy:boolean; searchMaster:boolean; searchDetail:boolean; buttons:{action:string}[]|null; canDelete?:boolean; /** 统一表单打开方式（本页签/新页签/弹窗）+ 弹窗尺寸，见 formOpenMode.ts */ formOpenMode?:string|null; formDialogWidth?:number|null; formDialogHeight?:number|null }
 interface DataResponse { items:Record<string,unknown>[]; total:number; page:number; pageSize:number }
 interface NavigationGroupDef { groupId:number; description:string; available:boolean }
@@ -236,60 +237,56 @@ export function DocumentWorkbenchPage({ underlay = false }: { underlay?: boolean
     return groups
   },[columnSettings.data,definition.data?.detailTable,columnOrderDraft])
 
-  const masterColumns=useMemo<ColumnDef<Record<string,unknown>,unknown>[]>(()=>[
-    checkboxSelectColumn<Record<string,unknown>>(),
-    ...master.map((field):ColumnDef<Record<string,unknown>,unknown>=>({
+  const buildListColumns=(fields:Field[],tableName:string,forDetail:boolean)=>pairFields(fields).map(({main:field,companion}):ColumnDef<Record<string,unknown>,unknown>=>{
+    const pairText=(info:{value:unknown;row:Record<string,unknown>})=>{
+      const codeText=formatFieldValue(info.value,field.dataType,field.format,{numericRole:roleOf(field.key)})
+      if(!companion)return codeText
+      const nameText=formatFieldValue(info.row[companion.key],companion.dataType,companion.format,{numericRole:roleOf(companion.key)})
+      return pairDisplayLines(nameText,codeText)
+    }
+    return {
       id:field.key,
       accessorKey:field.key,
-      header:field.label,
+      header:pairHeaderLabel(field.label,companion,field.cellTitle??null),
       enableSorting:!field.isVirtual,
       meta:{
         className:alignClass(field.headerAlign),
         cellClassName:alignClass(field.align, field.dataType),
-        minWidth:field.width,
-        filterable:field.isQueryable,
+        minWidth:field.width+(companion?companion.width:0),
+        filterable:forDetail?undefined:field.isQueryable,
         dataType:field.dataType,
         truncate:(field.dataType??'').toLowerCase()!=='bit',
-        title:({value})=>formatFieldValue(value,field.dataType,field.format,{numericRole:roleOf(field.key)})||undefined,
-        copyText:({value})=>formatFieldValue(value,field.dataType,field.format,{numericRole:roleOf(field.key)})||'—',
-        headerMenu:[{label:'字段设置',onClick:()=>openTab(`/admin/fields/${encodeURIComponent(definition.data?.masterTable ?? '')}/${encodeURIComponent(field.key)}?moduleId=${moduleId}`,{locate:true})}],
+        title:({value,row})=>{
+          const lines=pairText({value,row})
+          return typeof lines==='string'?(lines||undefined):([lines.primary,lines.secondary].filter(Boolean).join(' ')||undefined)
+        },
+        copyText:({value,row})=>{
+          const lines=pairText({value,row})
+          return typeof lines==='string'?(lines||'—'):([lines.primary,lines.secondary].filter(Boolean).join(' ')||'—')
+        },
+        headerMenu:[{label:'字段设置',onClick:()=>openTab(`/admin/fields/${encodeURIComponent(tableName)}/${encodeURIComponent(field.key)}?moduleId=${moduleId}`,{locate:true})}],
       },
       cell:(info)=>{
         const value=info.getValue()
-        if((field.dataType??'').toLowerCase()==='bit')return <input type="checkbox" className="form-check-input" checked={Boolean(value)} disabled aria-label={field.label}/>
-        const text=formatFieldValue(value,field.dataType,field.format,{numericRole:roleOf(field.key)})
-        if(!text)return '—'
-        return field.browseModuleId&&field.browseModuleId>0
-          ?<FieldBrowseLink value={text} browseModuleId={field.browseModuleId} browseKeyFields={field.browseKeyFields} row={info.row.original} fromModuleId={moduleId} canBrowse={hasPermission(moduleReadPermission(field.browseModuleId))}/>
-          :text
+        if(!companion&&(field.dataType??'').toLowerCase()==='bit')return <input type="checkbox" className="form-check-input" checked={Boolean(value)} disabled aria-label={field.label}/>
+        const lines=pairText({value,row:info.row.original})
+        if(typeof lines==='string'){
+          if(!lines)return '—'
+          return field.browseModuleId&&field.browseModuleId>0
+            ?<FieldBrowseLink value={lines} browseModuleId={field.browseModuleId} browseKeyFields={field.browseKeyFields} row={info.row.original} fromModuleId={moduleId} canBrowse={hasPermission(moduleReadPermission(field.browseModuleId))}/>
+            :lines
+        }
+        if(!lines.primary)return '—'
+        return <span className="erp-pair-cell"><span className="erp-pair-cell-main">{lines.primary}</span>{lines.secondary?<span className="erp-pair-cell-sub">{lines.secondary}</span>:null}</span>
       },
-    })),
+    }
+  })
+  const masterColumns=useMemo<ColumnDef<Record<string,unknown>,unknown>[]>(()=>[
+    checkboxSelectColumn<Record<string,unknown>>(),
+    ...buildListColumns(master,definition.data?.masterTable ?? '',false),
   ],[master,hasPermission,moduleId,openTab,definition.data?.masterTable,roleOf])
-  const detailColumns=useMemo<ColumnDef<Record<string,unknown>,unknown>[]>(()=>detail.map((field):ColumnDef<Record<string,unknown>,unknown>=>({
-    id:field.key,
-    accessorKey:field.key,
-    header:field.label,
-    enableSorting:!field.isVirtual,
-    meta:{
-      className:alignClass(field.headerAlign),
-      cellClassName:alignClass(field.align, field.dataType),
-      minWidth:field.width,
-      dataType:field.dataType,
-      truncate:(field.dataType??'').toLowerCase()!=='bit',
-      title:({value})=>formatFieldValue(value,field.dataType,field.format,{numericRole:roleOf(field.key)})||undefined,
-      copyText:({value})=>formatFieldValue(value,field.dataType,field.format,{numericRole:roleOf(field.key)})||'—',
-      headerMenu:[{label:'字段设置',onClick:()=>openTab(`/admin/fields/${encodeURIComponent(definition.data?.detailTable ?? '')}/${encodeURIComponent(field.key)}?moduleId=${moduleId}`,{locate:true})}],
-    },
-    cell:(info)=>{
-      const value=info.getValue()
-      if((field.dataType??'').toLowerCase()==='bit')return <input type="checkbox" className="form-check-input" checked={Boolean(value)} disabled aria-label={field.label}/>
-      const text=formatFieldValue(value,field.dataType,field.format,{numericRole:roleOf(field.key)})
-      if(!text)return '—'
-      return field.browseModuleId&&field.browseModuleId>0
-        ?<FieldBrowseLink value={text} browseModuleId={field.browseModuleId} browseKeyFields={field.browseKeyFields} row={info.row.original} fromModuleId={moduleId} canBrowse={hasPermission(moduleReadPermission(field.browseModuleId))}/>
-        :text
-    },
-  })),[detail,hasPermission,moduleId,openTab,definition.data?.detailTable,roleOf])
+  const detailColumns=useMemo<ColumnDef<Record<string,unknown>,unknown>[]>(()=>buildListColumns(detail,definition.data?.detailTable ?? '',true),[detail,hasPermission,moduleId,openTab,definition.data?.detailTable,roleOf])
+
   const rowSelection=useMemo<RowSelectionState>(()=>Object.fromEntries(Object.keys(selected).map(key=>[key,true])),[selected])
 
   // 助手处境上报：列表筛选条件与选中行主键（服务端会再截断并按字段白名单校验）。

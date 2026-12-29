@@ -207,6 +207,7 @@ public sealed class WorkbenchCommandHandler(
 
         // 领域规则：自动单号 + 默认单别
         var businessRule = definition.BusinessRule;
+        var numberWarnings = new List<SaveWarning>();
         if (businessRule is { AutoBillNo: true, BillNoField: not null, BillTypeField: not null })
         {
             var existingNo = values.GetValueOrDefault(businessRule.BillNoField);
@@ -217,6 +218,19 @@ public sealed class WorkbenchCommandHandler(
                 {
                     values[businessRule.BillNoField] = newNo;
                 }
+            }
+            else
+            {
+                var consume = await DocumentNumberReservationService.ConsumeForCreateAsync(
+                    connection, transaction, definition, values, userId, token);
+                if (consume.ErrorCode is not null)
+                {
+                    var fieldKey = consume.FieldKey ?? businessRule.BillNoField;
+                    return RecordSaveResult.Failed(RecordAccessStatus.ValidationFailed, consume.ErrorCode,
+                        consume.ErrorMessage ?? "单号预占无效。",
+                        [new FieldError(fieldKey, consume.ErrorMessage ?? "单号预占无效。", consume.ErrorCode)]);
+                }
+                if (consume.Warning is not null) numberWarnings.Add(consume.Warning);
             }
             var existingType = values.GetValueOrDefault(businessRule.BillTypeField);
             if (existingType is null || string.IsNullOrWhiteSpace(ValueToString(existingType)))
@@ -233,6 +247,16 @@ public sealed class WorkbenchCommandHandler(
         if (finalErrors.Count > 0)
         {
             return RecordSaveResult.Failed(RecordAccessStatus.ValidationFailed, "VALIDATION_FAILED", "数据校验未通过。", finalErrors);
+        }
+        var areaResult = await AreaCascadeService.ApplyAsync(connection, transaction, form.MasterFields, values, token);
+        if (areaResult.Errors.Count > 0)
+        {
+            return RecordSaveResult.Failed(RecordAccessStatus.ValidationFailed, "VALIDATION_FAILED", "数据校验未通过。", areaResult.Errors);
+        }
+        var referenceErrors = await ReferenceGuardService.ValidateAsync(connection, transaction, form.MasterFields, values, token);
+        if (referenceErrors.Count > 0)
+        {
+            return RecordSaveResult.Failed(RecordAccessStatus.ValidationFailed, "VALIDATION_FAILED", "数据校验未通过。", referenceErrors);
         }
         var fillErrors = await FillServerColumnsAsync(connection, transaction, definition.MasterTable, form.MasterFields, values, employeeName, true, token);
         if (fillErrors.Count > 0)
@@ -380,7 +404,8 @@ public sealed class WorkbenchCommandHandler(
         logger.LogInformation("统一表单新增 module={ModuleId} master={Master} key={Key} dryRun={DryRun}",
             definition.ModuleId, definition.MasterTable, string.Join(',', keyValues), dryRun);
         // 建议位置是"已保存但有说明"的一类结果：写在告警里回传前端，别让它悄悄发生
-        IReadOnlyList<SaveWarning>? warnings = suggestion.Warnings.Count > 0 ? suggestion.Warnings : null;
+        IReadOnlyList<SaveWarning>? warnings = numberWarnings.Count > 0 || suggestion.Warnings.Count > 0
+            ? [.. numberWarnings, .. suggestion.Warnings] : null;
         // 预演到此为止：自动批核发生在提交之后（自带事务），回滚后执行它就会真的生效。
         if (dryRun)
         {
@@ -532,6 +557,16 @@ public sealed class WorkbenchCommandHandler(
         {
             return RecordSaveResult.Failed(RecordAccessStatus.ValidationFailed, "VALIDATION_FAILED", "数据校验未通过。", finalErrors);
         }
+        var areaResult = await AreaCascadeService.ApplyAsync(connection, transaction, form.MasterFields, merged, token);
+        if (areaResult.Errors.Count > 0)
+        {
+            return RecordSaveResult.Failed(RecordAccessStatus.ValidationFailed, "VALIDATION_FAILED", "数据校验未通过。", areaResult.Errors);
+        }
+        var referenceErrors = await ReferenceGuardService.ValidateAsync(connection, transaction, form.MasterFields, merged, token);
+        if (referenceErrors.Count > 0)
+        {
+            return RecordSaveResult.Failed(RecordAccessStatus.ValidationFailed, "VALIDATION_FAILED", "数据校验未通过。", referenceErrors);
+        }
 
         var sets = new List<(string Column, object? Value)>();
         foreach (var (key, value) in validation.Converted)
@@ -550,6 +585,14 @@ public sealed class WorkbenchCommandHandler(
             if (pkColumns.Contains(column, StringComparer.OrdinalIgnoreCase)) continue;
             if (sets.Any(item => item.Column.Equals(column, StringComparison.OrdinalIgnoreCase))) continue;
             sets.Add((column, value));
+        }
+        // 区划控件回填的路径快照（nameField）：覆盖/补齐到 SET
+        foreach (var (column, value) in areaResult.Filled)
+        {
+            if (pkColumns.Contains(column, StringComparer.OrdinalIgnoreCase)) continue;
+            var existingIndex = sets.FindIndex(item => item.Column.Equals(column, StringComparison.OrdinalIgnoreCase));
+            if (existingIndex >= 0) sets[existingIndex] = (column, value);
+            else sets.Add((column, value));
         }
         if (await WorkbenchSql.ColumnExistsAsync(connection, transaction, definition.MasterTable, "MODIFIED_BY", token))
         {
@@ -970,8 +1013,6 @@ public sealed class WorkbenchCommandHandler(
         }
 
         var detailIdentity = await WorkbenchSql.GetIdentityColumnsAsync(connection, transaction, definition.DetailTable, token);
-        var dfVerify = await WorkbenchSql.GetDfVerifyAsync(connection, transaction, definition.DetailTable, token);
-        var dfFields = dfVerify?.Split(';', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries) ?? [];
         var errors = new List<FieldError>();
         var rows = new List<Dictionary<string, object?>>();
         // 金额精度跟单据币别走（ADR-037）：整单取一次，明细行沿用主表币别
@@ -1060,19 +1101,18 @@ public sealed class WorkbenchCommandHandler(
             errors.AddRange(RecordPayloadValidator.CheckRequiredAndRegex(form.DetailFields, rows[rowIndex])
                 .Select(error => error with { RowIndex = rowIndex }));
         }
+        if (errors.Count == 0)
+        {
+            errors.AddRange(await ReferenceGuardService.ValidateRowsAsync(connection, transaction, form.DetailFields, rows, token));
+        }
         if (errors.Count > 0)
         {
             return new(errors, null);
         }
 
-        if (dfFields.Length > 0)
+        if (DetailDuplicateGuard.FindDuplicate(form.DetailFields, rows) is { } duplicateRow)
         {
-            var groups = rows.GroupBy(row => string.Join('\u0001', dfFields.Select(field => Convert.ToString(row.GetValueOrDefault(field) ?? string.Empty, System.Globalization.CultureInfo.InvariantCulture))));
-            var duplicate = groups.FirstOrDefault(group => group.Count() > 1);
-            if (duplicate is not null)
-            {
-                return new([new FieldError(string.Join(';', dfFields), $"明细表资料重复：{string.Join(';', dfFields)}。", "DF_VERIFY_DUPLICATE")], null);
-            }
+            return new([duplicateRow], null);
         }
 
         await WorkbenchSql.DeleteDetailRowsAsync(connection, transaction, definition.DetailTable, pkColumns, keyValues, token);

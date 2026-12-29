@@ -137,6 +137,72 @@ internal static class RecordPayloadValidator
     /// 金额类字段：优先看语义登记（ADR-038），未登记时回退列名。
     /// 金额的小数位跟货币走，而不是跟存储的 scale 走。
     /// </summary>
+    private static string RequiredMessage(FormFieldDefinition field) =>
+        string.IsNullOrWhiteSpace(field.VerifyMessage) ? "该字段不能为空。" : field.VerifyMessage.Trim();
+
+    private static string RegexFailureMessage(FormFieldDefinition field) =>
+        string.IsNullOrWhiteSpace(field.RegexMessage) ? "内容不符合格式要求。" : field.RegexMessage.Trim();
+
+    private static bool IsNumericRangeType(string type) =>
+        type.Contains("int", StringComparison.Ordinal)
+        || type.Contains("decimal", StringComparison.Ordinal)
+        || type.Contains("numeric", StringComparison.Ordinal)
+        || type.Contains("money", StringComparison.Ordinal)
+        || type.Contains("float", StringComparison.Ordinal)
+        || type.Contains("real", StringComparison.Ordinal);
+
+    private static bool IsDateRangeType(string type) =>
+        type is "date" or "datetime" or "datetime2" or "smalldatetime";
+
+    /// <summary>
+    /// 录入期区间（FIELDS.MIN_VALUE / MAX_VALUE）：边界按不变文化解析，解析不了按"未配置"容错——
+    /// 写坏的边界由字段保存时拦下，运行期不因一条脏配置卡死整张单据；提示语引用配置原文。
+    /// </summary>
+    private static FieldError? CheckFieldRange(FormFieldDefinition field, object? value)
+    {
+        if (value is null) return null;
+        var hasMin = !string.IsNullOrWhiteSpace(field.MinValue);
+        var hasMax = !string.IsNullOrWhiteSpace(field.MaxValue);
+        if (!hasMin && !hasMax) return null;
+        var type = field.DataType.Trim().ToLowerInvariant();
+        if (IsNumericRangeType(type))
+        {
+            var numericText = Convert.ToString(value, CultureInfo.InvariantCulture);
+            if (string.IsNullOrWhiteSpace(numericText)) return null;
+            if (type.Contains("float", StringComparison.Ordinal) || type.Contains("real", StringComparison.Ordinal))
+            {
+                if (!double.TryParse(numericText, NumberStyles.Float, CultureInfo.InvariantCulture, out var number)) return null;
+                if (hasMin && double.TryParse(field.MinValue!.Trim(), NumberStyles.Float | NumberStyles.AllowThousands, CultureInfo.InvariantCulture, out var lower)
+                    && number < lower)
+                    return new FieldError(field.Key, $"不得小于 {field.MinValue!.Trim()}。", "RANGE_VIOLATION");
+                if (hasMax && double.TryParse(field.MaxValue!.Trim(), NumberStyles.Float | NumberStyles.AllowThousands, CultureInfo.InvariantCulture, out var upper)
+                    && number > upper)
+                    return new FieldError(field.Key, $"不得大于 {field.MaxValue!.Trim()}。", "RANGE_VIOLATION");
+            }
+            else
+            {
+                if (!decimal.TryParse(numericText, NumberStyles.Number, CultureInfo.InvariantCulture, out var number)) return null;
+                if (hasMin && decimal.TryParse(field.MinValue!.Trim(), NumberStyles.Number, CultureInfo.InvariantCulture, out var lower)
+                    && number < lower)
+                    return new FieldError(field.Key, $"不得小于 {field.MinValue!.Trim()}。", "RANGE_VIOLATION");
+                if (hasMax && decimal.TryParse(field.MaxValue!.Trim(), NumberStyles.Number, CultureInfo.InvariantCulture, out var upper)
+                    && number > upper)
+                    return new FieldError(field.Key, $"不得大于 {field.MaxValue!.Trim()}。", "RANGE_VIOLATION");
+            }
+            return null;
+        }
+        if (value is DateTime moment && IsDateRangeType(type))
+        {
+            if (hasMin && DateTime.TryParse(field.MinValue!.Trim(), CultureInfo.InvariantCulture, DateTimeStyles.AllowWhiteSpaces, out var lower)
+                && moment < lower)
+                return new FieldError(field.Key, $"不得早于 {field.MinValue!.Trim()}。", "RANGE_VIOLATION");
+            if (hasMax && DateTime.TryParse(field.MaxValue!.Trim(), CultureInfo.InvariantCulture, DateTimeStyles.AllowWhiteSpaces, out var upper)
+                && moment > upper)
+                return new FieldError(field.Key, $"不得晚于 {field.MaxValue!.Trim()}。", "RANGE_VIOLATION");
+        }
+        return null;
+    }
+
     private static bool IsAmountField(FormFieldDefinition field) =>
         string.Equals(field.NumericRole, "AMOUNT", StringComparison.OrdinalIgnoreCase)
         || field.Key.Contains("AMOUNT", StringComparison.OrdinalIgnoreCase)
@@ -189,6 +255,12 @@ internal static class RecordPayloadValidator
                 errors.Add(new FieldError(key, $"内容长度超出限制（最多 {maxLength} 字符）。", "VALUE_TOO_LONG"));
                 continue;
             }
+            if (!string.IsNullOrWhiteSpace(trimmed) && field.Options is { Count: > 0 } options
+                && !options.Any(option => string.Equals(option.Value, trimmed, StringComparison.Ordinal)))
+            {
+                errors.Add(new FieldError(key, "内容不在下拉选项范围内。", "INVALID_OPTION"));
+                continue;
+            }
             if (!TryConvert(field.DataType, trimmed, out var value))
             {
                 errors.Add(new FieldError(key, "数值格式不正确。", "INVALID_VALUE"));
@@ -198,6 +270,12 @@ internal static class RecordPayloadValidator
             if (scaleError is not null)
             {
                 errors.Add(scaleError);
+                continue;
+            }
+            var rangeError = CheckFieldRange(field, value);
+            if (rangeError is not null)
+            {
+                errors.Add(rangeError);
                 continue;
             }
             converted[key] = value;
@@ -294,14 +372,14 @@ internal static class RecordPayloadValidator
             {
                 if (!present || value is null || value is string text && string.IsNullOrWhiteSpace(text))
                 {
-                    errors.Add(new FieldError(field.Key, "该字段不能为空。", "REQUIRED_FIELD_MISSING"));
+                    errors.Add(new FieldError(field.Key, RequiredMessage(field), "REQUIRED_FIELD_MISSING"));
                     continue;
                 }
             }
             if (string.IsNullOrWhiteSpace(field.Regex) || !present || value is null) continue;
             var textValue = Convert.ToString(value, CultureInfo.InvariantCulture) ?? string.Empty;
             if (!MatchesFieldRegex(textValue, field.Regex))
-                errors.Add(new FieldError(field.Key, "内容不符合格式要求。", "REGEX_MISMATCH"));
+                errors.Add(new FieldError(field.Key, RegexFailureMessage(field), "REGEX_MISMATCH"));
         }
         return errors;
     }

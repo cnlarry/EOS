@@ -4,7 +4,7 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 import type { FormFieldDefinition } from './formDefinition'
-import { evaluateField } from './formValidation'
+import { describeVerdict, evaluateField } from './formValidation'
 
 /**
  *  校验单一来源一致性比对矩阵（前端侧）：
@@ -20,6 +20,11 @@ interface ParityField {
   regex?: string | null
   precision?: number | null
   scale?: number | null
+  minValue?: string | null
+  maxValue?: string | null
+  verifyMessage?: string | null
+  regexMessage?: string | null
+  options?: { value: string; label?: string | null; disabled?: boolean | null }[] | null
 }
 
 interface ParityCase {
@@ -28,6 +33,7 @@ interface ParityCase {
   input: string | null
   expectedCode: string
   expectedValue?: string | null
+  expectedMessage?: string | null
 }
 
 function findFixturePath(): string {
@@ -69,11 +75,15 @@ function toDefinition(field: ParityField): FormFieldDefinition {
     newLine: false,
     cellGroup: null,
     cellRole: 0,
-    options: [],
+    options: (field.options ?? []).map(option => ({ value: option.value, label: option.label ?? option.value, disabled: option.disabled ?? false })),
     displayOnly: false,
     canCopy: true,
     precision: field.precision ?? null,
     scale: field.scale ?? null,
+    minValue: field.minValue ?? null,
+    maxValue: field.maxValue ?? null,
+    verifyMessage: field.verifyMessage ?? null,
+    regexMessage: field.regexMessage ?? null,
   }
 }
 
@@ -83,6 +93,9 @@ describe('form-validation-parity', () => {
   it.each(fixture.cases.map(parityCase => [parityCase.name, parityCase] as const))('%s', (_, parityCase) => {
     const verdict = evaluateField(toDefinition(parityCase.field), parityCase.input ?? undefined)
     expect(verdict.code, `用例「${parityCase.name}」判定不一致`).toBe(parityCase.expectedCode)
+    if (parityCase.expectedMessage != null) {
+      expect(describeVerdict(verdict), `用例「${parityCase.name}」文案不一致`).toBe(parityCase.expectedMessage)
+    }
     if (parityCase.expectedCode === 'ok' && parityCase.expectedValue != null) {
       expect(verdict.value, `用例「${parityCase.name}」规范化值不一致`).toBe(parityCase.expectedValue)
     }

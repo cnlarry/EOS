@@ -113,6 +113,11 @@ public static class FormLayoutValidator
             }
 
             var group = string.IsNullOrWhiteSpace(row.CellGroup) ? null : row.CellGroup.Trim();
+            if (!string.IsNullOrWhiteSpace(row.CellTitle) && row.CellTitle.Trim().Length > 200)
+            {
+                issues.Add(new FormLayoutValidationIssue(
+                    "FORM_LAYOUT_CELL_TITLE_TOO_LONG", $"字段 {row.Key} 的复合格标题过长（最多 200 字）。", row.Key));
+            }
             if (row.Hidden && fact.UserFillableRequired)
             {
                 issues.Add(new FormLayoutValidationIssue(

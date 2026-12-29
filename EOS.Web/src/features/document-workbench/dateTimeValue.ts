@@ -25,6 +25,12 @@ export function isParseableDateText(text: string): boolean {
   return parseDateText(text) !== null
 }
 
+/** 日期/时间文本 → 可比较时间戳（毫秒）；不可解析返回 null（区间校验用） */
+export function dateTextTimestamp(text: string): number | null {
+  const date = parseDateText(text)
+  return date ? date.getTime() : null
+}
+
 /** 库内值 → 控件值（datetime-local/date 输入框可接受的格式）；空值/不可解析原样返回 */
 export function toDateTimeControlValue(dataType: string, value: string): string {
   if (!value?.trim()) return ''

@@ -132,7 +132,7 @@ public static class BillNoGenerator
     }
 
     /// <summary>读取模块默认单别及其编码方式表达式。</summary>
-    private static async Task<(string? BillCode, string? Expression)> LoadRuleAsync(
+    internal static async Task<(string? BillCode, string? Expression)> LoadRuleAsync(
         SqlConnection connection,
         SqlTransaction? transaction,
         int moduleId,
@@ -177,7 +177,7 @@ public static class BillNoGenerator
     /// 字头变化（单号规则被改）时按既有实现语义重置为 1。
     /// 并发建行会撞主键，捕获后重试；重试耗尽仍取不到号即抛异常，绝不静默返回重复号。
     /// </summary>
-    private static async Task<long> TakeSerialAsync(
+    internal static async Task<long> TakeSerialAsync(
         SqlConnection connection,
         SqlTransaction? transaction,
         string billCode,

@@ -87,7 +87,7 @@ internal static class FormLayoutReader
     {
         const string sql = """
             SELECT LTRIM(RTRIM(T_ID)), LTRIM(RTRIM(F_ID)), TAB_NO, ORDER_NO, SPAN, ROW_SPAN, NEW_LINE,
-                   SECTION_ID, CELL_GROUP, CELL_ROLE, IS_HIDDEN
+                   SECTION_ID, CELL_GROUP, CELL_ROLE, IS_HIDDEN, CELL_TITLE
             FROM dbo.MODULE_FORM_LAYOUT WITH (NOLOCK)
             WHERE M_IDX=@ModuleId
             ORDER BY T_ID, ORDER_NO, F_ID;
@@ -109,7 +109,8 @@ internal static class FormLayoutReader
                 reader.IsDBNull(7) ? null : reader.GetString(7).Trim(),
                 reader.IsDBNull(8) ? null : reader.GetString(8).Trim(),
                 reader.GetByte(9),
-                reader.GetBoolean(10));
+                reader.GetBoolean(10),
+                reader.IsDBNull(11) ? null : reader.GetString(11).Trim());
             if (!rows.TryGetValue(table, out var list))
             {
                 list = [];

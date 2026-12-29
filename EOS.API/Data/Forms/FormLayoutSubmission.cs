@@ -52,7 +52,8 @@ internal static class FormLayoutSubmission
                     Trim(row.SectionId),
                     Trim(row.CellGroup),
                     row.CellRole is 1 or 2 ? row.CellRole : 0,
-                    row.Hidden);
+                    row.Hidden,
+                    Trim(row.CellTitle));
             })
             .ToList();
 

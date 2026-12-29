@@ -319,6 +319,7 @@ function toRow(field: PoolField): DesignRow {
     sectionId: null,
     cellGroup: null,
     cellRole: 0,
+    cellTitle: null,
     hidden: false,
     locked: field.locked,
     lockReason: field.lockReason,
@@ -399,6 +400,7 @@ export function resetRow(draft: DesignDraft, table: DesignTable, key: string): D
       sectionId: null,
       cellGroup: null,
       cellRole: 0,
+    cellTitle: null,
       hidden: false,
     }
     return withRows(draft, table, rows.map((row) => (row.key === key ? cleared : row)))
@@ -440,6 +442,7 @@ export function toSavePayload(
       cellGroup: row.cellGroup,
       cellRole: row.cellRole,
       hidden: row.hidden,
+      cellTitle: row.cellTitle ?? null,
     }))
   const detail = [...draft.detail]
     .sort(byPlacement)
@@ -592,6 +595,7 @@ export function exportDraftFile(draft: DesignDraft): string {
       cellGroup: row.cellGroup,
       cellRole: row.cellRole,
       hidden: row.hidden,
+      cellTitle: row.cellTitle ?? null,
     })),
     detail: [...draft.detail].sort(byPlacement).map((row) => ({ key: row.key, hidden: row.hidden })),
   }
@@ -648,6 +652,7 @@ function applyRows(draft: DesignDraft, source: Pick<DraftFile, 'tabs' | 'master'
       sectionId: (input.sectionId ?? '').trim().slice(0, MAX_SECTION_LENGTH) || null,
       cellGroup: input.cellGroup ? String(input.cellGroup).slice(0, MAX_GROUP_LENGTH) : null,
       cellRole: input.cellRole === 1 || input.cellRole === 2 ? input.cellRole : mine.cellRole === 1 ? 1 : 0,
+      cellTitle: input.cellTitle ? String(input.cellTitle).trim().slice(0, 200) || null : null,
       hidden: input.hidden === true && !mine.locked,
       orderNo: rows.length + 1,
     })
@@ -709,6 +714,7 @@ function materialize(entry: DesignRow | PoolField): DesignRow {
     sectionId: null,
     cellGroup: null,
     cellRole: 0,
+    cellTitle: null,
     hidden: false,
     locked: entry.locked,
     lockReason: entry.lockReason,
@@ -734,6 +740,7 @@ export function applyTemplateDraft(draft: DesignDraft, source: DesignState): Des
       cellGroup: row.cellGroup,
       cellRole: row.cellRole,
       hidden: row.hidden,
+      cellTitle: row.cellTitle ?? null,
     })),
     detail: source.detail.layout.map((row) => ({ key: row.key, hidden: row.hidden })),
   })
@@ -742,4 +749,18 @@ export function applyTemplateDraft(draft: DesignDraft, source: DesignState): Des
 function clamp(value: number, min: number, max: number): number {
   if (!Number.isFinite(value)) return min
   return Math.min(max, Math.max(min, Math.round(value)))
+}
+
+
+/** 复合格标题：写到同组所有行（同组主字段行承载，运行时/列表/设计器共用这份文本）。 */
+export function setCellTitle(draft: DesignDraft, key: string, title: string | null): DesignDraft {
+  const target = draft.master.find(row => row.key === key)
+  const group = target?.cellGroup?.trim().toLowerCase()
+  if (!group) return draft
+  const value = title?.trim().slice(0, 200) || null
+  return {
+    ...draft,
+    master: draft.master.map(row =>
+      row.cellGroup?.trim().toLowerCase() === group ? { ...row, cellTitle: value } : row),
+  }
 }

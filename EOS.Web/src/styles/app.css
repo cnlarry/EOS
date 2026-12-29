@@ -2348,6 +2348,13 @@ button.erp-catalog-group-title:hover { background: var(--tblr-primary-lt); }
    这一整体，按钮在字段的 erp-control-row 内）各占等分宽度——两组合、三组合、四组合一律均分，
    不再"主控件按内容、从控件占满"造成一长一短。 */
 .erp-form-cell-controls > .erp-form-control { flex: 1 1 0; min-width: 0; }
+/* 两组合（如编号+名称）按 4:6 分配左右宽度：左窄右宽，选择按钮宽与间距计入列宽 */
+.erp-form-cell-controls.is-pair > .erp-form-control:first-child { flex: 0 0 calc(40% - var(--erp-form-control-gap) / 2); }
+.erp-form-cell-controls.is-pair > .erp-form-control:last-child { flex: 1 1 calc(60% - var(--erp-form-control-gap) / 2); }
+.erp-form-cell-controls.is-bool-group { flex-wrap: wrap; gap: 8px 14px; align-items: center; }
+.erp-bool-option-group { align-items: start; }
+.erp-bool-option { display: inline-flex; align-items: center; gap: 4px; margin: 0; font-size: var(--erp-font-sm); color: var(--tblr-body-color); cursor: pointer; }
+.erp-bool-option .erp-form-control { flex: 0 0 auto; }
 .erp-form-cell-controls .erp-form-control .d-flex { flex-wrap: nowrap; }
 .erp-form-cell-controls .form-control,
 .erp-form-cell-controls .form-select { min-width: 0; }
@@ -2355,6 +2362,15 @@ button.erp-catalog-group-title:hover { background: var(--tblr-primary-lt); }
 .erp-form-cell-controls > .erp-form-control > .erp-control-row > .form-select { width: 100%; flex: 1 1 auto; min-width: 0; }
 
 .erp-form-field.is-full { grid-column: 1 / -1; }
+
+/* 列表复合格合并列：名称在上（主色）、编号在下（小号次要色） */
+.erp-pair-cell { display: flex; flex-direction: column; min-width: 0; line-height: 1.25; }
+.erp-pair-cell-main { color: var(--tblr-primary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.erp-pair-cell-sub { color: var(--tblr-secondary); font-size: var(--erp-font-xs); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* 通用区划三级联动 */
+.erp-area-cascade { display: flex; gap: var(--erp-form-control-gap, 6px); min-width: 0; flex: 1 1 auto; }
+.erp-area-cascade .form-select { min-width: 0; flex: 1 1 0; }
 
 .erp-form-label {
   min-width: 0;
@@ -2369,6 +2385,52 @@ button.erp-catalog-group-title:hover { background: var(--tblr-primary-lt); }
   font-size: var(--erp-font-sm);
   font-weight: 600;
   text-align: left;
+}
+
+/* 带字段帮助（F_HELP）的标签：标签文本仍两行钳制，右侧 "?" 不被截断 */
+.erp-form-label.has-help { display: flex; align-items: flex-start; gap: 4px; overflow: visible; }
+.erp-form-label.has-help .erp-form-label-text {
+  min-width: 0;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  line-height: 1.35;
+  word-break: break-word;
+}
+.erp-field-help-trigger {
+  flex: 0 0 auto;
+  width: 14px;
+  height: 14px;
+  margin-top: 1px;
+  padding: 0;
+  border: 1px solid var(--tblr-border-color);
+  border-radius: 50%;
+  background: var(--tblr-bg-surface);
+  color: var(--tblr-secondary);
+  font-size: 10px;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: help;
+}
+.erp-field-help-trigger:hover,
+.erp-field-help-trigger:focus-visible { color: var(--tblr-primary); border-color: var(--tblr-primary); }
+.erp-field-help-popover {
+  position: fixed;
+  z-index: 2000;
+  max-width: 320px;
+  padding: 8px 10px;
+  background: var(--tblr-bg-surface);
+  color: var(--tblr-body-color);
+  border: 1px solid var(--tblr-border-color);
+  border-radius: 6px;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, .12);
+  font-size: var(--erp-font-xs);
+  line-height: 1.5;
+  white-space: pre-wrap;
+  word-break: break-word;
 }
 
 .erp-form-field.is-readonly .form-control,
@@ -2456,6 +2518,7 @@ button.erp-catalog-group-title:hover { background: var(--tblr-primary-lt); }
 /* 浏览态单据状态徽标：批核/结案是"记录状态"，不是动作，放工具栏右侧；
    无结案能力的模块只渲染批核，动作顺序不受影响。 */
 .erp-doc-status {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 6px;
@@ -2463,7 +2526,37 @@ button.erp-catalog-group-title:hover { background: var(--tblr-primary-lt); }
   padding-left: 10px;
   border-left: 1px solid var(--tblr-border-color);
   flex-wrap: wrap;
+  outline: none;
 }
+.erp-doc-history-popover {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 900;
+  width: 340px;
+  max-width: min(340px, calc(100vw - 24px));
+  max-height: 360px;
+  overflow: auto;
+  padding: 8px 10px;
+  background: var(--tblr-bg-surface);
+  color: var(--tblr-body-color);
+  border: 1px solid var(--tblr-border-color);
+  border-radius: 6px;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, .15);
+  font-size: var(--erp-font-xs);
+  line-height: 1.45;
+  cursor: default;
+}
+.erp-doc-history-title { font-weight: 600; margin-bottom: 6px; }
+.erp-doc-history-empty { color: var(--tblr-secondary); }
+.erp-doc-history-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.erp-doc-history-item { padding-bottom: 6px; border-bottom: 1px dashed var(--tblr-border-color); }
+.erp-doc-history-item:last-child { border-bottom: 0; padding-bottom: 0; }
+.erp-doc-history-head { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; }
+.erp-doc-history-action { font-weight: 600; }
+.erp-doc-history-time { color: var(--tblr-secondary); white-space: nowrap; }
+.erp-doc-history-meta { display: flex; gap: 8px; color: var(--tblr-secondary); flex-wrap: wrap; }
+.erp-doc-history-summary { color: var(--tblr-body-color); word-break: break-word; }
 .erp-doc-status-badge {
   height: 22px;
   display: inline-flex;
@@ -2682,6 +2775,12 @@ button.erp-catalog-group-title:hover { background: var(--tblr-primary-lt); }
 .erp-chooser-toolbar { display: flex; align-items: center; gap: 8px; flex: 0 0 auto; margin-bottom: 10px; }
 .erp-chooser-toolbar > .btn { flex: 0 0 auto; }
 .erp-chooser-toolbar .btn { font-size: var(--erp-font-sm); }
+/* 工具行控件高度统一 32px，避免输入框/下拉/按钮高低不齐与文字裁切 */
+.erp-chooser-toolbar .form-control,
+.erp-chooser-toolbar .form-select,
+.erp-chooser-toolbar .btn { height: 32px; min-height: 32px; line-height: 1.2; padding-top: 0; padding-bottom: 0; }
+.erp-chooser-toolbar .erp-chooser-query .form-select { padding-right: 1.5rem; }
+.erp-chooser-toolbar .erp-chooser-icon-btn { width: 32px; height: 32px; }
 .erp-chooser-toolbar .erp-chooser-query { flex: 1 1 0; min-width: 0; }
 .erp-chooser-query .erp-chooser-field { flex: 0 0 170px; width: 170px; }
 .erp-chooser-query .form-control { min-width: 0; }
@@ -2730,6 +2829,24 @@ button.erp-catalog-group-title:hover { background: var(--tblr-primary-lt); }
 .erp-detail-grid .erp-form-control .d-flex > .form-control,
 .erp-detail-grid .erp-form-control .d-flex > .form-select { flex: 1 1 auto; width: auto; min-width: 96px; }
 .erp-detail-grid .form-check-input { width: 14px; height: 14px; margin-top: 0; }
+/* 明细网格 Excel 化：单元格 1px 边框，编辑控件无自身边框铺满；聚焦/错误在格内嵌色环；
+   只读/虚拟/无选择器的只读格静态展示且不参与键盘/粘贴/区域选择 */
+.erp-detail-grid { border-collapse: separate; border-spacing: 0; }
+.erp-detail-grid td { border: 1px solid var(--tblr-border-color); padding: 0; vertical-align: middle; }
+.erp-detail-grid td:focus-within { box-shadow: inset 0 0 0 2px var(--tblr-primary); z-index: 1; }
+.erp-detail-grid td:has(.is-invalid) { box-shadow: inset 0 0 0 2px var(--tblr-danger); }
+.erp-detail-grid td .erp-form-control { width: 100%; min-width: 0; }
+.erp-detail-grid td .erp-control-row { width: 100%; min-width: 0; gap: 4px; padding: 0 2px; }
+.erp-detail-grid td .form-control,
+.erp-detail-grid td .form-select { border: 0; border-radius: 0; box-shadow: none; background: transparent; width: 100%; min-width: 0; height: 30px; }
+.erp-detail-grid td .form-control:focus,
+.erp-detail-grid td .form-select:focus { box-shadow: none; outline: none; }
+.erp-detail-grid td .form-control.is-invalid,
+.erp-detail-grid td .form-select.is-invalid { border: 0; padding-right: 8px; }
+.erp-detail-grid td .erp-chooser-btn { flex: 0 0 auto; height: 26px; width: 28px; margin-right: 2px; }
+.erp-detail-readonly-cell { background: var(--tblr-bg-surface-secondary); color: var(--tblr-secondary); }
+.erp-detail-readonly-cell-content { display: block; padding: 5px 8px; min-height: 30px; line-height: 20px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.erp-detail-grid td:has(.erp-detail-readonly-cell-content) { background: var(--tblr-bg-surface-secondary); }
 /* 明细空行占位：行数不足 5 时补足，保持网格完整（不参与保存）。
    高度按编辑行的算式给（30px 输入控件 + 上下同一档留白），随留白 token 自动跟齐 */
 .erp-detail-filler td { height: calc(30px + var(--erp-table-cell-pad-y) * 2); }

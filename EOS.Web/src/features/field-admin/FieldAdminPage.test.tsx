@@ -30,7 +30,7 @@ const fieldMeta = {
   field: {
     label: '产品编号', dataType: 'nvarchar', width: 120, align: 'left', headerAlign: 'center', format: null,
     isVisible: true, isDefault: true, isQueryable: true, isReadonly: false, isRequired: true, isCost: false,
-    isSecrecy: false, defaultValue: null, verifyIndex: null, regex: null, remark: null, browseUrl: null,
+    isSecrecy: false, defaultValue: null, verifyIndex: null, regex: null, remark: null, help: null, placeholder: null, minValue: null, maxValue: null, verifyMessage: null, regexMessage: null, browseUrl: null,
     browseModuleId: null, onlyChoose: false, chooseMultiple: false, choosePage: null,
     choosers: Array.from({ length: 4 }, (_, index) => ({ active: false, table: null, description: null, moduleId: null, filter: null, returnMapping: null, serialNo: index + 1 })),
   canCopy: true,
