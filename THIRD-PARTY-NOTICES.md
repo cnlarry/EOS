@@ -15,11 +15,11 @@
 | 组件 | 版本 | 许可 |
 |---|---|---|
 | Microsoft.Data.SqlClient | 7.1.2 | MIT |
-| Microsoft.AspNetCore.OpenApi | 10.0.13 | MIT |
-| Microsoft.OpenApi | 2.12.2 | MIT |
+| Microsoft.AspNetCore.OpenApi | 10.0.16 | MIT |
+| Microsoft.OpenApi | 2.13.1 | MIT |
 | DbUp（dbup-sqlserver / dbup-core） | 7.2.0 / 6.1.1 | MIT |
-| System.Drawing.Common | 10.0.13 | MIT |
-| System.Security.Cryptography.Pkcs | 10.0.13 | MIT |
+| System.Drawing.Common | 10.0.16 | MIT |
+| System.Security.Cryptography.Pkcs | 10.0.16 | MIT |
 | ZXing.Net | 0.16.11 | **Apache-2.0** |
 | MiniExcel | 1.47.1 | **Apache-2.0** |
 | QuestPDF | 2026.9.2 | **QuestPDF Community License**（见第四节） |
@@ -29,7 +29,7 @@
 | 组件 | 版本 | 许可 |
 |---|---|---|
 | Microsoft.NET.Test.Sdk | 18.12.0 | MIT |
-| Microsoft.AspNetCore.SignalR.Client | 10.0.13 | MIT |
+| Microsoft.AspNetCore.SignalR.Client | 10.0.16 | MIT |
 | xunit | 2.9.3 | Apache-2.0 |
 | xunit.runner.visualstudio | 4.0.1 | Apache-2.0 |
 
