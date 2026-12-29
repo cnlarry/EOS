@@ -32,6 +32,8 @@ import { ApiError } from '../../types/api'
 import { assistantPrefillKey } from '../../lib/storageKeys'
 import { FormFieldRenderer, type ChooserAnchor } from './FormFieldRenderer'
 import { FieldHelp } from './FieldHelp'
+import { pairDisplayLines, pairFields, pairHeaderLabel } from './listPairing'
+import { DetailImportDialog } from './DetailImportDialog'
 import { ChooserSourceMenu } from './ChooserSourceMenu'
 import { LifecycleInfoBlock, LifecycleStatusBar, type LifecycleHistoryEntry } from './LifecycleInfo'
 import { LIFECYCLE_KEYS } from './lifecycleKeys'
@@ -451,6 +453,7 @@ const DetailFieldCell = memo(function DetailFieldCell({ field, value, error, ind
 /** 明细编辑格的运行期数据：按列键查字段，其余为网格级状态与回调。 */
 interface DetailEditContextValue {
   fields: Map<string, FormFieldDefinition>
+  companions: Map<string, FormFieldDefinition>
   errors: FieldErrors[]
   chooserMenuKey: string | null
   chooserMenuDirection: 'down' | 'up'
@@ -486,6 +489,38 @@ const DetailEditCell = ({ row, column }: CellContext<DetailGridRow, unknown>) =>
   )
 }
 
+/** 明细复合格：主字段控件 + 从字段静态展示（按合并后的列集合粘贴/换格） */
+const DetailPairCell = ({ row, column }: CellContext<DetailGridRow, unknown>) => {
+  const context = useContext(DetailEditContext)
+  const main = context?.fields.get(column.id)
+  if (!context || !main) return null
+  const companion = context.companions.get(column.id)
+  const index = row.original.__index
+  const companionText = companion
+    ? formatFieldValue(row.original[companion.key], companion.dataType, companion.displayFormat, { numericRole: companion.numericRole })
+    : ''
+  return (
+    <div className="erp-detail-pair-cell">
+      <DetailFieldCell
+        field={main}
+        value={String(row.original[main.key] ?? '')}
+        error={context.errors[index]?.[main.key]}
+        index={index}
+        chooserMenuKey={context.chooserMenuKey}
+        chooserMenuDirection={context.chooserMenuDirection}
+        onFieldChange={context.onFieldChange}
+        onChoose={context.onChoose}
+        onFieldBlur={context.onFieldBlur}
+      />
+      {companion ? (
+        <span className="erp-detail-pair-companion" title={companionText || undefined}>
+          {companionText || '—'}
+        </span>
+      ) : null}
+    </div>
+  )
+}
+
 interface DetailFormGridProps {
   form: FormDefinition
   detailRows: Record<string, string>[]
@@ -498,6 +533,7 @@ interface DetailFormGridProps {
   actions?: ReactNode
   storageKey: string
   onAddRow: () => void
+  onImportDetail?: () => void
   onRemoveSelected: () => void
   /** 正展开来源菜单的明细字段键 + 弹出方向（按钮与菜单连成一体） */
   chooserMenuKey: string | null
@@ -574,7 +610,7 @@ function gridMoveOf(event: ReactKeyboardEvent, target: HTMLElement): GridMove | 
 }
 
 /** 明细卡（memo）：主表字段输入等不涉及明细行的状态变化时不重渲染；浏览态只读展示，不提供增删入口 */
-const DetailFormGrid = memo(function DetailFormGrid({ form, detailRows, detailErrors, sortedIndices, detailSort, selectedDetailRows, viewing, actions, storageKey, onAddRow, onRemoveSelected, chooserMenuKey, chooserMenuDirection, onFieldChange, onChoose, onFieldBlur, onSortChange, onSelectionChange, onResize, onPasteRange, onClearRange, onFillDown }: DetailFormGridProps) {
+const DetailFormGrid = memo(function DetailFormGrid({ form, detailRows, detailErrors, sortedIndices, detailSort, selectedDetailRows, viewing, actions, storageKey, onAddRow, onImportDetail, onRemoveSelected, chooserMenuKey, chooserMenuDirection, onFieldChange, onChoose, onFieldBlur, onSortChange, onSelectionChange, onResize, onPasteRange, onClearRange, onFillDown }: DetailFormGridProps) {
   /**
    * 明细网格键盘：Enter/Shift+Enter 上下格、Tab/Shift+Tab 左右格（行尾折行）、
    * 上下方向键在单行文本框里也走格子；Enter 越过末行时新增一行并落光标。
@@ -621,8 +657,10 @@ const DetailFormGrid = memo(function DetailFormGrid({ form, detailRows, detailEr
   }
 
   const visibleDetail = useMemo(() => form.detailFields.filter(field => field.isVisible), [form])
+  const pairedDetail = useMemo(() => pairFields(visibleDetail), [visibleDetail])
   const editContext: DetailEditContextValue = {
     fields: new Map(visibleDetail.map(field => [field.key, field])),
+    companions: new Map(pairedDetail.filter(pair => pair.companion != null).map(pair => [pair.main.key, pair.companion!])),
     errors: detailErrors,
     chooserMenuKey,
     chooserMenuDirection,
@@ -705,7 +743,7 @@ const DetailFormGrid = memo(function DetailFormGrid({ form, detailRows, detailEr
       meta: { className: 'erp-detail-row-no text-center', resizable: false, truncate: false, cellSelectable: false, minWidth: 52, frozenLeft: true },
       cell: ({ row }) => <span className="text-secondary">{row.index + 1}</span>,
     },
-    ...visibleDetail.map((field): ColumnDef<DetailGridRow, unknown> => {
+    ...pairedDetail.map(({ main: field, companion }): ColumnDef<DetailGridRow, unknown> => {
       const isBit = (field.dataType ?? '').toLowerCase() === 'bit'
       const hasChooser = field.choosers.some(source => source.active && source.table)
       // 浏览态、虚拟列、只读/服务端填充/displayOnly 且无可用选择器的格：静态展示（不进键盘/粘贴/清空/填充）
@@ -716,10 +754,10 @@ const DetailFormGrid = memo(function DetailFormGrid({ form, detailRows, detailEr
         return {
           id: field.key,
           accessorKey: field.key,
-          header: field.label,
+          header: pairHeaderLabel(field.label, companion, field.cellTitle ?? null),
           enableSorting: true,
           meta: {
-            minWidth: field.displayLength,
+            minWidth: field.displayLength + (companion ? companion.displayLength : 0),
             dataType: field.dataType,
             cellClassName: [isBit ? 'text-center' : alignClass(undefined, field.dataType), viewing ? '' : 'erp-detail-readonly-cell'].filter(Boolean).join(' '),
             truncate: isBit ? false : undefined,
@@ -734,6 +772,17 @@ const DetailFormGrid = memo(function DetailFormGrid({ form, detailRows, detailEr
               return <input type="checkbox" className="form-check-input" checked={checked} disabled aria-label={field.label} />
             }
             const text = formatted(raw)
+            if (companion) {
+              const companionText = formatted(row.original[companion.key])
+              const lines = pairDisplayLines(companionText, text)
+              if (!lines.primary) return viewing ? '—' : <span className="erp-detail-readonly-cell-content erp-form-static">{'—'}</span>
+              return (
+                <span className="erp-detail-pair-static">
+                  <span className="erp-pair-cell-main">{lines.primary}</span>
+                  {lines.secondary ? <span className="erp-pair-cell-sub">{lines.secondary}</span> : null}
+                </span>
+              )
+            }
             if (!text) return viewing ? '—' : <span className="erp-detail-readonly-cell-content erp-form-static">{'—'}</span>
             return viewing ? text : <span className="erp-detail-readonly-cell-content erp-form-static">{text}</span>
           },
@@ -744,11 +793,11 @@ const DetailFormGrid = memo(function DetailFormGrid({ form, detailRows, detailEr
         accessorKey: field.key,
         header: field.label,
         enableSorting: true,
-        meta: { minWidth: Math.max(field.displayLength, detailControlMinWidth(field)), dataType: field.dataType, minWidthFloor: true, truncate: false },
-        cell: DetailEditCell,
+        meta: { minWidth: Math.max(field.displayLength, detailControlMinWidth(field)) + (companion ? Math.min(companion.displayLength, 140) : 0), dataType: field.dataType, minWidthFloor: true, truncate: false },
+        cell: companion ? DetailPairCell : DetailEditCell,
       }
     }),
-  ], [visibleDetail, viewing])
+  ], [pairedDetail, viewing])
   // 浏览态默认不显示这一排；有明细级自定义按钮（或视图排序提示）时它才是自定义按钮的落点。
   const showToolbar = !viewing || Boolean(detailSort) || Boolean(actions)
   return (
@@ -759,6 +808,7 @@ const DetailFormGrid = memo(function DetailFormGrid({ form, detailRows, detailEr
             {!viewing ? (
               <>
                 <Button size="sm" onClick={onAddRow}>新增一行</Button>
+                {onImportDetail ? <Button size="sm" variant="secondary" onClick={onImportDetail}>导入</Button> : null}
                 <Button size="sm" variant="danger" disabled={selectedDetailRows.size === 0} onClick={onRemoveSelected}>删除所选{selectedDetailRows.size > 0 ? ` (${selectedDetailRows.size})` : ''}</Button>
               </>
             ) : null}
@@ -895,6 +945,7 @@ export function FormEditorPage() {
   /** 弹窗 footer 的「更多」菜单落点（按钮视口矩形，菜单向下展开） */
   const [toolbarMore, setToolbarMore] = useState<{ x: number; y: number } | null>(null)
   const [selectedDetailRows, setSelectedDetailRows] = useState<Set<number>>(new Set())
+  const [detailImportOpen, setDetailImportOpen] = useState(false)
   const [detailSort, setDetailSort] = useState<{ key: string; dir: 1 | -1 } | null>(null)
   /** 明细视图排序快照（物理行序）。null=未排序（视图顺序=物理顺序）。 */
   const [sortedIndices, setSortedIndices] = useState<number[] | null>(null)
@@ -1680,6 +1731,51 @@ export function FormEditorPage() {
     return added.length
   }, [buildEmptyDetailRow, syncMasterPreviewRows])
 
+  /** 明细导入打开前：先校验主表必填与 DETAIL_NO_FIELDS，不通过在表单内提示并聚焦首个错误。 */
+  const openDetailImport = useCallback(() => {
+    const def = formDefRef.current
+    if (!def) return
+    const missingRequired = def.masterFields.filter(field => field.isVisible && field.isRequired
+      && !field.isReadonly && !field.serverFilled
+      && !(masterValuesRef.current[field.key] ?? '').trim())
+    if (missingRequired.length > 0) {
+      const errors: FieldErrors = {}
+      for (const field of missingRequired) errors[field.key] = '该字段不能为空。'
+      setFieldErrors(errors)
+      setSaveError(`数据校验未通过：${summarizeFieldErrors(errors, [])}`)
+      focusFirstError(def.masterFields, errors, [])
+      return
+    }
+    const entryKeys = new Map(def.masterFields.filter(field => field.isVisible).map(field => [field.key.toUpperCase(), field.key]))
+    const missingNoFields = def.detailNoFields
+      .split(';')
+      .map(field => field.trim())
+      .filter(field => {
+        const key = entryKeys.get(field.toUpperCase())
+        return key !== undefined && !(masterValuesRef.current[key] ?? '').trim()
+      })
+    if (missingNoFields.length > 0) {
+      setSaveError(`请先填写主表字段：${missingNoFields.join('、')}，再导入明细。`)
+      return
+    }
+    setDetailImportOpen(true)
+  }, [focusFirstError])
+
+  const importDetailRows = useCallback((imported: Record<string, string>[]) => {
+    const def = formDefRef.current
+    if (!def || imported.length === 0) return
+    const currentRows = detailRowsRef.current
+    const added = imported.map(values => ({ ...buildEmptyDetailRow(def), ...values }))
+    const nextRows = [...currentRows, ...added]
+    detailRowsRef.current = nextRows
+    setDetailRows(nextRows)
+    setSortedIndices(current => current ? [...current, ...added.map((_, offset) => currentRows.length + offset)] : current)
+    syncMasterPreviewRows(nextRows)
+    setDetailErrors(current => [...current, ...added.map(() => ({}))])
+    setDirty(true)
+    setDetailImportOpen(false)
+  }, [buildEmptyDetailRow, syncMasterPreviewRows])
+
   const addDetailRow = useCallback(() => {
     appendDetailRows(1)
   }, [appendDetailRows])
@@ -2190,6 +2286,7 @@ export function FormEditorPage() {
           ) : null}
           storageKey={`form-detail-${moduleId}`}
           onAddRow={addDetailRow}
+          onImportDetail={form.detailImportEnabled && detailRows.length >= 0 ? openDetailImport : undefined}
           onRemoveSelected={removeSelectedDetailRows}
           chooserMenuKey={sourceMenu?.kind === 'detail' ? sourceMenu.field.key : null}
           chooserMenuDirection={sourceMenu?.direction ?? 'down'}
@@ -2202,6 +2299,15 @@ export function FormEditorPage() {
           onPasteRange={pasteDetailRange}
           onClearRange={clearDetailRange}
           onFillDown={fillDetailRangeDown}
+        />
+      ) : null}
+      {detailImportOpen && formQuery.data ? (
+        <DetailImportDialog
+          moduleId={moduleId}
+          mode={isEdit ? 'edit' : 'new'}
+          masterValues={masterValues}
+          onClose={() => setDetailImportOpen(false)}
+          onImport={importDetailRows}
         />
       ) : null}
       {chooserField ? (

@@ -155,6 +155,8 @@ export interface FormDefinition {
   lifecycleFields?: FormFieldDefinition[] | null
   /** 模块允许复制（MODULES.IF_COPY） */
   ifCopy: boolean
+  /** 模块级「明细导入」开关（MODULES.DETAIL_IMPORT_ENABLED，运行时读取） */
+  detailImportEnabled?: boolean
   /** 模块纳入通用查询（MODULES.SEARCH_1/SEARCH_2） */
   searchMaster: boolean
   searchDetail: boolean

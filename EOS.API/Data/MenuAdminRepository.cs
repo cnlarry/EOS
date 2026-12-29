@@ -47,7 +47,7 @@ public sealed class MenuAdminRepository(
                    (SELECT TOP 1 LTRIM(RTRIM(t.T_DESC)) FROM dbo.TABLES t WITH (NOLOCK)
                      WHERE LTRIM(RTRIM(t.T_ID))=LTRIM(RTRIM(MODULES.DETAIL_TABLE))) AS DETAIL_TABLE_DESC,
                    ISNULL(d.DIRTY_TAG,0) AS DIRTY_TAG,s.VERSION AS PUBLISH_VERSION,s.PUBLISHED_AT,
-                   REMARK,APPROVE_ENABLED,UNIFIED_FORM_ENABLED,UNIFIED_FORM_EDIT_ENABLED
+                   REMARK,APPROVE_ENABLED,UNIFIED_FORM_ENABLED,UNIFIED_FORM_EDIT_ENABLED,DETAIL_IMPORT_ENABLED
                    FROM dbo.MODULES WITH (NOLOCK)
                    LEFT JOIN dbo.WORKBENCH_MODULE_DIRTY d WITH (NOLOCK) ON d.M_IDX=MODULES.M_IDX
                    LEFT JOIN dbo.WORKBENCH_DEFINITION_SNAPSHOT s WITH (NOLOCK) ON s.M_IDX=MODULES.M_IDX AND s.IS_CURRENT=1
@@ -248,7 +248,7 @@ public sealed class MenuAdminRepository(
                    (SELECT TOP 1 LTRIM(RTRIM(t.T_DESC)) FROM dbo.TABLES t WITH (NOLOCK)
                      WHERE LTRIM(RTRIM(t.T_ID))=LTRIM(RTRIM(MODULES.DETAIL_TABLE))) AS DETAIL_TABLE_DESC,
                    ISNULL(d.DIRTY_TAG,0) AS DIRTY_TAG,s.VERSION AS PUBLISH_VERSION,s.PUBLISHED_AT,
-                   REMARK,APPROVE_ENABLED,UNIFIED_FORM_ENABLED,UNIFIED_FORM_EDIT_ENABLED
+                   REMARK,APPROVE_ENABLED,UNIFIED_FORM_ENABLED,UNIFIED_FORM_EDIT_ENABLED,DETAIL_IMPORT_ENABLED
                    FROM dbo.MODULES WITH (NOLOCK)
                    LEFT JOIN dbo.WORKBENCH_MODULE_DIRTY d WITH (NOLOCK) ON d.M_IDX=MODULES.M_IDX
                    LEFT JOIN dbo.WORKBENCH_DEFINITION_SNAPSHOT s WITH (NOLOCK) ON s.M_IDX=MODULES.M_IDX AND s.IS_CURRENT=1
@@ -705,6 +705,8 @@ public sealed class MenuAdminRepository(
             throw new ArgumentException($"操作副表名无效：{input.DETAIL_TABLE}");
         if (!ModuleRouteValidator.IsValidHostUrl(input.M_URL))
             throw new ArgumentException("页面链接不符合路由契约：应为承载页（如 /workbench，不带编号）、精确路径，或留空（目录节点/未声明承载页）。");
+        if (input.DetailImportEnabled && (!input.UnifiedFormEditEnabled || string.IsNullOrWhiteSpace(input.DETAIL_TABLE)))
+            throw new ArgumentException("开启「明细导入」需要模块允许写入（统一表单允许写入）且配置了操作副表。");
     }
 
     /// <summary>
@@ -731,6 +733,8 @@ public sealed class MenuAdminRepository(
         // "表单可用"），服务端只钉这条不变量——"表单可用"是主声明，没有表单面就谈不上写。
         if (!input.UnifiedFormEnabled && input.UnifiedFormEditEnabled)
             input = input with { UnifiedFormEditEnabled = false };
+        if ((!input.UnifiedFormEditEnabled || string.IsNullOrWhiteSpace(input.DETAIL_TABLE)) && input.DetailImportEnabled)
+            input = input with { DetailImportEnabled = false };
         var kind = ModuleRouteValidator.ResolveKind(input.M_URL, input.MASTER_TABLE);
         if (kind == ModuleNodeKind.Workbench)
             return input;
@@ -923,6 +927,7 @@ public sealed class MenuAdminRepository(
         // 统一表单能力两位再往后追加（下标 32/33，迁移 355）：能力页签的读写口径与 APPROVE_ENABLED 同源
         UnifiedFormEnabled: GetBool(reader, 32),
         UnifiedFormEditEnabled: GetBool(reader, 33),
+        DetailImportEnabled: GetBool(reader, 34),
         // 形态由承载页（下标 3）与主表（下标 15）算出，不落库：库里只有一个事实来源，
         // 投影只是它的读法（见 ModuleNodeKind）。
         NODE_KIND: ModuleRouteValidator.WireName(
@@ -1151,12 +1156,12 @@ public sealed class MenuAdminRepository(
              (M_IDX,M_ALIAS,M_DESC,M_URL,DETAIL_NO_FIELDS,DETAIL_NO_SAVE,SEARCH_1,SEARCH_2,
               M_P_IDX,SORT_IDX,M_TAG,M_ROOT_IDX,AUTO_APPROVE,IF_COPY,ERROR_NO_SAVE,SORT_FIELDS,
               MASTER_TABLE,FILTER,DETAIL_TABLE,NOT_BACK_FIELDS_M,NOT_BACK_FIELDS,MODIFIED_BY,MODIFIED_TIME,
-              M_ICON,REMARK,APPROVE_ENABLED,UNIFIED_FORM_ENABLED,UNIFIED_FORM_EDIT_ENABLED)
+              M_ICON,REMARK,APPROVE_ENABLED,UNIFIED_FORM_ENABLED,UNIFIED_FORM_EDIT_ENABLED,DETAIL_IMPORT_ENABLED)
                VALUES
               (@M_IDX,@M_ALIAS,@M_DESC,@M_URL,@DETAIL_NO_FIELDS,@DETAIL_NO_SAVE,@SEARCH_1,@SEARCH_2,
                @M_P_IDX,@SORT_IDX,@M_TAG,@M_ROOT_IDX,@AUTO_APPROVE,@IF_COPY,@ERROR_NO_SAVE,@SORT_FIELDS,
                @MASTER_TABLE,@FILTER,@DETAIL_TABLE,@NOT_BACK_FIELDS_M,@NOT_BACK_FIELDS,@MODIFIED_BY,GETDATE(),
-               @M_ICON,@REMARK,@APPROVE_ENABLED,@UNIFIED_FORM_ENABLED,@UNIFIED_FORM_EDIT_ENABLED);
+               @M_ICON,@REMARK,@APPROVE_ENABLED,@UNIFIED_FORM_ENABLED,@UNIFIED_FORM_EDIT_ENABLED,@DETAIL_IMPORT_ENABLED);
             """;
         await using var command = BuildCommand(connection, transaction, sql, m, rootIdx, updatedBy);
         await command.ExecuteNonQueryAsync(token);
@@ -1177,7 +1182,8 @@ public sealed class MenuAdminRepository(
               REMARK=@REMARK,
               APPROVE_ENABLED=@APPROVE_ENABLED,
               UNIFIED_FORM_ENABLED=@UNIFIED_FORM_ENABLED,
-              UNIFIED_FORM_EDIT_ENABLED=@UNIFIED_FORM_EDIT_ENABLED
+              UNIFIED_FORM_EDIT_ENABLED=@UNIFIED_FORM_EDIT_ENABLED,
+              DETAIL_IMPORT_ENABLED=@DETAIL_IMPORT_ENABLED
               WHERE M_IDX=@OLD_IDX;
             """;
         await using var command = BuildCommand(connection, transaction, sql, m, rootIdx, updatedBy);
@@ -1216,6 +1222,7 @@ public sealed class MenuAdminRepository(
         // 统一表单能力两位（迁移 355）：勾"表单可用"时校验有主表，见 EnsureUnifiedFormRequirementsAsync
         command.Parameters.Add("@UNIFIED_FORM_ENABLED", SqlDbType.Bit).Value = m.UnifiedFormEnabled;
         command.Parameters.Add("@UNIFIED_FORM_EDIT_ENABLED", SqlDbType.Bit).Value = m.UnifiedFormEditEnabled;
+        command.Parameters.Add("@DETAIL_IMPORT_ENABLED", SqlDbType.Bit).Value = m.DetailImportEnabled;
         // 模块备注：写"这个模块是干什么的"（230101「基础」页签可编辑）。空串归一成 NULL，
         // 免得列表/详情在两处显示口径上出现"空串 vs NULL"的假差异。
         command.Parameters.AddWithValue("@REMARK", string.IsNullOrWhiteSpace(m.REMARK) ? DBNull.Value : m.REMARK.Trim());

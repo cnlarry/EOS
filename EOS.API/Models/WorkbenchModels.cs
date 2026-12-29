@@ -139,7 +139,9 @@ public sealed record FormDefinition(int ModuleId, string Title, string MasterTab
     // 主表是否有 `FINISHED`（结案能力）：没有该列的模块不显示结案状态、底部只有三组。
     // 与 `WorkbenchApprovalService.RunFinishCoreAsync` 的「该模块不支持结案操作」判据同源（物理列存在性），
     // 不是当前用户的 `ENDCASE_TAG` 权限位。
-    bool HasFinishCapability = false);
+    bool HasFinishCapability = false,
+    /// <summary>模块级「明细导入」开关（MODULES.DETAIL_IMPORT_ENABLED，运行时读取，不进快照）。</summary>
+    bool DetailImportEnabled = false);
 public sealed record FormFieldDefinition(string Key, string Label, string DataType, int DisplayLength, string? DisplayFormat, bool IsRequired, int? VerifyIndex, string? Regex, string? DefaultValue, bool IsReadonly, bool IsVisible, bool OnlyChoose, bool ChooseMultiple, string? ChoosePage, IReadOnlyList<FieldChooserSource> Choosers, bool IsPrimaryKey, bool IsAutoIncrement, bool IsVirtual, bool IsCost, bool IsSecrecy, bool ServerFilled, int? MaxLength, int TabNo = 1, int? FormOrder = null, int Span = 1, bool NewLine = false, string? CellGroup = null, int CellRole = 0, IReadOnlyList<FormOptionItem>? Options = null, bool DisplayOnly = false, bool CanCopy = true,
     int? Precision = null, int? Scale = null, int RowSpan = 1, string? SectionId = null,
     /// <summary>

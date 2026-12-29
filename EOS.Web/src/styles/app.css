@@ -3487,3 +3487,18 @@ button.erp-catalog-group-title:hover { background: var(--tblr-primary-lt); }
 /* 质量页签里的从属表（校准条款 / 不一致清单）：随内容高度，不沿用主表区 341px 的最小高度
    （6 行条款表若按主表区高度撑开，看起来像"内容丢了"） */
 .erp-quality-subtable { min-height: 0; }
+
+/* 明细导入弹窗 */
+.erp-detail-import { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.erp-detail-import-section { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.erp-detail-import-mapping { display: flex; flex-direction: column; gap: 4px; max-height: 240px; overflow: auto; }
+.erp-detail-import-map-row { display: grid; grid-template-columns: minmax(120px, 1fr) minmax(180px, 1fr); gap: 8px; align-items: center; }
+.erp-detail-import-errors { margin: 0; padding-left: 18px; max-height: 160px; overflow: auto; color: var(--tblr-danger); font-size: var(--erp-font-sm); }
+
+/* 明细复合格：主字段控件 + 从字段静态展示 */
+.erp-detail-pair-cell { display: flex; align-items: center; gap: 4px; min-width: 0; }
+.erp-detail-pair-cell > .erp-form-control { flex: 1 1 60%; min-width: 0; }
+.erp-detail-pair-companion { flex: 1 1 40%; min-width: 0; padding: 0 6px; color: var(--tblr-secondary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.erp-detail-pair-static { display: flex; flex-direction: column; padding: 2px 8px; line-height: 1.2; min-width: 0; }
+.erp-detail-pair-static .erp-pair-cell-main,
+.erp-detail-pair-static .erp-pair-cell-sub { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

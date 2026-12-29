@@ -117,7 +117,9 @@ public sealed record FormLayoutRowInput(
     bool Hidden = false,
     string? CellTitle = null);
 
-public sealed record FormDetailLayoutRowInput(string Key, bool Hidden = false);
+public sealed record FormDetailLayoutRowInput(
+    string Key, bool Hidden = false,
+    string? CellGroup = null, int CellRole = 0, string? CellTitle = null);
 
 /// <summary>重置请求：只带乐观锁基准与幂等键（重置 = 删除该模块两表全部行，回到推导）。</summary>
 public sealed record FormLayoutResetRequest(string? BaseUpdatedAt, string? IdempotencyKey);

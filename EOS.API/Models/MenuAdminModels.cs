@@ -84,7 +84,9 @@ public sealed record MenuAdminModule(
     /// `DIRECTORY` 目录节点。与 SQL 视图 `dbo.V_MODULE_NODE` 同源，230101 据此决定哪些配置项该出现
     /// （目录没有可配项；自定义承载页只留基础与数据源锚点；工作台模块全配）。
     /// </summary>
-    [property: JsonPropertyName("NODE_KIND")] string? NODE_KIND = null);
+    [property: JsonPropertyName("NODE_KIND")] string? NODE_KIND = null,
+    /// <summary>模块声明「明细导入」：统一表单明细网格可导入数据（需允许写入且有操作副表）。</summary>
+    [property: JsonPropertyName("DETAIL_IMPORT_ENABLED")] bool DetailImportEnabled = false);
     // 表单呈现配置（打开方式 / 弹窗宽高）不在这张只读投影里：模块管理只管模块自身的字段，
     // 呈现配置与页签级一行几列都在——且只在——表单设计器里配（`FormLayoutRepository` 读写
     // `MODULES.FORM_OPEN_MODE` 等三列与 `MODULE_FORM_TAB.LAYOUT_COLUMNS`）。

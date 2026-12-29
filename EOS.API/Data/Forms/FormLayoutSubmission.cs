@@ -59,7 +59,7 @@ internal static class FormLayoutSubmission
 
         var detail = (request.Detail ?? [])
             .Where(row => !string.IsNullOrWhiteSpace(row.Key))
-            .Select((row, index) => new FormDetailLayoutRow(row.Key.Trim(), index + 1, row.Hidden))
+            .Select((row, index) => new FormDetailLayoutRow(row.Key.Trim(), index + 1, row.Hidden, Trim(row.CellGroup), row.CellRole is 1 or 2 ? row.CellRole : 0, Trim(row.CellTitle)))
             .ToList();
 
         // 只剩生命周期行（或整段为空）时按"未定制"落库：运行时回落到全部业务字段，

@@ -46,7 +46,7 @@ internal static class FormLayoutReader
             {
                 detailRows = rowsByTable[detailTable]
                     .OrderBy(row => row.OrderNo)
-                    .Select(row => new FormDetailLayoutRow(row.Key, row.OrderNo, row.Hidden))
+                    .Select(row => new FormDetailLayoutRow(row.Key, row.OrderNo, row.Hidden, row.CellGroup, row.CellRole, row.CellTitle))
                     .ToList();
             }
             else

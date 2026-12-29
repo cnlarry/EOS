@@ -1,4 +1,4 @@
-<!-- code-map-fingerprint: 130adb28c69b88a0 -->
+<!-- code-map-fingerprint: 4fdc978904a62b0a -->
 # 代码地图（路由与页面）
 
 > 本文件由 [`scripts/gen-code-map.ps1`](../../../scripts/gen-code-map.ps1) **生成**，不要手改；
@@ -11,7 +11,7 @@
 
 ## 一、后端路由
 
-- 控制器 43 个、方法级路由属性 310 处、解析出 310 条（两者必须相等，否则 `-Check` 报 FAIL）。
+- 控制器 44 个、方法级路由属性 313 处、解析出 313 条（两者必须相等，否则 `-Check` 报 FAIL）。
 
 | 方法 | 路径 | 处理函数 | 文件 |
 |---|---|---|---|
@@ -209,6 +209,9 @@
 | PUT | `api/v1/document-workbench/{moduleId:int}/columns` | SaveColumns | `DocumentWorkbenchController.cs` |
 | POST | `api/v1/document-workbench/{moduleId:int}/deapprove` | Deapprove | `DocumentWorkbenchController.cs` |
 | GET | `api/v1/document-workbench/{moduleId:int}/definition` | Definition | `DocumentWorkbenchController.cs` |
+| GET | `api/v1/document-workbench/{moduleId:int}/detail-import/definition` | Definition | `DetailImportController.cs` |
+| POST | `api/v1/document-workbench/{moduleId:int}/detail-import/parse` | Parse | `DetailImportController.cs` |
+| POST | `api/v1/document-workbench/{moduleId:int}/detail-import/validate` | Validate | `DetailImportController.cs` |
 | GET | `api/v1/document-workbench/{moduleId:int}/details` | Details | `DocumentWorkbenchController.cs` |
 | POST | `api/v1/document-workbench/{moduleId:int}/endcase` | EndCase | `DocumentWorkbenchController.cs` |
 | POST | `api/v1/document-workbench/{moduleId:int}/export` | Export | `DocumentWorkbenchController.cs` |

@@ -94,6 +94,31 @@ public static class FormLayoutDerivation
     /// 明细列顺序施加版式：按版式行重排并剔除隐藏列；未定制的表原样返回。
     /// 返回的是输入里确实存在的键（调用方随后仍会补回必填与引擎必需的列，见明细构建顺序）。
     /// </summary>
+    /// <summary>
+    /// 明细复合格：把版式行的 CELL_GROUP / CELL_ROLE / CELL_TITLE 施加到明细字段定义上
+    /// （未出现在版式里的字段保持独立列；空组视为不分组）。
+    /// </summary>
+    public static IReadOnlyList<FormFieldDefinition> ApplyDetailCellLayout(
+        IReadOnlyList<FormFieldDefinition> fields,
+        FormLayoutDefinition? layout)
+    {
+        if (layout is not { DetailCustomized: true } || layout.Detail.Count == 0) return fields;
+        var byKey = layout.Detail
+            .Where(row => !row.Hidden && !string.IsNullOrWhiteSpace(row.CellGroup))
+            .GroupBy(row => row.Key, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(group => group.Key, group => group.First(), StringComparer.OrdinalIgnoreCase);
+        if (byKey.Count == 0) return fields;
+        return fields.Select(field =>
+            byKey.TryGetValue(field.Key, out var row)
+                ? field with
+                {
+                    CellGroup = row.CellGroup!.Trim(),
+                    CellRole = row.CellRole,
+                    CellTitle = string.IsNullOrWhiteSpace(row.CellTitle) ? null : row.CellTitle.Trim(),
+                }
+                : field with { CellGroup = null, CellRole = 0, CellTitle = null }).ToList();
+    }
+
     public static IReadOnlyList<string> ApplyDetailOrder(IReadOnlyList<string> keys, FormLayoutDefinition? layout)
     {
         if (layout is not { DetailCustomized: true } || layout.Detail.Count == 0) return keys;

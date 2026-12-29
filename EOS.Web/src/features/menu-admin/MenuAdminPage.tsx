@@ -100,6 +100,8 @@ export interface MenuAdminModule {
    * 表由系统/引擎维护（审计、库存账）。不变量：未勾「统一表单」时该位必须为假（服务端与库约束同口径）。
    */
   UNIFIED_FORM_EDIT_ENABLED: boolean
+  /** 模块声明「明细导入」（库列 DETAIL_IMPORT_ENABLED）：需允许写入且有操作副表。 */
+  DETAIL_IMPORT_ENABLED?: boolean
   /**
    * 模块备注：写"这个模块是干什么的"等附加信息，给后来接手的人看。
    * 「基础」页签可编辑（2026-10-06 起）；库列 `MODULES.REMARK`（nvarchar(1000)，迁移 324
@@ -191,6 +193,7 @@ const emptyDraft = (parentId: number | null): MenuAdminModule => ({
   APPROVE_ENABLED: false,
   UNIFIED_FORM_ENABLED: false,
   UNIFIED_FORM_EDIT_ENABLED: false,
+  DETAIL_IMPORT_ENABLED: false,
   REMARK: null,
 })
 
@@ -1260,7 +1263,13 @@ export function MenuAdminPage() {
                                 取消「允许写入」即"表单只能浏览"（审计、库存账这类由系统/引擎维护的表）。 */}
                             <div className="d-flex flex-wrap gap-3 mt-2">
                               <Checkbox label="统一表单（浏览、新增、编辑）" disabled={!editing} checked={draft.UNIFIED_FORM_ENABLED} onChange={(checked) => patch((d) => ({ ...d, UNIFIED_FORM_ENABLED: checked, UNIFIED_FORM_EDIT_ENABLED: checked ? d.UNIFIED_FORM_EDIT_ENABLED : false }))} />
-                              <Checkbox label="允许写入（新增、修改、删除）" disabled={!editing || !draft.UNIFIED_FORM_ENABLED} checked={draft.UNIFIED_FORM_EDIT_ENABLED} onChange={(checked) => patch((d) => ({ ...d, UNIFIED_FORM_EDIT_ENABLED: checked, UNIFIED_FORM_ENABLED: checked ? true : d.UNIFIED_FORM_ENABLED }))} />
+                              <Checkbox label="允许写入（新增、修改、删除）" disabled={!editing || !draft.UNIFIED_FORM_ENABLED} checked={draft.UNIFIED_FORM_EDIT_ENABLED} onChange={(checked) => patch((d) => ({ ...d, UNIFIED_FORM_EDIT_ENABLED: checked, UNIFIED_FORM_ENABLED: checked ? true : d.UNIFIED_FORM_ENABLED, DETAIL_IMPORT_ENABLED: checked ? d.DETAIL_IMPORT_ENABLED : false }))} />
+                              <Checkbox
+                                label="明细导入（统一表单明细网格）"
+                                disabled={!editing || !draft.UNIFIED_FORM_EDIT_ENABLED || !draft.DETAIL_TABLE}
+                                checked={draft.DETAIL_IMPORT_ENABLED === true}
+                                onChange={(checked) => patch((d) => ({ ...d, DETAIL_IMPORT_ENABLED: checked }))}
+                              />
                             </div>
                             <div className="text-secondary small mt-1">
                                            </div>
@@ -1286,7 +1295,7 @@ export function MenuAdminPage() {
                                 <Button size="sm" icon={<IconColumns size={14} />} onClick={() => void openDefaultColumns('detail')} disabled={!editing || !draft.DETAIL_TABLE || selectedId == null}>默认列</Button>
                               )}
                               {!isCustomPage && (
-                                <Button size="sm" variant="ghost" title="清除操作副表名" disabled={!editing} onClick={() => patch((d) => ({ ...d, DETAIL_TABLE: null, DETAIL_TABLE_DESC: null }))}>清除</Button>
+                                <Button size="sm" variant="ghost" title="清除操作副表名" disabled={!editing} onClick={() => patch((d) => ({ ...d, DETAIL_TABLE: null, DETAIL_TABLE_DESC: null, DETAIL_IMPORT_ENABLED: false }))}>清除</Button>
                               )}
                             </div>
                             {isCustomPage && (
