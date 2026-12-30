@@ -115,7 +115,7 @@ public sealed class DocumentActionProduceGenSubLiveTests : IAsyncLifetime
                 IF NOT EXISTS (SELECT 1 FROM dbo.PRODUCT WHERE LTRIM(RTRIM(PRO_NO))=@pro)
                     INSERT INTO dbo.PRODUCT (PRO_NO,PRO_NAME,UNIT_ID,CREATED_BY,CREATED_TIME,APPROVED)
                     SELECT @pro, N'子制令用例料号', (SELECT TOP 1 UNIT_ID FROM dbo.PRODUCT WHERE LTRIM(RTRIM(ISNULL(UNIT_ID,N'')))<>N'' ORDER BY PRO_NO),
-                           N'DbUp', SYSDATETIME(), 0;
+                           N'DbUp', SYSDATETIME(), 1;
                 """,
                 ("@pro", pro));
         }
