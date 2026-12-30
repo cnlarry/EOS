@@ -1,6 +1,7 @@
 import {
   useCallback,
   useEffect,
+  useMemo,
   useRef,
   useState,
   type CSSProperties,
@@ -217,19 +218,28 @@ export function useVerticalSplit(storageKey: string, options: VerticalSplitOptio
     document.body.classList.remove('erp-row-resizing')
   }, [])
 
+  // 对象身份必须稳定：调用方常把 bottomStyle 传给 memo 过的明细卡，
+  // 每次渲染都新建一份会让"敲主表单字段不重渲染明细"的优化失效。
+  const bottomStyle = useMemo<CSSProperties | undefined>(() => ratio === null
+    ? undefined
+    : {
+      flexBasis: `${(ratio * 100).toFixed(2)}%`,
+      // 比例就是最终高度：不许再被父级剩余空间拉伸，也不许因主表单内容高而被压缩。
+      // 工作台/平台客户页原本就是 flex: 0 0，显式写出来是为了统一表单（原 flex: 0 1 auto）
+      // 在内容高度超过容器时仍能落到用户拖出来的那个比例。
+      flexGrow: 0,
+      flexShrink: 0,
+      // 自定义时同时接管三条与高度有关的既有约束：样式里的固定封顶（会挡住"往上拖"）、
+      // 明细卡默认的 150px 下限（会挡住"往下拖"，看起来就是"明细缩不下去"）
+      maxHeight: 'none',
+      height: 'auto',
+      minHeight: `${minBottom}px`,
+    }, [ratio, minBottom])
+
   const shown = ratio ?? measured
   return {
     ratio,
-    bottomStyle: ratio === null
-      ? undefined
-      : {
-        flexBasis: `${(ratio * 100).toFixed(2)}%`,
-        // 自定义时同时接管三条与高度有关的既有约束：样式里的固定封顶（会挡住"往上拖"）、
-        // 明细卡默认的 150px 下限（会挡住"往下拖"，看起来就是"明细缩不下去"）
-        maxHeight: 'none',
-        height: 'auto',
-        minHeight: `${minBottom}px`,
-      },
+    bottomStyle,
     dragging,
     percent: shown === null ? null : Math.round(clamp(shown, 0, 1) * 100),
     handleRef,

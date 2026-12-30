@@ -190,7 +190,16 @@ describe('FormEditorPage', () => {
       ],
       { initialEntries: ['/workbench/1209/view/P1/A?from=1405'] },
     )
-    renderWithProviders(<ToastProvider><RouterProvider router={router} /></ToastProvider>)
+    const authStub: AuthContextValue = {
+      bootstrap: null, loading: false,
+      login: async () => undefined, logout: async () => undefined,
+      hasPermission: () => true,
+    }
+    renderWithProviders(
+      <AuthContext.Provider value={authStub}>
+        <ToastProvider><RouterProvider router={router} /></ToastProvider>
+      </AuthContext.Provider>,
+    )
     await waitFor(() => expect(screen.getByRole('button', { name: '返回' })).toBeInTheDocument())
     fireEvent.click(screen.getByRole('button', { name: '返回' }))
     await waitFor(() => expect(screen.getByText('BACK_LIST_1209')).toBeInTheDocument())
@@ -245,7 +254,16 @@ describe('FormEditorPage', () => {
       ],
       { initialEntries: ['/workbench/1209/view/P1/A'] },
     )
-    renderWithProviders(<ToastProvider><RouterProvider router={router} /></ToastProvider>)
+    const authStub: AuthContextValue = {
+      bootstrap: null, loading: false,
+      login: async () => undefined, logout: async () => undefined,
+      hasPermission: () => true,
+    }
+    renderWithProviders(
+      <AuthContext.Provider value={authStub}>
+        <ToastProvider><RouterProvider router={router} /></ToastProvider>
+      </AuthContext.Provider>,
+    )
     await waitFor(() => expect(screen.getByRole('button', { name: '返回' })).toBeInTheDocument())
     fireEvent.click(screen.getByRole('button', { name: '返回' }))
     await waitFor(() => expect(screen.getByText('BACK_LIST_1209')).toBeInTheDocument())
@@ -270,12 +288,12 @@ describe('FormEditorPage', () => {
     expect(dialog!.style.width).toBe('900px')
     expect(dialog!.style.height).toBe('600px')
     expect(dialog!.querySelector('.modal-header .modal-title')?.textContent).toBe('产品版次')
-    // 工具条在窗体第一行（旧系统 ModifyToolBar 同位）、字段区在其下；统一弹窗不再有 footer
+    // 工具栏随表单卡走（在页签行上方），与整页统一表单同一位置；统一弹窗不再有 footer
     const body = dialog!.querySelector('.modal-body') as HTMLElement
-    expect(body.firstElementChild?.classList.contains('erp-form-toolbar')).toBe(true)
+    expect(body.querySelector('.erp-form-page .erp-form-card .erp-form-toolbar')).not.toBeNull()
+    expect(body.querySelector('.erp-form-page > .erp-form-card .erp-form-toolbar')).not.toBeNull()
     expect(within(body).getByRole('button', { name: '保存' })).toBeInTheDocument()
     expect(body.querySelector(':scope > .erp-form-page')).not.toBeNull()
-    // 弹窗不套"整页白卡"：工具栏已经由窗体第一行承担，再包一层会变成两层框
     expect(body.querySelector(':scope > .erp-form-page')?.classList.contains('erp-form-page-full')).toBe(false)
     expect(dialog!.querySelector('.modal-footer')).toBeNull()
     expect(body.querySelector('.erp-form-grid')).not.toBeNull()
@@ -343,7 +361,7 @@ describe('FormEditorPage', () => {
     mockDialogGet({ ...formDefinition, openMode: 'DIALOG', hasWorkflow: true })
     const { container } = renderEditor('/workbench/1209/view/P1/A')
     await waitFor(() => expect(screen.getByRole('button', { name: '更多' })).toBeInTheDocument())
-    const strip = container.querySelector('.modal-body > .erp-form-toolbar') as HTMLElement
+    const strip = container.querySelector('.modal-body .erp-form-toolbar-dialog-view') as HTMLElement
     // 常显：返回 + 主干动作，都排在窗体第一行
     for (const label of ['返回', '新增', '编辑', '删除', '批核']) {
       expect(within(strip).getByRole('button', { name: label })).toBeInTheDocument()
@@ -581,11 +599,11 @@ describe('FormEditorPage', () => {
   it('浏览模式显示删除按钮（红色危险样式、canDelete 控制）；按钮顺序按固定约定', async () => {
     const { unmount } = renderEditor('/workbench/1209/view/P1/A')
     const deleteButton = await screen.findByRole('button', { name: '删除' })
-    expect(deleteButton).toHaveClass('btn-danger')
+    expect(deleteButton).toHaveClass('erp-btn-danger')
     // 单据状态随记录返回，未就绪前按钮保持禁用
     await waitFor(() => expect(deleteButton).not.toBeDisabled())
     const addNew = screen.getByRole('button', { name: '新增' })
-    expect(addNew).toHaveClass('btn-primary')
+    expect(addNew).toHaveClass('erp-btn-primary')
     const toolbar = addNew.closest('[role="toolbar"]')!
     const order = Array.from(toolbar.querySelectorAll('button'))
       .map(button => button.getAttribute('aria-label') ?? (button.textContent ?? '').trim())
@@ -723,11 +741,12 @@ describe('FormEditorPage', () => {
     expect(container.querySelectorAll('.erp-detail-grid tbody tr')).toHaveLength(1)
   })
 
-  it('新增模式 0 行明细时空态显示「+ 新增一行」入口', async () => {
+  it('新增模式 0 行明细时空态显示新增入口', async () => {
     const { container } = renderEditor('/workbench/1209/new')
     await waitFor(() => expect(screen.getByRole('button', { name: '保存' })).toBeInTheDocument())
     expect(container.querySelectorAll('.erp-detail-grid tbody tr')).toHaveLength(0)
-    expect(screen.getByRole('button', { name: '+ 新增一行' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '新增一行' })).toBeInTheDocument()
+    expect(screen.getByText('暂无明细数据')).toBeInTheDocument()
   })
 
   it('按页签分组渲染并可切换', async () => {
@@ -1484,25 +1503,27 @@ describe('FormEditorPage', () => {
     expect(screen.queryByText('空页签')).not.toBeInTheDocument()
   })
 
-  it('统一表单工具栏与统一工作台同款：动作按钮一律纯图标，不再图标+文字', async () => {
+  it('统一表单工具栏动作按钮为图标 + 文字（统一按钮契约）', async () => {
     const { container } = renderEditor('/workbench/1209/view/P1/A')
     await waitFor(() => expect(screen.getByRole('button', { name: '返回' })).toBeInTheDocument())
     const toolbar = container.querySelector<HTMLElement>('.erp-form-toolbar')
     expect(toolbar).not.toBeNull()
-    const iconButtons = Array.from(toolbar!.querySelectorAll<HTMLButtonElement>('.erp-command-icon-btn'))
-    expect(iconButtons.length).toBeGreaterThan(0)
-    // 纯图标：按钮的文字内容为空，动作名只作 title/aria-label
-    expect(iconButtons.every(button => (button.textContent ?? '').trim() === '')).toBe(true)
-    expect(toolbar!.querySelectorAll('.erp-command-btn')).toHaveLength(0)
+    const buttons = Array.from(toolbar!.querySelectorAll<HTMLButtonElement>('button.erp-btn'))
+    expect(buttons.length).toBeGreaterThan(0)
+    for (const label of ['返回', '新增', '复制', '编辑', '删除', '打印']) {
+      const button = screen.getByRole('button', { name: label })
+      expect(button).toHaveClass('erp-btn')
+      expect(button.textContent?.trim()).not.toBe('')
+    }
   })
 
-  it('新增/编辑态的保存与取消也是纯图标按钮', async () => {
+  it('新增/编辑态的保存与取消为图标 + 文字主次按钮', async () => {
     renderEditor('/workbench/1209/new')
     await waitFor(() => expect(screen.getByRole('button', { name: '保存' })).toBeInTheDocument())
     const save = screen.getByRole('button', { name: '保存' })
-    expect(save).toHaveClass('erp-command-icon-btn')
-    expect((save.textContent ?? '').trim()).toBe('')
-    expect(screen.getByRole('button', { name: '取消' })).toHaveClass('erp-command-icon-btn')
+    expect(save).toHaveClass('erp-btn', 'erp-btn-primary')
+    expect(save.textContent?.trim()).toBe('保存')
+    expect(screen.getByRole('button', { name: '取消' })).toHaveClass('erp-btn')
   })
 
   it('多明细表显示页签：切换页签读写各自行集，保存按表分区提交', async () => {

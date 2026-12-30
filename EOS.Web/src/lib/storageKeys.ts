@@ -41,3 +41,29 @@ export const WORKSPACE_TABS_ENABLED_KEY = 'erp-workspace-tabs-enabled'
  * 没有这条记录 = 沿用 app.css 的默认分配（主表占剩余高度、明细卡 30%/150~260px）。
  */
 export const WORKBENCH_SPLIT_KEY = 'erp-workbench-split'
+
+/**
+ * 统一表单「主表单 / 明细」的高度比例（拖动分割条后写入，0~1 的小数）。
+ * 与工作台分开记：两处默认分配不同（工作台明细 30%，表单按视口 clamp），
+ * 共用一条会让"在列表拖高一点"变成"表单也变了"。
+ */
+export const FORM_SPLIT_KEY = 'erp-form-split'
+
+/**
+ * 某个租户、某个用户、某个模块在统一表单里的高度比例键。
+ * 与工作台同一隔离口径：换账号或换模块不互相覆盖。
+ */
+export function formSplitKey(tenantId: string, userId: string, moduleId: number | string): string {
+  return `${FORM_SPLIT_KEY}:${tenantId}:${userId}:${moduleId}`
+}
+
+/** 统一表单弹窗尺寸（值为 `{ width, height }` JSON）。 */
+export const FORM_DIALOG_SIZE_KEY = 'erp-form-dialog-size'
+
+/**
+ * 某个租户、某个用户、某个模块的弹窗尺寸键。
+ * 用户手动拖过窗体后按此保存；双击标题栏恢复设计器尺寸时删除该键。
+ */
+export function formDialogSizeKey(tenantId: string, userId: string, moduleId: number | string): string {
+  return `${FORM_DIALOG_SIZE_KEY}:${tenantId}:${userId}:${moduleId}`
+}

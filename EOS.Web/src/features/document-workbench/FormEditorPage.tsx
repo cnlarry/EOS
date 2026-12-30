@@ -3,13 +3,16 @@ import type { CellContext, ColumnDef, RowSelectionState, SortingState } from '..
 import { Component, createContext, memo, useCallback, useContext, useEffect, useMemo, useRef, useState, type ClipboardEvent as ReactClipboardEvent, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react'
 import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { useCloseTab, useOpenTab } from '../../components/layout/WorkspaceNavContext'
-import { createPortal } from 'react-dom'
-import { IconDots, IconPlayerPlay } from '@tabler/icons-react'
-import { ErrorState, LoadingState } from '../../components/common/AsyncState'
+import { IconPlayerPlay, IconPlus, IconTableImport, IconTrash } from '@tabler/icons-react'
+import { EmptyState, ErrorState, LoadingState } from '../../components/common/AsyncState'
 import { Button } from '../../components/ui/Button'
 import { Modal } from '../../components/ui/Modal'
-import { COMMAND_ACTIONS } from '../../components/common/commandActions'
 import { ErpCommandBar, type ErpCommandItem } from '../../components/common/ErpCommandBar'
+import { ErpSplitHandle } from '../../components/common/ErpSplitHandle'
+import { ErpBooleanSwitch } from '../../components/common/ErpBooleanSwitch'
+import { useVerticalSplit } from '../../hooks/useVerticalSplit'
+import { useAuth } from '../auth/authContext'
+import { DialogFormToolbar } from './DialogFormToolbar'
 import { ErpTable, type RangeActionInfo, type RangePasteInfo } from '../../components/common/ErpTable'
 import { parseClipboardGrid } from '../../components/common/tableClipboard'
 import { moveCursor, type GridMove } from './detailGridNav'
@@ -29,7 +32,7 @@ import { WorkflowTimeline, type WorkflowTimelineRow } from '../workflow/Workflow
 import { parseWorkbenchKey, workbenchAction, workbenchCopy, workbenchEdit, workbenchList, workbenchNew, workbenchView } from './workbenchPath'
 import { apiClient } from '../../services/api'
 import { ApiError } from '../../types/api'
-import { assistantPrefillKey } from '../../lib/storageKeys'
+import { assistantPrefillKey, formDialogSizeKey, formSplitKey } from '../../lib/storageKeys'
 import { FormFieldRenderer, type ChooserAnchor } from './FormFieldRenderer'
 import { FieldHelp } from './FieldHelp'
 import { pairDisplayLines, pairFields, pairHeaderLabel } from './listPairing'
@@ -41,7 +44,7 @@ import { LIFECYCLE_KEYS } from './lifecycleKeys'
 import type { FormChooserSource, FormDefinition, FormFieldDefinition } from './formDefinition'
 import { alignClass, formatFieldValue } from './fieldFormat'
 import { packFormSections, resolveTabColumns } from './formLayout'
-import { normalizeFormOpenMode, readDialogShellHint, resolveDialogSize } from './formOpenMode'
+import { clampDialogSize, clearStoredDialogSize, normalizeFormOpenMode, readDialogShellHint, readStoredDialogSize, resolveDialogSize, writeStoredDialogSize, type DialogSize } from './formOpenMode'
 import { fieldVariant } from './formFieldKind'
 import { validateDetailRows, validateField, validateMasterFields, type FieldErrors, type NumericContext } from './formValidation'
 import { buildViewToolbarItems } from './formToolbar'
@@ -363,52 +366,63 @@ const MasterFormGrid = memo(function MasterFormGrid({ form, activeTabNo, hasTabs
     const groupTitle = main.cellTitle?.trim() || main.label
     const allBoolean = [main, ...companions].every(field => (field.dataType ?? '').toLowerCase().includes('bit'))
     if (allBoolean) {
+      const messages = [...new Set([main, ...companions].map(field => fieldErrors[field.key]).filter((message): message is string => Boolean(message)))]
       return (
-        <div key={main.key} className="erp-form-cell erp-bool-option-group">
-          {main.cellTitle?.trim()
-            ? <label className="erp-form-label" title={groupTitle}>{groupTitle}</label>
-            : <span className="erp-form-label" aria-hidden="true" />}
-          <div className="erp-form-cell-controls is-bool-group">
-            {[main, ...companions].map(field => (
-              <label key={field.key} className="erp-bool-option">
-                <MasterField
-                  field={field}
-                  value={masterValues[field.key] ?? ''}
-                  error={fieldErrors[field.key]}
-                  bare
-                  viewing={viewing}
-                  canSetup={canSetup}
-                  masterAmountLocked={masterAmountLocked}
-                  chooserMenuKey={chooserMenuKey}
-                  chooserMenuDirection={chooserMenuDirection}
-                  onFieldChange={onFieldChange}
-                  onOpenChooser={onOpenChooser}
-                  onFieldSetup={onFieldSetup}
-                  onFieldBlur={onFieldBlur}
-                />
-                <span>{field.label}</span>
-              </label>
-            ))}
+        <div key={main.key} className="erp-form-cell">
+          <div className="erp-form-label-row">
+            <label
+              className="erp-form-label"
+              title={groupTitle}
+              onContextMenu={canSetup ? event => { event.preventDefault(); onFieldSetup(main, event.clientX, event.clientY) } : undefined}
+            >
+              {groupTitle}
+            </label>
+            {main.help ? <FieldHelp help={main.help} label={groupTitle} /> : null}
           </div>
+          <div className="erp-form-cell-controls erp-boolean-group" role="group" aria-label={groupTitle}>
+            {[main, ...companions].map(field => {
+              const value = masterValues[field.key] ?? ''
+              const checked = value === '1' || value === 'true'
+              const disabled = viewing || field.isReadonly || field.serverFilled || field.isVirtual
+              return (
+                <span
+                  key={field.key}
+                  className="erp-boolean-group-option"
+                  data-field-key={field.key}
+                  onContextMenu={canSetup ? event => { event.preventDefault(); onFieldSetup(field, event.clientX, event.clientY) } : undefined}
+                >
+                  <ErpBooleanSwitch
+                    checked={checked}
+                    disabled={disabled}
+                    label={field.label}
+                    invalid={Boolean(fieldErrors[field.key])}
+                    showState={false}
+                    showLabel
+                    compact
+                    onChange={next => {
+                      if (!disabled) onFieldChange(field.key, next ? '1' : '0')
+                    }}
+                  />
+                </span>
+              )
+            })}
+          </div>
+          {messages.length > 0 ? <div className="invalid-feedback d-block">{messages.join('；')}</div> : null}
         </div>
       )
     }
     return (
       <div key={main.key} className="erp-form-cell">
-        <label
-          className={`erp-form-label${main.help ? ' has-help' : ''}`}
-          title={groupTitle}
-          onContextMenu={canSetup ? event => { event.preventDefault(); onFieldSetup(main, event.clientX, event.clientY) } : undefined}
-        >
-          {main.help
-            ? (
-              <span className="erp-form-label-text">
-                {groupTitle}{!isBoolean && !main.isReadonly && !main.serverFilled && main.isRequired ? ' *' : ''}
-              </span>
-            )
-            : <>{groupTitle}{!isBoolean && !main.isReadonly && !main.serverFilled && main.isRequired ? ' *' : ''}</>}
+        <div className="erp-form-label-row">
+          <label
+            className="erp-form-label"
+            title={groupTitle}
+            onContextMenu={canSetup ? event => { event.preventDefault(); onFieldSetup(main, event.clientX, event.clientY) } : undefined}
+          >
+            {groupTitle}{!isBoolean && !main.isReadonly && !main.serverFilled && main.isRequired ? ' *' : ''}
+          </label>
           {main.help ? <FieldHelp help={main.help} label={groupTitle} /> : null}
-        </label>
+        </div>
         <div className={`erp-form-cell-controls${companions.length === 1 ? ' is-pair' : ''}`}>
           {[main, ...companions].map(field => (
             <MasterField
@@ -433,7 +447,7 @@ const MasterFormGrid = memo(function MasterFormGrid({ form, activeTabNo, hasTabs
     )
   }
   return (
-    <div className="erp-form-grid" onKeyDown={handleKeyDown}>
+    <div className={`erp-form-grid${viewing ? ' is-viewing' : ''}`} onKeyDown={handleKeyDown}>
       {sections.map((section, sectionIndex) => (
         <section className="erp-form-group" key={section.title ?? `default-${sectionIndex}`}>
           {section.title ? <div className="erp-form-group-title">{section.title}</div> : null}
@@ -567,6 +581,8 @@ interface DetailFormGridProps {
   viewing: boolean
   /** 子表标题栏右侧的扩展位：浏览态放明细级自定义按钮，编辑态该位置是「新增一行/删除所选」。 */
   actions?: ReactNode
+  /** 主表单 / 明细之间的高度分配（`useVerticalSplit.bottomStyle`）：拖过才给，未拖过沿用样式默认。 */
+  style?: CSSProperties
   storageKey: string
   detailTabs?: { table: string; title: string }[]
   activeDetailTable?: string | null
@@ -649,7 +665,7 @@ function gridMoveOf(event: ReactKeyboardEvent, target: HTMLElement): GridMove | 
 }
 
 /** 明细卡（memo）：主表字段输入等不涉及明细行的状态变化时不重渲染；浏览态只读展示，不提供增删入口 */
-const DetailFormGrid = memo(function DetailFormGrid({ form, detailRows, detailErrors, sortedIndices, detailSort, selectedDetailRows, viewing, actions, storageKey, detailTabs, activeDetailTable, onSelectDetailTable, onAddRow, onImportDetail, onRemoveSelected, chooserMenuKey, chooserMenuDirection, onFieldChange, onChoose, onFieldBlur, onSortChange, onSelectionChange, onResize, onPasteRange, onClearRange, onFillDown }: DetailFormGridProps) {
+const DetailFormGrid = memo(function DetailFormGrid({ form, detailRows, detailErrors, sortedIndices, detailSort, selectedDetailRows, viewing, actions, style, storageKey, detailTabs, activeDetailTable, onSelectDetailTable, onAddRow, onImportDetail, onRemoveSelected, chooserMenuKey, chooserMenuDirection, onFieldChange, onChoose, onFieldBlur, onSortChange, onSelectionChange, onResize, onPasteRange, onClearRange, onFillDown }: DetailFormGridProps) {
   /**
    * 明细网格键盘：Enter/Shift+Enter 上下格、Tab/Shift+Tab 左右格（行尾折行）、
    * 上下方向键在单行文本框里也走格子；Enter 越过末行时新增一行并落光标。
@@ -751,7 +767,7 @@ const DetailFormGrid = memo(function DetailFormGrid({ form, detailRows, detailEr
       id: '__check',
       enableSorting: false,
       enableHiding: false,
-      meta: { className: 'erp-detail-check text-center', resizable: false, truncate: false, cellSelectable: false, minWidth: 36, frozenLeft: true },
+      meta: { className: 'erp-detail-check text-center', resizable: false, truncate: false, cellSelectable: false, minWidth: 36, frozenLeft: true, selectCell: true },
       header: ({ table }: { table: { getIsAllPageRowsSelected: () => boolean; getIsSomePageRowsSelected: () => boolean; getToggleAllPageRowsSelectedHandler: () => (event: unknown) => void } }) => (
         <input
           className="form-check-input"
@@ -840,29 +856,31 @@ const DetailFormGrid = memo(function DetailFormGrid({ form, detailRows, detailEr
   // 浏览态默认不显示这一排；有明细级自定义按钮（或视图排序提示）时它才是自定义按钮的落点。
   const showToolbar = !viewing || Boolean(detailSort) || Boolean(actions) || Boolean(detailTabs && detailTabs.length > 1)
   return (
-    <section className="card erp-detail-card">
-      <ErpDetailTabsHeader
-        tabs={(detailTabs ?? []).map(tab => ({ key: tab.table, label: tab.title || tab.table }))}
-        activeKey={activeDetailTable ?? null}
-        onChange={key => onSelectDetailTable?.(key)}
-        leading={<span className="erp-detail-tabs-single">{detailTabs?.[0]?.title || '明细'}</span>}
-      >
-        {showToolbar ? (
-          <div className="d-flex gap-2 w-100 align-items-center">
+    <section className="card erp-detail-card" style={style}>
+      {showToolbar ? (
+        <ErpDetailTabsHeader
+          tabs={(detailTabs ?? []).map(tab => ({ key: tab.table, label: tab.title || tab.table }))}
+          activeKey={activeDetailTable ?? null}
+          onChange={key => onSelectDetailTable?.(key)}
+          leading={<span className="erp-detail-tabs-single">{detailTabs?.[0]?.title || '明细'}</span>}
+        >
+          <div className="d-flex gap-2 flex-grow-1 align-items-center justify-content-end">
+            {detailSort && <span className="small text-secondary align-self-center">视图排序（保存顺序以序号 SERIAL_NO 为准）</span>}
             {!viewing ? (
               <>
-                <Button size="sm" onClick={onAddRow}>新增一行</Button>
-                {onImportDetail ? <Button size="sm" variant="secondary" onClick={onImportDetail}>导入</Button> : null}
-                <Button size="sm" variant="danger" disabled={selectedDetailRows.size === 0} onClick={onRemoveSelected}>删除所选{selectedDetailRows.size > 0 ? ` (${selectedDetailRows.size})` : ''}</Button>
+                <Button size="xs" icon={<IconPlus size={16} />} onClick={onAddRow}>新增一行</Button>
+                {onImportDetail ? (
+                  <Button size="xs" icon={<IconTableImport size={16} />} onClick={onImportDetail}>导入</Button>
+                ) : null}
+                <Button size="xs" variant="danger" icon={<IconTrash size={16} />} disabled={selectedDetailRows.size === 0} onClick={onRemoveSelected}>删除所选{selectedDetailRows.size > 0 ? ` (${selectedDetailRows.size})` : ''}</Button>
               </>
             ) : null}
-            {detailSort && <span className="small text-secondary align-self-center">视图排序（保存顺序以序号 SERIAL_NO 为准）</span>}
             {/* 子表标题栏右侧：编辑态是「新增一行/删除所选」，浏览态改为明细级自定义按钮 */}
-            {actions ? <div className="ms-auto d-flex gap-2">{actions}</div> : null}
+            {actions ? <div className="d-flex gap-2">{actions}</div> : null}
           </div>
-        ) : null}
-      </ErpDetailTabsHeader>
-      <div className="table-responsive" onKeyDown={handleKeyDown} onPaste={handlePaste}>
+        </ErpDetailTabsHeader>
+      ) : null}
+      <div className={`table-responsive${detailRows.length === 0 ? ' is-empty' : ''}`} onKeyDown={handleKeyDown} onPaste={handlePaste}>
         <DetailEditContext.Provider value={editContext}>
           <ErpTable
             columns={columns}
@@ -884,17 +902,19 @@ const DetailFormGrid = memo(function DetailFormGrid({ form, detailRows, detailEr
             onPasteRange={viewing ? undefined : onPasteRange}
             onClearRange={viewing ? undefined : onClearRange}
             onFillDown={viewing ? undefined : onFillDown}
-            className="erp-detail-grid"
+            className={`erp-detail-grid${viewing ? '' : ' is-editing'}`}
             responsive={false}
-            empty={
-              detailRows.length === 0 && !viewing ? (
-                <div className="erp-detail-empty">
-                  <Button size="sm" variant="secondary" onClick={onAddRow}>+ 新增一行</Button>
-                </div>
-              ) : undefined
-            }
           />
         </DetailEditContext.Provider>
+        {detailRows.length === 0 && (
+          <div className="erp-detail-empty-hint">
+            <EmptyState
+              size="compact"
+              title="暂无明细数据"
+              description={viewing ? '当前单据没有明细。' : '点击上方「新增一行」添加明细。'}
+            />
+          </div>
+        )}
       </div>
     </section>
   )
@@ -912,6 +932,13 @@ export function FormEditorPage() {
   // 对照窗口（ADR-040 §2.6）：只承载这一张单，不提供沿列表翻动与新增/复制，返回=关闭自己
   const inRecordTab = useTabKind() === 'record'
   const queryClient = useQueryClient()
+  const { bootstrap } = useAuth()
+  /** 主表单 / 明细的高度分配：与工作台同一口径——按租户 + 用户 + 模块存本机，互不覆盖 */
+  const split = useVerticalSplit(formSplitKey(
+    bootstrap?.user.organization.id ?? '0',
+    bootstrap?.user.id ?? 'anonymous',
+    moduleId || 'unknown',
+  ))
   const { setBreadcrumb } = useFormBreadcrumb()
   const wbAction = workbenchAction(location.pathname)
   const isEdit = wbAction === 'edit'
@@ -992,8 +1019,6 @@ export function FormEditorPage() {
   >(null)
   /** 标签右键「字段设置」菜单（仅 canSetup 时触发） */
   const [fieldSetupMenu, setFieldSetupMenu] = useState<{ field: FormFieldDefinition; x: number; y: number } | null>(null)
-  /** 弹窗 footer 的「更多」菜单落点（按钮视口矩形，菜单向下展开） */
-  const [toolbarMore, setToolbarMore] = useState<{ x: number; y: number } | null>(null)
   const [selectedDetailRows, setSelectedDetailRows] = useState<Set<number>>(new Set())
   const [detailImportOpen, setDetailImportOpen] = useState(false)
   const [detailSort, setDetailSort] = useState<{ key: string; dir: 1 | -1 } | null>(null)
@@ -2113,7 +2138,6 @@ export function FormEditorPage() {
   const openFieldSetup = useCallback((field: FormFieldDefinition, x: number, y: number) => setFieldSetupMenu({ field, x, y }), [])
   /** 字段设置菜单定位：贴近屏幕下缘时翻到落点上方，不被窗口裁掉。 */
   const fieldSetupPlacement = useMenuPlacement(fieldSetupMenu?.x ?? 0, fieldSetupMenu?.y ?? 0, fieldSetupMenu !== null)
-  const toolbarMorePlacement = useMenuPlacement(toolbarMore?.x ?? 0, toolbarMore?.y ?? 0, toolbarMore !== null)
 
   /**
    * 选择器取数来源：服务端下发 `sourceKey` 时走**注册数据源**（列、排序与默认次序都由服务端白名单给出
@@ -2158,20 +2182,69 @@ export function FormEditorPage() {
   // 弹窗壳：打开方式=弹窗时才有值，窗体尺寸取模块配置。
   // 首帧优先用导航带来的窗体提示（列表定义里已有这些值），其次用本模块的记忆——
   // 两者都让首帧就把加载态放进窗体里，定义到达后再以定义为准覆盖。
+  // 用户手动拖过的尺寸按「租户 + 用户 + 模块」覆盖设计器尺寸；双击标题栏时删除这条偏好。
+  const dialogScope = `${bootstrap?.user.organization.id ?? '0'}:${bootstrap?.user.id ?? 'anonymous'}:${moduleId || 'unknown'}`
+  const dialogSizeStorageKey = formDialogSizeKey(
+    bootstrap?.user.organization.id ?? '0',
+    bootstrap?.user.id ?? 'anonymous',
+    moduleId || 'unknown',
+  )
+  const withStoredDialogSize = useCallback((base: FormDialogShell | null): FormDialogShell | null => {
+    if (!base) return null
+    const stored = readStoredDialogSize(dialogSizeStorageKey)
+    return {
+      ...base,
+      ...clampDialogSize(stored?.width ?? base.width, stored?.height ?? base.height),
+    }
+  }, [dialogSizeStorageKey])
   const [dialogShell, setDialogShell] = useState<FormDialogShell | null>(() =>
-    readDialogShellHint(location.state) ?? dialogShellMemory.get(moduleId) ?? null)
+    withStoredDialogSize(readDialogShellHint(location.state) ?? dialogShellMemory.get(dialogScope) ?? null))
+  const dialogShellRef = useRef(dialogShell)
+  dialogShellRef.current = dialogShell
   useEffect(() => {
-    setDialogShell(readDialogShellHint(location.state) ?? dialogShellMemory.get(moduleId) ?? null)
-  }, [moduleId, location.state])
+    setDialogShell(withStoredDialogSize(readDialogShellHint(location.state) ?? dialogShellMemory.get(dialogScope) ?? null))
+  }, [dialogScope, location.state, withStoredDialogSize])
   useEffect(() => {
     const definition = formQuery.data
     if (!definition) return
-    const next = normalizeFormOpenMode(definition.openMode) === 'DIALOG'
+    const base = normalizeFormOpenMode(definition.openMode) === 'DIALOG'
       ? { title: definition.title, ...resolveDialogSize(definition.dialogWidth, definition.dialogHeight) }
       : null
-    dialogShellMemory.set(moduleId, next)
-    setDialogShell(next)
-  }, [formQuery.data, moduleId])
+    dialogShellMemory.set(dialogScope, base)
+    setDialogShell(withStoredDialogSize(base))
+  }, [dialogScope, formQuery.data, withStoredDialogSize])
+  // 浏览器窗口变小时把窗体夹回视口；只影响当前会话，不改用户保存的偏好
+  useEffect(() => {
+    const onWindowResize = () => {
+      setDialogShell(previous => {
+        if (!previous) return previous
+        const size = clampDialogSize(previous.width, previous.height)
+        return size.width === previous.width && size.height === previous.height
+          ? previous
+          : { ...previous, ...size }
+      })
+    }
+    window.addEventListener('resize', onWindowResize)
+    return () => window.removeEventListener('resize', onWindowResize)
+  }, [])
+  /** 拖拽结束：落库（本机）并同步进程内首帧记忆。 */
+  const handleDialogResizeEnd = useCallback((size: DialogSize) => {
+    setDialogShell(previous => (previous ? { ...previous, ...size } : previous))
+    const current = dialogShellRef.current
+    if (current) dialogShellMemory.set(dialogScope, { ...current, ...size })
+    writeStoredDialogSize(dialogSizeStorageKey, size)
+  }, [dialogScope, dialogSizeStorageKey])
+  /** 双击标题栏：回到平台管理员在表单设计器里配置的初始尺寸，并删除用户尺寸偏好。 */
+  const resetDialogSize = useCallback(() => {
+    const definition = formQuery.data
+    if (!definition) return
+    const configured = resolveDialogSize(definition.dialogWidth, definition.dialogHeight)
+    const initial = clampDialogSize(configured.width, configured.height)
+    setDialogShell(previous => (previous ? { ...previous, ...initial } : previous))
+    const current = dialogShellRef.current
+    if (current) dialogShellMemory.set(dialogScope, { ...current, ...initial })
+    clearStoredDialogSize(dialogSizeStorageKey)
+  }, [dialogScope, dialogSizeStorageKey, formQuery.data])
   // 对照窗口自己就是容器：即便模块配的是弹窗方式，也不在标签里再套一层窗体
   //（那会变成"标签里弹窗、弹窗后面还有一张列表底图"，既多余又点不动）
   const shell = inRecordTab ? null : dialogShell
@@ -2180,11 +2253,10 @@ export function FormEditorPage() {
    * 装进统一弹窗壳（非弹窗方式原样渲染）。两件事一起做，才像"在工作台上弹出窗口"：
    * - 背后渲染该模块的工作台列表当底图：弹窗是浮在工作台上的，不是"先开个空白页再弹窗"
    *   （底图 `inert` 冻结交互、不写地址、不上报助手处境，见 DocumentWorkbenchPage 的 underlay）；
-   * - 工具栏落在**窗体顶部**第一行（与旧系统 `ERP/UserControl/ModifyToolBar.ascx` 同位：
-   *   它放在编辑窗体的第一行、字段区之上），低频动作仍收进工具条末位的「更多」。
+   * - 工具栏随表单卡走（在页签行上方），与整页统一表单同一位置；弹窗工具条按实际宽度动态折叠。
    * 加载态与错误态也走这里，容器只随模块定义变。
    */
-  const inFormShell = (content: ReactNode, toolbar?: ReactNode) => shell === null
+  const inFormShell = (content: ReactNode) => shell === null
     ? content
     : (
       <>
@@ -2198,8 +2270,10 @@ export function FormEditorPage() {
           onClose={back}
           dialogClassName="erp-form-dialog"
           dialogStyle={{ width: shell.width, height: shell.height }}
+          resizable
+          onResizeEnd={handleDialogResizeEnd}
+          onResetSize={resetDialogSize}
         >
-          {toolbar}
           {content}
         </Modal>
       </>
@@ -2329,10 +2403,6 @@ export function FormEditorPage() {
                   } satisfies ErpCommandItem)),
                 ]
   })() : []
-  /** 弹窗里收进「更多」的那些动作：除「返回」与主干动作外的全部（含自定义按钮）。 */
-  const dialogMoreItems = viewItems.filter(item =>
-    item.action !== 'back' && !DIALOG_PRIMARY_ACTION_KEYS.has(item.action))
-
   /** 浏览态右侧状态区：批核/结案徽标；无结案能力的模块只显示批核。 */
   const statusBar = isView ? (
     <LifecycleStatusBar
@@ -2345,50 +2415,31 @@ export function FormEditorPage() {
     />
   ) : null
 
-  // 工具栏：整页方式渲染在表单卡顶部（一行铺开）；弹窗方式交给统一弹窗的 footer——
-  // 弹窗面积有限，只常显「返回 + 主干动作」，其余收进「更多」，否则十几个按钮挤一行既违和又难点。
-  const formToolbar = (
+  // 工具栏：整页与弹窗方式都渲染在表单卡顶部、页签行上方——两态位置一致。
+  // 动作一律「图标 + 文字」，弹窗方式按实际宽度动态折叠：能放几个放几个，其余进「更多」。
+  const formToolbar = isView && inDialog ? (
+    <DialogFormToolbar
+      items={viewItems}
+      status={statusBar}
+      fallbackVisibleActions={DIALOG_PRIMARY_ACTION_KEYS}
+    />
+  ) : (
     <div className="erp-form-toolbar">
       {!isView ? (
         <>
           {isCopy && <span className="small text-secondary align-self-center">复制模式：以选中记录为模板，保存后生成新单据</span>}
-          <ErpCommandBar iconOnly items={[
+          <ErpCommandBar items={[
             { action: 'save', label: '保存', variant: 'primary', loading: save.isPending, onClick: () => { if (validateClient()) save.mutate() } },
             { action: 'cancel', label: '取消', onClick: back },
           ]} />
           {form.canFileView && keyParam && (
-            <ErpCommandBar iconOnly items={[{ action: 'attach', visible: true, onClick: () => setAttachOpen(true) }]} />
+            <ErpCommandBar items={[{ action: 'attach', visible: true, onClick: () => setAttachOpen(true) }]} />
           )}
         </>
-      ) : !inDialog ? (
-        <>
-          <ErpCommandBar iconOnly items={viewItems} />
-          {statusBar}
-        </>
       ) : (
-        // 弹窗：工具条贴窗体顶部一行左起排布（与旧系统 ModifyToolBar 同一位置），
-        // 仍只常显主干动作、其余进「更多」——窗体窄，十几个按钮一行排不下
-        <>
-          <ErpCommandBar iconOnly items={viewItems.filter(item =>
-            item.action === 'back' || DIALOG_PRIMARY_ACTION_KEYS.has(item.action))} />
-          {dialogMoreItems.length > 0 ? (
-            <Button
-              size="sm"
-              className="erp-command-icon-btn"
-              icon={<IconDots size={16} />}
-              title="更多"
-              aria-label="更多"
-              aria-expanded={toolbarMore !== null}
-              onClick={event => {
-                if (toolbarMore) { setToolbarMore(null); return }
-                const rect = event.currentTarget.getBoundingClientRect()
-                setToolbarMore({ x: rect.right - 168, y: rect.bottom + 4 })
-              }}
-            />
-          ) : null}
-          {statusBar}
-        </>
+        <ErpCommandBar items={viewItems} />
       )}
+      <div className="erp-form-status-stack">{statusBar}</div>
     </div>
   )
   // 弹窗打开方式：同一份表单内容换个容器（统一弹窗组件）——地址与路由不变，
@@ -2406,7 +2457,7 @@ export function FormEditorPage() {
       ) : null}
       <section className="card erp-form-card">
         <div className="card-body">
-          {inDialog ? null : formToolbar}
+          {formToolbar}
           {hasTabs ? (
             <ul className="nav nav-tabs erp-form-tabs">
               {visibleTabs.map(tab => {
@@ -2454,7 +2505,10 @@ export function FormEditorPage() {
         </div>
       </section>
       {detailTables.length > 0 && activeDetailFields.length > 0 ? (
-        <DetailFormGrid
+        <>
+          <ErpSplitHandle split={split} />
+          <DetailFormGrid
+          style={split.bottomStyle}
           form={activeForm ?? form}
           detailTabs={detailTables.map(table => ({ table: table.tableId, title: table.displayTitle }))}
           activeDetailTable={activeDetailId}
@@ -2499,7 +2553,8 @@ export function FormEditorPage() {
           onPasteRange={pasteDetailRange}
           onClearRange={clearDetailRange}
           onFillDown={fillDetailRangeDown}
-        />
+          />
+        </>
       ) : null}
       {detailImportOpen && formQuery.data ? (
         <DetailImportDialog
@@ -2692,52 +2747,12 @@ export function FormEditorPage() {
           </div>
         </div>
       ) : null}
-      {/* 弹窗 footer 的「更多」菜单：动作与整页工具栏逐项一致（图标+文字、同一顺序、同样禁用态）。
-          用 portal 挂到 body：菜单是浮层，落在窗体内部会被窗体的滚动/裁剪容器切掉。 */}
-      {toolbarMore && createPortal(
-        <div
-          className="erp-field-setup-overlay"
-          onClick={() => setToolbarMore(null)}
-          onContextMenu={event => { event.preventDefault(); setToolbarMore(null) }}
-        >
-          <div
-            ref={toolbarMorePlacement.ref}
-            className="erp-field-setup-menu erp-form-more-menu"
-            role="menu"
-            aria-label="更多动作"
-            style={{ left: toolbarMorePlacement.left, top: toolbarMorePlacement.top }}
-            onClick={event => event.stopPropagation()}
-          >
-            {dialogMoreItems.map(item => {
-              if (item.visible === false) return null
-              const action = COMMAND_ACTIONS[item.action]
-              return (
-                <button
-                  key={item.action}
-                  type="button"
-                  role="menuitem"
-                  className="erp-field-setup-item"
-                  disabled={item.disabled}
-                  title={item.title ?? action?.title}
-                  onClick={() => { setToolbarMore(null); item.onClick?.() }}
-                >
-                  <span className="d-flex align-items-center gap-2">
-                    {item.icon ?? action?.icon}
-                    {item.label ?? action?.title ?? item.action}
-                  </span>
-                </button>
-              )
-            })}
-          </div>
-        </div>,
-        document.body,
-      )}
       {/* 单据操作（自定义按钮）的参数表单与二次确认：探路返回的"将会发生什么"在这里给用户看 */}
       {documentAction.dialog}
     </div>
   )
   // 弹窗方式下关闭走窗体右上角 X 或工具栏「返回 / 取消」，未保存改动照样由工作区脏位登记兜住
-  return inFormShell(formPage, formToolbar)
+  return inFormShell(formPage)
 }
 
 /**

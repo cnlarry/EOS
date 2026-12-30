@@ -41,6 +41,75 @@ export function resolveDialogSize(
   }
 }
 
+export interface DialogSize {
+  width: number
+  height: number
+}
+
+/** 与库内 CHECK 一致：弹窗最小 240×200。 */
+export const DIALOG_MIN_WIDTH = 240
+export const DIALOG_MIN_HEIGHT = 200
+/** 窗体与视口四周的最小留白（左右/上下合计 32px，与 .erp-form-dialog 的 max-width/height 同口径）。 */
+export const DIALOG_VIEWPORT_MARGIN = 32
+
+function currentViewport(): { width: number; height: number } {
+  if (typeof window === 'undefined') return { width: 1024, height: 768 }
+  return { width: window.innerWidth, height: window.innerHeight }
+}
+
+/** 把弹窗尺寸夹到视口内；用户拖拽和恢复尺寸都走同一份夹取规则。 */
+export function clampDialogSize(
+  width: number,
+  height: number,
+  viewport: { width: number; height: number } = currentViewport(),
+): DialogSize {
+  const maxWidth = Math.max(DIALOG_MIN_WIDTH, Math.round(viewport.width - DIALOG_VIEWPORT_MARGIN))
+  const maxHeight = Math.max(DIALOG_MIN_HEIGHT, Math.round(viewport.height - DIALOG_VIEWPORT_MARGIN))
+  const safeWidth = Number.isFinite(width) && width > 0 ? Math.round(width) : DEFAULT_DIALOG_WIDTH
+  const safeHeight = Number.isFinite(height) && height > 0 ? Math.round(height) : DEFAULT_DIALOG_HEIGHT
+  return {
+    width: Math.min(Math.max(DIALOG_MIN_WIDTH, safeWidth), maxWidth),
+    height: Math.min(Math.max(DIALOG_MIN_HEIGHT, safeHeight), maxHeight),
+  }
+}
+
+/** 读取用户上次拖拽保存的弹窗尺寸；脏数据/不可用存储一律当作没有。 */
+export function readStoredDialogSize(key: string): DialogSize | null {
+  if (!key) return null
+  try {
+    const raw = localStorage.getItem(key)
+    if (!raw) return null
+    const parsed = JSON.parse(raw) as { width?: unknown; height?: unknown }
+    const width = Number(parsed?.width)
+    const height = Number(parsed?.height)
+    if (!Number.isFinite(width) || width <= 0 || !Number.isFinite(height) || height <= 0) return null
+    return clampDialogSize(width, height)
+  } catch {
+    return null
+  }
+}
+
+/** 保存用户拖拽后的弹窗尺寸；存储不可用时静默降级。 */
+export function writeStoredDialogSize(key: string, size: DialogSize): void {
+  if (!key) return
+  try {
+    localStorage.setItem(key, JSON.stringify({ width: Math.round(size.width), height: Math.round(size.height) }))
+  } catch {
+    // 隐私模式/超出配额：不持久化，不影响本次使用
+  }
+}
+
+/** 删除用户尺寸，回到模块设计器配置的初始大小。 */
+export function clearStoredDialogSize(key: string): void {
+  if (!key) return
+  try {
+    localStorage.removeItem(key)
+  } catch {
+    // 存储不可用时忽略
+  }
+}
+
+
 /** 弹窗方式的"窗体提示"：随导航一起递给表单页，让它第一帧就知道该用窗体容器（含尺寸）。 */
 export interface FormDialogShellHint {
   openMode: 'DIALOG'

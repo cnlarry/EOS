@@ -1,5 +1,6 @@
 import type { ReactElement } from 'react'
 import { Button } from '../../components/ui/Button'
+import { ErpBooleanSwitch } from '../../components/common/ErpBooleanSwitch'
 import { IconListDetails } from '@tabler/icons-react'
 import type { FormFieldDefinition } from './formDefinition'
 import { fieldVariant, isFullWidthField, type FieldVariant } from './formFieldKind'
@@ -30,6 +31,8 @@ interface FormFieldRendererProps {
   bare?: boolean
   /** 浏览态：全部字段走只读文本渲染 */
   viewing?: boolean
+  /** 编辑态也按静态内容展示（虚拟列，或明细中的只读/服务端字段） */
+  staticDisplay?: boolean
   /** 当前正在本字段上展开来源菜单：按钮让出该侧边框与圆角，与菜单融为一体 */
   chooserMenuKey?: string | null
   /** 来源菜单的弹出方向（up = 字段贴近屏幕下缘，菜单从按钮上方弹出） */
@@ -45,6 +48,10 @@ interface ControlProps {
   onChange: (value: string) => void
   /** 离开该控件：带正则的字段在此一刻校验内容（空值先按必填判定） */
   onBlur?: () => void
+  /** 布尔控件是否显示「是/否」文字；电子表格格内只保留开关。 */
+  showState?: boolean
+  /** 布尔控件紧凑模式：轨道缩到 26×16，不撑高表格行。 */
+  compact?: boolean
 }
 
 const controlClassName = (error?: string) => `form-control${error ? ' is-invalid' : ''}`
@@ -133,7 +140,7 @@ function TextareaControl({ field, value, disabled, onChange, onBlur, error }: Co
     <textarea
       className={controlClassName(error)}
       rows={rowSpan}
-      style={{ minHeight: `${rowSpan * 26}px` }}
+      style={{ minHeight: `calc(var(--erp-form-control-height, 32px) * ${rowSpan})` }}
       value={value}
       maxLength={field.maxLength ?? undefined}
       placeholder={field.placeholder ?? undefined}
@@ -161,14 +168,16 @@ function SelectControl({ field, value, disabled, onChange, onBlur, error }: Cont
   )
 }
 
-function CheckboxControl({ value, disabled, onChange, error }: ControlProps & { error?: string }) {
+function CheckboxControl({ field, value, disabled, onChange, error, showState = true, compact = false }: ControlProps & { error?: string }) {
   return (
-    <input
-      type="checkbox"
-      className={`form-check-input${error ? ' is-invalid' : ''}`}
+    <ErpBooleanSwitch
+      label={field.label}
       checked={value === '1' || value === 'true'}
       disabled={disabled}
-      onChange={event => onChange(event.target.checked ? '1' : '0')}
+      invalid={Boolean(error)}
+      showState={showState}
+      compact={compact}
+      onChange={checked => onChange(checked ? '1' : '0')}
     />
   )
 }
@@ -183,14 +192,14 @@ const CONTROL_RENDERERS: Record<FieldVariant, (props: ControlProps & { error?: s
   checkbox: CheckboxControl,
 }
 
-export function FormFieldRenderer({ field, value, error, onChange, onChoose, onFieldSetup, bare = false, viewing = false, chooserMenuKey = null, chooserMenuDirection = 'down', onFieldBlur }: FormFieldRendererProps) {
+export function FormFieldRenderer({ field, value, error, onChange, onChoose, onFieldSetup, bare = false, viewing = false, staticDisplay = false, chooserMenuKey = null, chooserMenuDirection = 'down', onFieldBlur }: FormFieldRendererProps) {
   const variant = fieldVariant(field)
   const hasChooser = variant !== 'select' && Boolean(onChoose) && field.choosers.some(source => source.active && source.table)
   // 只读文本触发条件：浏览态全量；编辑/新增态仅 serverFilled 且无选择器的字段
   // 渲染只读文本（审计列/批核/结案字段不渲染输入框）。isReadonly/displayOnly 从字段渲染只读控件
   // （disabled 输入框）以保持组合字段左右宽度协调；带选择器的联动字段（CURR_ID/TAX_ID）
   // 保留只读框+可用选择按钮。
-  const readOnlyStatic = viewing || (field.serverFilled && !hasChooser)
+  const readOnlyStatic = viewing || staticDisplay || field.isVirtual || (field.serverFilled && !hasChooser)
   // 数据仅可选入（FIELDS.ONLY_CHOOSE）：值只能由选择器回填，键盘与粘贴一律不收。
   // 必须真有一个可用的选择入口才锁——没有入口还锁，字段就永远填不上（存量里存在
   // ONLY_CHOOSE=1 却没配数据来源的字段，那是元数据缺口，界面不替它兜成死结）；
@@ -208,13 +217,21 @@ export function FormFieldRenderer({ field, value, error, onChange, onChoose, onF
 
   let control: ReactElement
   if (readOnlyStatic && variant === 'checkbox') {
-    // 浏览态复选框：渲染只读复选框（勾选反映状态），不渲染「是/否」文本徽标
-    control = CONTROL_RENDERERS.checkbox({ field, value, disabled: true, onChange: () => {}, error })
+    // 浏览态布尔：渲染禁用的开关（勾选反映状态）
+    control = CONTROL_RENDERERS.checkbox({
+      field,
+      value,
+      disabled: true,
+      onChange: () => {},
+      error,
+      showState: !bare,
+      compact: bare,
+    })
   } else if (readOnlyStatic) {
     // 只读文本（非复选框字段）
     const display = formatFieldValue(value, field.dataType, field.displayFormat, { numericRole: field.numericRole })
     control = (
-      <span className="erp-form-static">
+      <span className={`erp-form-static${display ? '' : ' is-empty'}`} title={display || undefined}>
         {display || '—'}
       </span>
     )
@@ -227,13 +244,15 @@ export function FormFieldRenderer({ field, value, error, onChange, onChoose, onF
       disabled,
       onChange,
       error,
+      showState: !bare,
+      compact: bare,
       onBlur: onFieldBlur ? () => onFieldBlur(field, value) : undefined,
     })
   }
 
   const container = (
     <div
-      className="erp-form-control"
+      className={`erp-form-control${readOnlyStatic ? ' is-static' : ''}`}
       data-field-key={field.key}
       // 锁住的输入框点不进也打不了字，原因写在容器上：悬停能看到"为什么不能输"，而不是一个哑掉的格子
       title={chooseOnlyLocked ? '该字段只能通过选择器录入' : undefined}
@@ -250,7 +269,7 @@ export function FormFieldRenderer({ field, value, error, onChange, onChoose, onF
             disabled={chooserDisabled}
             onClick={event => onChoose?.(field, event.currentTarget.getBoundingClientRect())}
           >
-            <IconListDetails size={14} />
+            <IconListDetails size={18} />
           </Button>
         ) : null}
       </div>
@@ -268,21 +287,17 @@ export function FormFieldRenderer({ field, value, error, onChange, onChoose, onF
   ].filter(Boolean).join(' ')
   return (
     <div className={className} data-field-key={field.key}>
-      <label
-        className={`erp-form-label${field.help ? ' has-help' : ''}`}
-        title={field.label}
-        onContextMenu={onFieldSetup ? event => { event.preventDefault(); onFieldSetup(field, event.clientX, event.clientY) } : undefined}
-      >
-        {/* 只能选入的字段只是"不能手输"，仍然要用户填（选择器），必填星号照常显示 */}
-        {field.help
-          ? (
-            <span className="erp-form-label-text">
-              {field.label}{!readOnlyStatic && variant !== 'checkbox' && (!disabled || chooseOnlyLocked) && field.isRequired ? ' *' : ''}
-            </span>
-          )
-          : <>{field.label}{!readOnlyStatic && variant !== 'checkbox' && (!disabled || chooseOnlyLocked) && field.isRequired ? ' *' : ''}</>}
+      <div className="erp-form-label-row">
+        <label
+          className="erp-form-label"
+          title={field.label}
+          onContextMenu={onFieldSetup ? event => { event.preventDefault(); onFieldSetup(field, event.clientX, event.clientY) } : undefined}
+        >
+          {/* 只能选入的字段只是"不能手输"，仍然要用户填（选择器），必填星号照常显示 */}
+          {field.label}{!readOnlyStatic && variant !== 'checkbox' && (!disabled || chooseOnlyLocked) && field.isRequired ? ' *' : ''}
+        </label>
         {field.help ? <FieldHelp help={field.help} label={field.label} /> : null}
-      </label>
+      </div>
       {container}
     </div>
   )
