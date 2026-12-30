@@ -125,8 +125,8 @@ public sealed record FormDetailLayoutRowInput(
     string Key, bool Hidden = false,
     string? CellGroup = null, int CellRole = 0, string? CellTitle = null);
 
-/// <summary>一张明细表的版式行提交（tableId 必须属于该模块的明细表）。</summary>
-public sealed record FormDetailTableLayoutInput(string TableId, IReadOnlyList<FormDetailLayoutRowInput> Rows);
+/// <summary>一张明细表的版式行提交（table 必须属于该模块的明细表）。</summary>
+public sealed record FormDetailTableLayoutInput(string? Table, IReadOnlyList<FormDetailLayoutRowInput>? Rows);
 
 /// <summary>重置请求：只带乐观锁基准与幂等键（重置 = 删除该模块两表全部行，回到推导）。</summary>
 public sealed record FormLayoutResetRequest(string? BaseUpdatedAt, string? IdempotencyKey);

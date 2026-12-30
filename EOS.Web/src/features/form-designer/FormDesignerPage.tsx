@@ -17,6 +17,7 @@ import {
   IconCopyPlus,
   IconFileExport,
   IconFileUpload,
+  IconLayoutBoard,
   IconLayoutRows,
   IconRefresh,
   IconRestore,
@@ -24,9 +25,14 @@ import {
 import { useQueryClient } from '@tanstack/react-query'
 import { ApiError } from '../../types/api'
 import { apiClient } from '../../services/api'
+import { usePageBreadcrumb } from '../../components/layout/PageBreadcrumbContext'
+import { useCurrentTabId, useTabDirty } from '../../components/layout/workspaceDirty'
 import { createId } from '../../lib/uuid'
-import { Button } from '../../components/ui/Button'
+import { Button, buttonClassName } from '../../components/ui/Button'
+import { useConfirm } from '../../components/ui/confirmContext'
 import { Modal } from '../../components/ui/Modal'
+import { TextInputDialog } from '../../components/ui/TextInputDialog'
+import { useToast } from '../../components/ui/toastContext'
 import { ErpCommandBar, type ErpCommandItem } from '../../components/common/ErpCommandBar'
 import { ErpColumnSelector, type ColumnSelectorGroup } from '../../components/common/ErpColumnSelector'
 import { UnifiedChooser, type UnifiedChooserRow } from '../../components/common/UnifiedChooser'
@@ -47,17 +53,21 @@ import {
   applyDetailColumns,
   applyTemplateDraft,
   deleteTab,
+  detachCellGroup,
   exportDraftFile,
   importDraftFile,
+  isBooleanRow,
+  MAX_SECTION_LENGTH,
   mergeCompanion,
   moveRow,
   moveRowToTab,
+  removeFromCellGroup,
   removeSection,
   renameSection,
   renameTab,
-  setCellTitle,
   RESIDENT_TAB_NO,
   resetRow,
+  setCellGroupTitle,
   setHidden,
   setDialogSize,
   setOpenMode,
@@ -110,6 +120,13 @@ type DesignerMenu =
 /** 选择器返回的字段行（服务端列键 F_ID / F_DESC / F_TYPE）。 */
 type PickedFieldRow = UnifiedChooserRow & { F_ID?: unknown }
 
+/** 改名类动作（归入分节 / 页签改名 / 分节改名）：菜单关闭后用统一输入弹窗收集名称。 */
+type NameDialog =
+  | { kind: 'section-assign'; rowKey: string; initial: string }
+  | { kind: 'tab-rename'; tabNo: number; initial: string }
+  | { kind: 'section-rename'; sectionId: string; initial: string }
+  | { kind: 'cell-group-rename'; table: DesignTable; key: string; initial: string }
+
 /**
  * 表单设计态：右键【表单设计】进入，与运行态**同一套渲染**，但输入控件不可填、
  * 值用字段代号占位。保存即生效（服务端同请求内重发布该模块快照），无需另行发布。
@@ -121,6 +138,16 @@ type PickedFieldRow = UnifiedChooserRow & { F_ID?: unknown }
  */
 export default function FormDesignerPage({ moduleId, onExit }: FormDesignerPageProps) {
   const queryClient = useQueryClient()
+  const { setBreadcrumb } = usePageBreadcrumb()
+  const currentTabId = useCurrentTabId()
+  const confirm = useConfirm()
+  const toast = useToast()
+  const notifyStatus = useCallback((tone: 'ok' | 'warn' | 'error', text: string) => {
+    toast.notify({
+      message: text,
+      variant: tone === 'ok' ? 'success' : tone === 'warn' ? 'warning' : 'danger',
+    })
+  }, [toast])
   const [state, setState] = useState<DesignState | null>(null)
   const [loadError, setLoadError] = useState<string | null>(null)
   const history = useDesignerHistory<DesignDraft | null>(null)
@@ -135,9 +162,10 @@ export default function FormDesignerPage({ moduleId, onExit }: FormDesignerPageP
   const [compact, setCompact] = useState(true)
   const [busy, setBusy] = useState(false)
   const [issues, setIssues] = useState<string[]>([])
-  const [status, setStatus] = useState<{ tone: 'ok' | 'warn' | 'error'; text: string } | null>(null)
   const [menu, setMenu] = useState<DesignerMenu | null>(null)
-  /** 「表单呈现」配置弹窗（入口在页签行最右端）。 */
+  /** 改名弹窗：菜单里的三个"改名/归入"动作共用，替代 window.prompt */
+  const [nameDialog, setNameDialog] = useState<NameDialog | null>(null)
+  /** 「表单呈现」配置弹窗（入口在顶部工具栏）。 */
   const [presentationOpen, setPresentationOpen] = useState(false)
   const [templates, setTemplates] = useState<FormLayoutTemplate[] | null>(null)
   const [dragging, setDragging] = useState<DragSource | null>(null)
@@ -149,7 +177,14 @@ export default function FormDesignerPage({ moduleId, onExit }: FormDesignerPageP
   const dragRef = useRef<DragSource | null>(null)
   /** 拖拽开始时的格几何快照与滚动位（落点判定的静态参照）。 */
   const cellsRef = useRef<CellGeometry[]>([])
-  const scrollRef = useRef<{ top: number; left: number; el: HTMLElement | null }>({ top: 0, left: 0, el: null })
+  const scrollRef = useRef<{
+    top: number
+    left: number
+    el: HTMLElement | null
+    /** 弹窗画板内部的字段区滚动（固定高度窗体，内容多时自己滚） */
+    innerTop: number
+    innerEl: HTMLElement | null
+  }>({ top: 0, left: 0, el: null, innerTop: 0, innerEl: null })
 
   const draggedLabel = useMemo(() => {
     if (!draft || !dragging) return ''
@@ -178,15 +213,27 @@ export default function FormDesignerPage({ moduleId, onExit }: FormDesignerPageP
   const menuRow = menu?.kind === 'cell'
     ? (menu.table === 'master' ? draft?.master : draft?.detail)?.find(row => row.key === menu.key) ?? null
     : null
-  /** 复合格只由主表承担：同桌的"上一个可合并字段"（与当前字段合成 [主][选择][从] 三件套）。 */
-  const menuPrev = menu?.kind === 'cell' && menu.table === 'master' && menuRow
+  /** 复合格：同表的"上一个可合并字段"（与当前字段合成 [主][选择][从] 三件套）。 */
+  const menuPrev = menu?.kind === 'cell' && menuRow
     ? (() => {
-        const mergeable = draft?.master.filter(row => row.cellRole !== 2) ?? []
+        const rows = menu.table === 'master' ? draft?.master : draft?.detail
+        const mergeable = rows?.filter(row => row.cellRole !== 2) ?? []
         return mergeable.at(mergeable.findIndex(row => row.key === menuRow.key) - 1) ?? null
       })()
     : null
 
   /** 右键菜单定位：字段贴近屏幕下缘时自动翻到落点上方，不被窗口裁掉。 */
+  const menuGroupMembers = menu?.kind === 'cell' && menuRow?.cellGroup?.trim()
+    ? ((menu.table === 'master' ? draft?.master : draft?.detail) ?? []).filter(row =>
+        row.cellRole !== 0
+        && row.cellGroup?.trim().toLowerCase() === menuRow.cellGroup?.trim().toLowerCase())
+    : []
+  const menuCanMergePrev = Boolean(
+    menuRow
+    && menuPrev
+    && menuRow.cellRole === 0
+    && (menuPrev.hasChooser || (isBooleanRow(menuPrev) && isBooleanRow(menuRow))),
+  )
   const menuPlacement = useMenuPlacement(menu?.x ?? 0, menu?.y ?? 0, menu !== null)
 
   /** 明细「字段管理」候选：当前明细行（含已移出）+ 字段池，去重后按原次序给出。 */
@@ -215,7 +262,7 @@ export default function FormDesignerPage({ moduleId, onExit }: FormDesignerPageP
     if (!draft) return
     apply(applyDetailColumns(draft, selection.detail ?? []))
     setFieldManagerOpen(false)
-    setStatus({ tone: 'ok', text: '明细列已更新，保存后生效。' })
+    notifyStatus('ok', '明细列已更新，保存后生效。')
   }
 
   /** 套用来源：只列共用同一主表的模块（跨主表套用会排出业务上不该出现的字段）。 */
@@ -225,10 +272,10 @@ export default function FormDesignerPage({ moduleId, onExit }: FormDesignerPageP
       const result = await apiClient.get<FormLayoutTemplate[]>(`/admin/form-layout/${draft.moduleId}/templates`)
       setTemplates(result ?? [])
       if ((result ?? []).length === 0) {
-        setStatus({ tone: 'warn', text: '没有其它模块与本模块共用同一主表，暂无可套用来源。' })
+        notifyStatus('warn', '没有其它模块与本模块共用同一主表，暂无可套用来源。')
       }
     } catch (error) {
-      setStatus({ tone: 'error', text: String(error) })
+      notifyStatus('error', String(error))
     }
   }
 
@@ -247,11 +294,11 @@ export default function FormDesignerPage({ moduleId, onExit }: FormDesignerPageP
     if (!draft) return
     const result = importDraftFile(draft, await file.text())
     if ('error' in result) {
-      setStatus({ tone: 'error', text: result.error })
+      notifyStatus('error', result.error)
       return
     }
     apply(result.draft)
-    setStatus({ tone: 'ok', text: '版式文件已载入画布，确认后再点保存。' })
+    notifyStatus('ok', '版式文件已载入画布，确认后再点保存。')
   }
 
   /** 记录画布格的静态几何：拖拽期间的落点按它判定，预览造成的位移不参与（否则落点会在两格间来回跳）。 */
@@ -269,14 +316,29 @@ export default function FormDesignerPage({ moduleId, onExit }: FormDesignerPageP
       })
       .filter(cell => cell.key.length > 0)
     const scroller = document.querySelector<HTMLElement>('.erp-designer-main')
-    scrollRef.current = { top: scroller?.scrollTop ?? 0, left: scroller?.scrollLeft ?? 0, el: scroller }
+    // 弹窗画板是固定高度窗体，字段区自己会滚动；拖拽中它也被 dnd-kit 的自动滚动带着走，
+    // 快照里一并记下它的 scrollTop，命中测试才能跟着补偿
+    const inner = document.querySelector<HTMLElement>('.erp-designer-canvas.is-dialog > .erp-designer-sections')
+    scrollRef.current = {
+      top: scroller?.scrollTop ?? 0,
+      left: scroller?.scrollLeft ?? 0,
+      el: scroller,
+      innerTop: inner?.scrollTop ?? 0,
+      innerEl: inner,
+    }
   }
 
   /** 拖拽期间的滚动补偿：快照记的是按下那一刻的视口坐标。 */
   const scrollOffset = () => {
-    const scroller = scrollRef.current.el
+    const snapshot = scrollRef.current
+    const scroller = snapshot.el
     if (!scroller) return { left: 0, top: 0 }
-    return { left: scroller.scrollLeft - scrollRef.current.left, top: scroller.scrollTop - scrollRef.current.top }
+    const innerDelta = snapshot.innerEl ? snapshot.innerEl.scrollTop - snapshot.innerTop : 0
+    return {
+      left: scroller.scrollLeft - snapshot.left,
+      // 外层设计区与窗体内字段区都以"元素上移"为正，命中测试要减去两者之和
+      top: scroller.scrollTop - snapshot.top + innerDelta,
+    }
   }
 
   const handleDragStart = (event: DragStartEvent) => {
@@ -286,11 +348,8 @@ export default function FormDesignerPage({ moduleId, onExit }: FormDesignerPageP
     setDragging(source)
   }
 
-  /** 一格内的落点分区：明细是网格不是格版式，中心区不判合并（否则会给出终将被拒绝的落点提示）。 */
-  const zoneOfCell = (offsetX: number, width: number) =>
-    dragRef.current?.table === 'detail'
-      ? (width > 0 && offsetX / width >= 0.5 ? 'after' : 'before')
-      : zoneOf(offsetX, width)
+  /** 一格内的落点分区：主表与明细同口径（中心合并、两侧插入）。 */
+  const zoneOfCell = (offsetX: number, width: number) => zoneOf(offsetX, width)
 
   /** 指针落在格的哪一段 → 落点：只算几何，语义全部交给 applyDrop。 */
   const resolveTarget = (event: DragGeometry): DropTarget => {
@@ -341,7 +400,7 @@ export default function FormDesignerPage({ moduleId, onExit }: FormDesignerPageP
     if (!source || !target || !draft) return
     const result = applyDrop(draft, source, target)
     if ('rejected' in result) {
-      setStatus({ tone: 'warn', text: result.rejected })
+      notifyStatus('warn', result.rejected)
       return
     }
     apply(result.draft)
@@ -353,8 +412,9 @@ export default function FormDesignerPage({ moduleId, onExit }: FormDesignerPageP
     try {
       const next = await apiClient.get<DesignState>(`/admin/form-layout/${moduleId}`)
       setState(next)
-      history.rebase(toDraft(next))
-      setActiveDetailTable(next.detailTables?.[0]?.table ?? next.detailTable)
+      const loaded = toDraft(next)
+      history.rebase(loaded)
+      setActiveDetailTable(loaded.detailTable)
       setActiveTabNo(1)
       setSelected(null)
       setIssues([])
@@ -368,6 +428,13 @@ export default function FormDesignerPage({ moduleId, onExit }: FormDesignerPageP
   useEffect(() => {
     void load()
   }, [load])
+
+  // 面包屑与标签标题：模块管理 > 模块名 · 表单设计
+  useEffect(() => {
+    const title = state?.title ? `${state.title} · 表单设计` : '表单设计'
+    setBreadcrumb({ leads: [{ label: '模块管理', to: '/admin/menus' }], title })
+    return () => setBreadcrumb(null)
+  }, [state?.title, setBreadcrumb])
 
   useEffect(() => {
     if (!history.dirty) return
@@ -405,10 +472,26 @@ export default function FormDesignerPage({ moduleId, onExit }: FormDesignerPageP
     [draft, history],
   )
 
-  const save = useCallback(async () => {
-    if (!draft || !state) return
+  /** 打开改名弹窗：先收起右键菜单，避免菜单与弹窗同时存在 */
+  const openNameDialog = (dialog: NameDialog) => {
+    closeMenu()
+    setNameDialog(dialog)
+  }
+
+  /** 改名弹窗提交：三种动作共用一个入口，value 已由弹窗 trim */
+  const submitNameDialog = (value: string) => {
+    const target = nameDialog
+    setNameDialog(null)
+    if (!target || !draft) return
+    if (target.kind === 'section-assign') apply(setSection(draft, target.rowKey, value || null))
+    else if (target.kind === 'tab-rename') apply(renameTab(draft, target.tabNo, value))
+    else if (target.kind === 'cell-group-rename') apply(setCellGroupTitle(draft, target.table, target.key, value))
+    else apply(renameSection(draft, target.sectionId, value))
+  }
+
+  const save = useCallback(async (): Promise<boolean> => {
+    if (!draft || !state) return false
     setBusy(true)
-    setStatus(null)
     try {
       const payload = toSavePayload(draft, state.baseUpdatedAt, createId())
       const response = await apiClient.put<SaveResponse>(`/admin/form-layout/${moduleId}`, payload)
@@ -421,26 +504,30 @@ export default function FormDesignerPage({ moduleId, onExit }: FormDesignerPageP
       }
       // 保存即生效：工作区标签常驻不卸载，不主动失效缓存的话，切回统一表单看到的仍是旧版式
       await queryClient.invalidateQueries({ queryKey: ['workbench', String(moduleId)] })
-      setStatus({
-        tone: 'ok',
-        text: `${response.message ?? '已保存'}${response.definitionVersion ? `（${response.definitionVersion}）` : ''}`,
-      })
+      notifyStatus('ok', response.message ?? '已保存')
+      return true
     } catch (error) {
       // 保存失败保留用户编辑内容：不清空、不退出版式，只说明原因（服务端是最终判据）
-      setStatus({
-        tone: error instanceof ApiError && error.status === 409 ? 'warn' : 'error',
-        text: error instanceof ApiError ? error.message : '保存失败。',
-      })
+      notifyStatus(
+        error instanceof ApiError && error.status === 409 ? 'warn' : 'error',
+        error instanceof ApiError ? error.message : '保存失败。',
+      )
+      return false
     } finally {
       setBusy(false)
     }
-  }, [draft, state, moduleId, history, queryClient, activeDetailTable])
+  }, [draft, state, moduleId, history, queryClient, activeDetailTable, notifyStatus])
 
   const reset = useCallback(async () => {
     if (!draft || !state) return
-    if (!window.confirm('重置为默认版式？本模块当前的版式定制会被清除（字段定义不变）。')) return
+    const ok = await confirm({
+      title: '重置为默认版式',
+      message: '本模块当前的版式定制会被清除（字段定义不变）。',
+      confirmLabel: '重置',
+      variant: 'danger',
+    })
+    if (!ok) return
     setBusy(true)
-    setStatus(null)
     try {
       const response = await apiClient.post<SaveResponse>(`/admin/form-layout/${moduleId}/reset`, {
         baseUpdatedAt: state.baseUpdatedAt,
@@ -457,29 +544,60 @@ export default function FormDesignerPage({ moduleId, onExit }: FormDesignerPageP
         setIssues([])
       }
       await queryClient.invalidateQueries({ queryKey: ['workbench', String(moduleId)] })
-      setStatus({ tone: 'ok', text: response.message ?? '已重置为默认版式。' })
+      notifyStatus('ok', response.message ?? '已重置为默认版式。')
     } catch (error) {
-      setStatus({ tone: 'error', text: error instanceof ApiError ? error.message : '重置失败。' })
+      notifyStatus('error', error instanceof ApiError ? error.message : '重置失败。')
     } finally {
       setBusy(false)
     }
-  }, [draft, state, moduleId, history, queryClient])
+  }, [draft, state, moduleId, history, queryClient, confirm, notifyStatus])
 
-  /** 离开设计态：有未保存改动时二次确认（与浏览器关闭/刷新的保护一致）。 */
-  const exit = useCallback(() => {
-    if (history.dirty && !window.confirm('有未保存的修改，确定离开表单设计？')) return
-    onExit()
-  }, [history.dirty, onExit])
-
-  const discard = useCallback(() => {
+  /** 不做二次确认地丢弃改动：供外壳"关闭标签/离开"的确认流程调用（确认由外壳负责）。 */
+  const discardWithoutConfirm = useCallback(() => {
     if (!state) return
-    if (history.dirty && !window.confirm('放弃未保存的修改？')) return
-    history.rebase(toDraft(state))
-    setActiveDetailTable(state.detailTables?.[0]?.table ?? state.detailTable)
+    const rebased = toDraft(state)
+    history.rebase(rebased)
+    setActiveDetailTable(rebased.detailTable)
     setSelected(null)
     setIssues([])
-    setStatus(null)
   }, [state, history])
+
+  // 未保存改动登记给外壳：关闭标签、同身份导航（返回模块管理）由外壳统一确认；
+  // 独立渲染（单测）没有外壳时由下面的 exit 自己确认。
+  useTabDirty(history.dirty, {
+    save: async () => {
+      if (!(await save())) throw new Error('保存失败。')
+    },
+    discard: discardWithoutConfirm,
+  })
+
+  /** 离开设计态：外壳内交给导航守卫；独立渲染时保留页内确认。 */
+  const exit = useCallback(async () => {
+    if (!currentTabId && history.dirty) {
+      const ok = await confirm({
+        title: '离开表单设计',
+        message: '有未保存的修改，离开将丢弃这些修改。',
+        confirmLabel: '离开',
+        variant: 'danger',
+      })
+      if (!ok) return
+    }
+    onExit()
+  }, [currentTabId, history.dirty, onExit, confirm])
+
+  const discard = useCallback(async () => {
+    if (!state) return
+    if (history.dirty) {
+      const ok = await confirm({
+        title: '放弃未保存的修改',
+        message: '当前改动将丢失，版式回到上次保存的状态。',
+        confirmLabel: '放弃',
+        variant: 'danger',
+      })
+      if (!ok) return
+    }
+    discardWithoutConfirm()
+  }, [state, history.dirty, confirm, discardWithoutConfirm])
 
   /** 多明细设计态切换：当前表行/池存回按表草稿，换入目标表的行与字段池（首表以外也各自可编辑）。 */
   const switchDetailTable = (table: string) => {
@@ -527,13 +645,13 @@ export default function FormDesignerPage({ moduleId, onExit }: FormDesignerPageP
       // 新字段落在常驻的 1 号页签上，切过去才能看见刚加的东西
       if (table === 'master') setActiveTabNo(1)
     }
-    setStatus(
-      added === 0
-        ? { tone: 'warn', text: '所选字段都已经在表单里了。' }
-        : skipped.length > 0
-          ? { tone: 'warn', text: `已加入 ${added} 个字段；${skipped.join('、')} 已在表单里，未重复加入。` }
-          : { tone: 'ok', text: `已加入 ${added} 个字段，保存后生效。` },
-    )
+    if (added === 0) {
+      notifyStatus('warn', '所选字段都已经在表单里了。')
+    } else if (skipped.length > 0) {
+      notifyStatus('warn', `已加入 ${added} 个字段；${skipped.join('、')} 已在表单里，未重复加入。`)
+    } else {
+      notifyStatus('ok', `已加入 ${added} 个字段，保存后生效。`)
+    }
     setPickerOpen(false)
   }
 
@@ -553,36 +671,34 @@ export default function FormDesignerPage({ moduleId, onExit }: FormDesignerPageP
    * 删除页签：其中的字段回到常驻页签（不丢字段），删除前确认。
    * 1 号页签不可删——版式校验要求常驻页签必须在（服务端同口径，前端先挡一道）。
    */
-  const removeTab = (no: number) => {
+  const removeTab = async (no: number) => {
     if (!draft || no === RESIDENT_TAB_NO) return
     const label = tabTitle(draft.tabs.find(tab => tab.no === no) ?? { no, title: '', columns: null })
-    if (!window.confirm(`删除页签「${label}」？`)) return
+    const ok = await confirm({
+      title: `删除页签「${label}」`,
+      message: '页签内的字段会回到常驻页签，不会丢失字段。',
+      confirmLabel: '删除',
+      variant: 'danger',
+    })
+    if (!ok) return
     apply(deleteTab(draft, no))
     if (activeTabNo === no) setActiveTabNo(RESIDENT_TAB_NO)
   }
 
-  const mergeWith = (mainKey: string, companionKey: string | null) => {
+  const mergeWith = (table: DesignTable, mainKey: string, companionKey: string | null) => {
     if (!draft) return
-    const result = mergeCompanion(draft, mainKey, companionKey)
+    const result = mergeCompanion(draft, mainKey, companionKey, table)
     if (result.rejected) {
-      setStatus({ tone: 'warn', text: result.rejected })
+      notifyStatus('warn', result.rejected)
       return
     }
     apply(result.draft)
   }
 
-  /** 移出复合格：整组一起拆——只拆当前字段会让同组另一半失去主字段（从表单上消失）。 */
-  const detachFromCell = (key: string) => {
+  /** 移出复合格：整组一起拆——只拆当前字段会让同组另一半失去主字段（从表上消失）。 */
+  const detachFromCell = (table: DesignTable, key: string) => {
     if (!draft) return
-    const group = draft.master.find(row => row.key === key)?.cellGroup ?? null
-    apply({
-      ...draft,
-      master: draft.master.map(row =>
-        row.key === key || (group !== null && row.cellGroup === group)
-          ? { ...row, cellGroup: null, cellRole: 0 }
-          : row,
-      ),
-    })
+    apply(detachCellGroup(draft, table, key))
   }
 
   if (loadError) {
@@ -590,10 +706,10 @@ export default function FormDesignerPage({ moduleId, onExit }: FormDesignerPageP
       <div className="erp-base-page erp-designer">
         <div className="erp-designer-shell">
           <div className="erp-designer-toolbar">
-            <Button size="sm" className="erp-command-btn" icon={<IconRefresh size={16} />} onClick={() => void load()}>
+            <Button size="sm" icon={<IconRefresh size={16} />} onClick={() => void load()}>
               重试
             </Button>
-            <Button size="sm" className="erp-command-btn" icon={<IconArrowLeft size={16} />} onClick={exit}>
+            <Button size="sm" icon={<IconArrowLeft size={16} />} onClick={exit}>
               返回表单
             </Button>
           </div>
@@ -635,6 +751,14 @@ export default function FormDesignerPage({ moduleId, onExit }: FormDesignerPageP
             { action: 'undo', label: '撤销', icon: <IconArrowBackUp size={16} />, title: '撤销（Ctrl+Z）', disabled: !history.canUndo, onClick: history.undo },
             { action: 'redo', label: '重做', icon: <IconArrowForwardUp size={16} />, title: '重做（Ctrl+Y）', disabled: !history.canRedo, onClick: history.redo },
             { action: 'compact', label: '紧凑', icon: <IconLayoutRows size={16} />, title: '紧凑：允许后续字段回填空洞', variant: compact ? 'primary' : 'secondary', onClick: () => setCompact(value => !value) },
+            {
+              action: 'presentation',
+              label: '表单呈现',
+              icon: <IconLayoutBoard size={16} />,
+              title: `表单呈现：${presentationSummary}（打开方式与窗体尺寸）`,
+              disabled: busy,
+              onClick: () => setPresentationOpen(true),
+            },
           ] satisfies ErpCommandItem[]}
         />
         <span className="erp-designer-toolbar-divider" />
@@ -646,7 +770,7 @@ export default function FormDesignerPage({ moduleId, onExit }: FormDesignerPageP
             {
               action: 'import-layout',
               render: () => (
-                <label className="btn btn-outline-secondary btn-sm erp-command-btn" title="把导出的版式文件载入画布">
+                <label className={buttonClassName({ variant: 'secondary', size: 'sm' })} title="把导出的版式文件载入画布">
                   <IconFileUpload size={16} />
                   导入
                   <input
@@ -667,7 +791,6 @@ export default function FormDesignerPage({ moduleId, onExit }: FormDesignerPageP
         />
       </div>
 
-      {status ? <div className={`erp-designer-status is-${status.tone}`}>{status.text}</div> : null}
       {templates ? (
         <div className="erp-designer-templates">
           {templates.length === 0 ? (
@@ -677,16 +800,15 @@ export default function FormDesignerPage({ moduleId, onExit }: FormDesignerPageP
               <Button
                 key={item.moduleId}
                 size="sm"
-                className="erp-command-btn"
                 title={`把模块 ${item.moduleId} 的版式套到本模块（字段按本模块裁剪）`}
                 onClick={() => {
                   void (async () => {
                     try {
                       const source = await apiClient.get<DesignState>(`/admin/form-layout/${item.moduleId}`)
                       apply(applyTemplateDraft(draft, source))
-                      setStatus({ tone: 'ok', text: `已套用模块 ${item.moduleId} 的版式，确认后再点保存。` })
+                      notifyStatus('ok', `已套用模块 ${item.moduleId} 的版式，确认后再点保存。`)
                     } catch (error) {
-                      setStatus({ tone: 'error', text: String(error) })
+                      notifyStatus('error', String(error))
                     }
                     setTemplates(null)
                   })()
@@ -696,19 +818,19 @@ export default function FormDesignerPage({ moduleId, onExit }: FormDesignerPageP
               </Button>
             ))
           )}
-          <Button size="sm" className="erp-command-btn" onClick={() => setTemplates(null)}>
+          <Button size="sm" onClick={() => setTemplates(null)}>
             取消
           </Button>
         </div>
       ) : null}
       {issues.length > 0 ? (
-        <div className="erp-designer-status is-warn">
+        <div className="erp-designer-issues">
           保存前请先处理：{issues.slice(0, 3).join(' ')}
           {issues.length > 3 ? ` 等 ${issues.length} 处` : ''}
         </div>
       ) : null}
 
-      {/* 表单呈现配置：入口在页签行最右端（原本的空白处），弹窗里改打开方式与窗体尺寸。
+      {/* 表单呈现配置：入口在顶部工具栏，弹窗里改打开方式与窗体尺寸。
           它随版式同一笔保存、同一次重发布 ⇒ **保存即生效**——不像模块管理里的元数据草稿
           那样要人工点发布（见 docs/guide/42 §三）。画板尺寸随之切换，所见即所得。
           栅格列数**不在这里**：它是页签级事实，走页签右键「布局列数」（各页签可以不同）。 */}
@@ -766,7 +888,6 @@ export default function FormDesignerPage({ moduleId, onExit }: FormDesignerPageP
               {isDialogDraft
                 ? `画板按弹窗 ${dialogSize.width}×${dialogSize.height} 排布（留空即默认 ${DEFAULT_DIALOG_WIDTH}×${DEFAULT_DIALOG_HEIGHT}）`
                 : '本页签 / 新页签下表单占满可用区域，画板同样铺满'}
-              ｜ 保存即生效（随定义快照一并重发布）
               ｜ 一行几列按页签定：页签上右键「布局列数」
             </p>
           </div>
@@ -798,6 +919,7 @@ export default function FormDesignerPage({ moduleId, onExit }: FormDesignerPageP
               draggingKey={dragging?.key ?? null}
               ghostKey={previewDraft && dragging?.table === 'master' ? dragging.key : null}
               dropTarget={dropTarget}
+              lifecycleFields={state.systemFields ?? []}
               onAddField={() => setPickerOpen(true)}
               onRowContextMenu={(key, x, y) => setMenu({ kind: 'cell', table: 'master', key, x, y })}
               onSectionContextMenu={(sectionId, x, y) => setMenu({ kind: 'section', sectionId, x, y })}
@@ -805,21 +927,21 @@ export default function FormDesignerPage({ moduleId, onExit }: FormDesignerPageP
               // 新页签沿用**当前页签**的列数：在一个两列的表单里加页签，得到的是两列页签
               onAddTab={() => apply(addTab(draft, `页签 ${draft.tabs.length + 1}`, tabColumns(draft, activeTabNo)))}
               onDeleteTab={removeTab}
-              onOpenPresentation={() => setPresentationOpen(true)}
-              presentationSummary={presentationSummary}
               onTabContextMenu={(no, x, y) => setMenu({ kind: 'tab', no, x, y })}
+              // 拖右下角改窗体尺寸：与「表单呈现」写同一份草稿，保存时随版式一起提交
+              onResizeDialog={size => apply(setDialogSize(draft, size))}
             />
 
-            {state.detailTable || state.detailTables?.length ? (
+            {state.detailTables?.length || state.detailTable ? (
               <DetailColumnPanel
-                table={activeDetailTable ?? state.detailTable ?? ''}
-                detailTabs={state.detailTables?.map(table => ({ table: table.table, title: table.title ?? table.table }))}
-                activeDetailTable={activeDetailTable}
-                onSelectDetailTable={switchDetailTable}
+                table={activeDetailTable ?? state.detailTables?.[0]?.table ?? state.detailTable ?? ''}
                 rows={canvasDraft.detail}
                 selectedKey={selected?.table === 'detail' ? selected.key : null}
                 draggingKey={dragging?.table === 'detail' ? dragging.key : null}
                 dropTarget={dropTarget}
+                detailTabs={(state.detailTables ?? []).map(detail => ({ table: detail.table, title: detail.title ?? detail.table }))}
+                activeDetailTable={activeDetailTable}
+                onSelectDetailTable={switchDetailTable}
                 onSelect={key => setSelected({ table: 'detail', key })}
                 onManageFields={() => setFieldManagerOpen(true)}
                 onRowContextMenu={(key, x, y) => setMenu({ kind: 'cell', table: 'detail', key, x, y })}
@@ -893,37 +1015,47 @@ export default function FormDesignerPage({ moduleId, onExit }: FormDesignerPageP
                         </div>
                       </>
                     ) : null}
-                    {menuRow.cellRole === 0 && menuPrev?.hasChooser ? (
-                      <button type="button" onClick={() => runMenu(() => mergeWith(menuPrev.key, menuRow.key))}>
-                        与「{menuPrev.label}」合并为一格
-                      </button>
-                    ) : null}
-                    {menuRow.cellRole !== 0 ? (
-                      <>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            const name = window.prompt('复合格标题（留空 = 用主字段名称）', menuRow.cellTitle ?? '')
-                            if (name !== null) runMenu(() => apply(setCellTitle(draft, menuRow.key, name)))
-                          }}
-                        >
-                          复合格标题…
-                        </button>
-                        <button type="button" onClick={() => runMenu(() => detachFromCell(menuRow.key))}>
-                          移出复合格
-                        </button>
-                      </>
-                    ) : null}
                     <button
                       type="button"
-                      onClick={() => {
-                        const name = window.prompt('分节名称（留空 = 无分节）', menuRow.sectionId ?? '')
-                        if (name !== null) runMenu(() => apply(setSection(draft, menuRow.key, name.trim() || null)))
-                      }}
+                      onClick={() => openNameDialog({
+                        kind: 'section-assign',
+                        rowKey: menuRow.key,
+                        initial: menuRow.sectionId ?? '',
+                      })}
                     >
                       归入分节…
                     </button>
                   </>
+                ) : null}
+                {menuCanMergePrev && menuPrev ? (
+                  <button type="button" onClick={() => runMenu(() => mergeWith(menu.table, menuPrev.key, menuRow.key))}>
+                    {menuPrev.cellRole === 1
+                      ? `加入复合格「${menuPrev.cellTitle?.trim() || menuPrev.label}」`
+                      : `与「${menuPrev.label}」合并为一格`}
+                  </button>
+                ) : null}
+                {menuRow.cellRole !== 0 ? (
+                  <button
+                    type="button"
+                    onClick={() => openNameDialog({
+                      kind: 'cell-group-rename',
+                      table: menu.table,
+                      key: menuRow.key,
+                      initial: menuRow.cellTitle?.trim() || menuRow.label,
+                    })}
+                  >
+                    复合格改名…
+                  </button>
+                ) : null}
+                {menuRow.cellRole !== 0 && menuGroupMembers.length > 2 ? (
+                  <button type="button" onClick={() => runMenu(() => apply(removeFromCellGroup(draft, menu.table, menuRow.key)))}>
+                    移出当前字段
+                  </button>
+                ) : null}
+                {menuRow.cellRole !== 0 ? (
+                  <button type="button" onClick={() => runMenu(() => detachFromCell(menu.table, menuRow.key))}>
+                    {menuGroupMembers.length > 2 ? '拆分复合格' : '移出复合格'}
+                  </button>
                 ) : null}
                 <button
                   type="button"
@@ -947,8 +1079,11 @@ export default function FormDesignerPage({ moduleId, onExit }: FormDesignerPageP
                   type="button"
                   onClick={() => {
                     const current = draft?.tabs.find(tab => tab.no === menu.no)
-                    const name = window.prompt('页签名称', current ? tabTitle(current) : '')
-                    if (name && name.trim()) runMenu(() => apply(renameTab(draft!, menu.no, name)))
+                    openNameDialog({
+                      kind: 'tab-rename',
+                      tabNo: menu.no,
+                      initial: current ? tabTitle(current) : '',
+                    })
                   }}
                 >
                   页签改名…
@@ -983,10 +1118,11 @@ export default function FormDesignerPage({ moduleId, onExit }: FormDesignerPageP
               <>
                 <button
                   type="button"
-                  onClick={() => {
-                    const name = window.prompt('分节名称', menu.sectionId)
-                    if (name && name.trim()) runMenu(() => apply(renameSection(draft, menu.sectionId, name)))
-                  }}
+                  onClick={() => openNameDialog({
+                    kind: 'section-rename',
+                    sectionId: menu.sectionId,
+                    initial: menu.sectionId,
+                  })}
                 >
                   分节改名…
                 </button>
@@ -1023,13 +1159,29 @@ export default function FormDesignerPage({ moduleId, onExit }: FormDesignerPageP
       />
 
       {/* 明细「字段管理」：双栏（待选/已选）+ 上下排序，替代明细列的拖拽排序 */}
-      {fieldManagerOpen && (state.detailTable || state.detailTables?.length) ? (
+      {fieldManagerOpen && ((state.detailTables?.length ?? 0) > 0 || state.detailTable) ? (
         <ErpColumnSelector
           open
-          title={`字段管理（${activeDetailTable ?? state.detailTable ?? ''}）`}
+          title={`字段管理（${activeDetailTable ?? state.detailTables?.[0]?.table ?? state.detailTable ?? ''}）`}
           groups={detailColumnGroups}
           onClose={() => setFieldManagerOpen(false)}
           onSave={applyDetailColumnSelection}
+        />
+      ) : null}
+
+      {/* 改名类动作走统一输入弹窗（替代 window.prompt）：按动作给标题/说明，空值规则各不同 */}
+      {nameDialog ? (
+        <TextInputDialog
+          title={nameDialog.kind === 'tab-rename' ? '页签改名' : nameDialog.kind === 'section-assign' ? '归入分节' : nameDialog.kind === 'cell-group-rename' ? '复合格改名' : '分节改名'}
+          label={nameDialog.kind === 'tab-rename' ? '页签名称' : nameDialog.kind === 'cell-group-rename' ? '复合格名称' : '分节名称'}
+          initialValue={nameDialog.initial}
+          hint={nameDialog.kind === 'section-assign' ? '留空 = 无分节' : nameDialog.kind === 'cell-group-rename' ? '留空 = 沿用主字段名称' : undefined}
+          allowEmpty={nameDialog.kind === 'section-assign' || nameDialog.kind === 'cell-group-rename'}
+          // 与 setSection / renameTab 的落库上限一致：在输入时截断，避免保存后静默变短
+          maxLength={MAX_SECTION_LENGTH}
+          confirmLabel={nameDialog.kind === 'section-assign' ? '归入' : '保存'}
+          onSubmit={submitNameDialog}
+          onCancel={() => setNameDialog(null)}
         />
       ) : null}
     </div>

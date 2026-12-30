@@ -11,14 +11,14 @@ interface DetailColumnPanelProps {
   selectedKey: string | null
   draggingKey: string | null
   dropTarget: DropTarget
+  /** 多明细表的页签数据（与工作台 / 统一表单共用同一个标题栏组件）。 */
+  detailTabs: { table: string; title: string }[]
+  activeDetailTable: string | null
+  onSelectDetailTable: (table: string) => void
   onSelect: (key: string) => void
   /** 标题栏右侧「字段管理」：打开双栏字段管理（选列 + 上下排序） */
   onManageFields: () => void
   onRowContextMenu: (key: string, x: number, y: number) => void
-  /** 多明细表页签（单表时留空，标题栏显示表名）。 */
-  detailTabs?: { table: string; title: string }[]
-  activeDetailTable?: string | null
-  onSelectDetailTable?: (table: string) => void
 }
 
 /**
@@ -26,11 +26,11 @@ interface DetailColumnPanelProps {
  *
  * 这里用**真实表格**横着铺开（对齐运行态明细网格的观感），而不是竖排列表：
  * 一行表头（列名 = 运行态列名）+ 一行占位体（字段代号 = 主表画布同一套占位口径）。
- * 明细没有格版式：行内容、占位跨度、复合格、页签、分节在这里都不存在。
- * 拖动调整顺序，右键精修（移出表单 / 恢复该列默认排版）。
+ * 顶部多明细表页签与工作台 / 统一表单共用 ErpDetailTabsHeader。
  *
+ * 拖动调整顺序，右键精修（移出表单 / 恢复该列默认排版）。
  * 已移出表单的列**不在表头上显示**（移出后运行态也没有这一列）：它们退在字段池里，
- * 用标题栏右侧的「字段管理」再选回来即原位放回（那里也可以直接上下排序，比拖着排更省事）。
+ * 用标题栏右侧的「字段管理」再选回来即原位放回。
  */
 export default function DetailColumnPanel({
   table,
@@ -38,21 +38,22 @@ export default function DetailColumnPanel({
   selectedKey,
   draggingKey,
   dropTarget,
-  onSelect,
-  onManageFields,
-  onRowContextMenu,
   detailTabs,
   activeDetailTable,
   onSelectDetailTable,
+  onSelect,
+  onManageFields,
+  onRowContextMenu,
 }: DetailColumnPanelProps) {
   const columns = rows.filter(row => !row.hidden)
   return (
     <section className="card erp-detail-card erp-designer-detail">
       <ErpDetailTabsHeader
-        tabs={(detailTabs ?? []).map(tab => ({ key: tab.table, label: tab.title || tab.table }))}
-        activeKey={activeDetailTable ?? null}
-        onChange={key => onSelectDetailTable?.(key)}
-        leading={<span className="erp-detail-tabs-single">明细列（{activeDetailTable || table}）</span>}
+        tabs={detailTabs.map(tab => ({ key: tab.table, label: tab.title || tab.table }))}
+        activeKey={activeDetailTable}
+        onChange={onSelectDetailTable}
+        leading={<span className="erp-detail-tabs-single">明细列（{table}）</span>}
+        label="明细表"
       >
         <button
           type="button"
@@ -85,8 +86,7 @@ export default function DetailColumnPanel({
             ))}
           </tr>
         </thead>
-        {/* 一行占位体：列名在表头、字段代号在格里（与主表画布同一口径）。
-            这一行也是实体列与虚拟列的样式落点——占位框本身就是区分标记，表头不必再挂角标 */}
+        {/* 一行占位体：列名在表头、字段代号在格里（与主表画布同一口径）。 */}
         <tbody>
           <tr>
             {columns.map(row => (
@@ -198,7 +198,7 @@ function DetailHeadCell({
         onSelect(row.key)
         onContextMenu(event.clientX, event.clientY)
       }}
-      title={`${table}.${row.key}（拖动调整顺序，右键精修）`}
+      title={`${table}.${row.key}${row.cellRole === 1 ? '（复合格主字段）' : row.cellRole === 2 ? '（复合格从字段）' : ''}（拖动调整顺序，右键精修）`}
       {...attributes}
       {...listeners}
     >

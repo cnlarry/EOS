@@ -329,10 +329,13 @@ describe('toSavePayload', () => {
     expect(payload.baseUpdatedAt).toBe('stamp')
     expect(payload.idempotencyKey).toBe('key-1')
     expect(payload.master.map(item => item.key)).toEqual(['A', 'C', 'B'])
-    expect(payload.detail).toEqual([
-      { key: 'PRO_NO', hidden: false },
-      { key: 'QTY', hidden: false },
-    ])
+    expect(payload.detailTables).toEqual([{
+      table: 'COP_ORDER_D',
+      rows: [
+        { key: 'PRO_NO', hidden: false, cellGroup: null, cellRole: 0, cellTitle: null },
+        { key: 'QTY', hidden: false, cellGroup: null, cellRole: 0, cellTitle: null },
+      ],
+    }])
     // 页签自带布局列数（夹具的 1 号页签声明两列）：一律落具体值，不提交 null
     expect(payload.tabs).toEqual([{ no: 1, title: '', columns: 2 }])
   })

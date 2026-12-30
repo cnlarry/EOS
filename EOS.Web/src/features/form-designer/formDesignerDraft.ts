@@ -6,6 +6,7 @@
  */
 
 import { DEFAULT_FORM_COLUMNS, resolveFormColumns, resolveTabColumns } from '../document-workbench/formLayout'
+import { LIFECYCLE_KEYS } from '../document-workbench/lifecycleKeys'
 import type {
   DesignDraft,
   DesignRow,
@@ -24,19 +25,50 @@ export const MAX_ROW_SPAN = 3
 export const MAX_SECTION_LENGTH = 50
 export const MAX_GROUP_LENGTH = 50
 
+/** 生命周期列是单据元信息，不参与版式；即使旧服务端误下发也不让它进入画布/字段池。 */
+const LIFECYCLE_KEY_SET = new Set<string>(Object.values(LIFECYCLE_KEYS))
+
+const isLifecycle = (key: string) => LIFECYCLE_KEY_SET.has(key.toUpperCase())
+
+/** 布尔字段判定：与运行态 `isBooleanType` 同口径（抽象 BOOLEAN / 过渡期 bit）。 */
+export function isBooleanRow(row: { dataType: string }): boolean {
+  const type = (row.dataType ?? '').toLowerCase()
+  return type === 'boolean' || type.includes('bit')
+}
+
+const sameCellGroup = (left: string | null | undefined, right: string | null | undefined): boolean =>
+  (left ?? '').trim().toLowerCase() === (right ?? '').trim().toLowerCase()
+
+const withLoadedCellTitle = (row: DesignRow): DesignRow => ({
+  ...row,
+  cellTitle: row.cellTitle?.trim() ? row.cellTitle.trim() : null,
+})
+
+/** 设计器与运行态同口径：元数据里 IS_VISIBLE=0 的字段不进画布，也不进可选字段池。 */
+const isRuntimeVisible = (item: { userVisible: boolean }) => item.userVisible
+
 export function toDraft(state: DesignState): DesignDraft {
-  const master = [...state.master.layout].sort(byPlacement)
+  const master = state.master.layout
+    .filter(row => !isLifecycle(row.key) && isRuntimeVisible(row))
+    .sort(byPlacement)
+    .map(withLoadedCellTitle)
   const tables = state.detailTables && state.detailTables.length > 0
     ? state.detailTables
     : [{ table: state.detail.table, title: state.detailTable ?? state.detail.table, detail: state.detail }]
-  const detailTables = tables.map(table => ({
-    table: table.table,
-    title: table.title || table.table,
-    rows: [...table.detail.layout].sort(byPlacement),
-    pool: [...table.detail.pool],
-  }))
-  const first = tables[0]
-  const detail = [...first.detail.layout].sort(byPlacement)
+  const detailTables = tables.map(table => {
+    const rows = table.detail.layout
+      .filter(row => !isLifecycle(row.key) && isRuntimeVisible(row))
+      .sort(byPlacement)
+      .map(withLoadedCellTitle)
+    return {
+      table: table.table,
+      title: table.title || table.table,
+      rows,
+      pool: table.detail.pool.filter(field => !isLifecycle(field.key) && isRuntimeVisible(field)),
+    }
+  })
+  const selected = detailTables.find(table => table.table === state.detailTable) ?? detailTables[0]
+  const detail = selected.rows
   return {
     moduleId: state.moduleId,
     title: state.title,
@@ -44,12 +76,12 @@ export function toDraft(state: DesignState): DesignDraft {
     dialogWidth: state.dialogWidth,
     dialogHeight: state.dialogHeight,
     masterTable: state.masterTable,
-    detailTable: state.detailTable ?? first.table,
+    detailTable: selected.table,
     tabs: normalizeTabs(state.tabs),
     master,
-    masterPool: [...state.master.pool],
+    masterPool: state.master.pool.filter(field => !isLifecycle(field.key) && isRuntimeVisible(field)),
     detail,
-    detailPool: [...first.detail.pool],
+    detailPool: selected.pool,
     detailTables,
     systemFields: state.systemFields ?? [],
     baseline: {
@@ -229,50 +261,147 @@ export function setSection(draft: DesignDraft, key: string, sectionId: string | 
 }
 
 /**
- * 复合格：主字段带启用来源（有启用中的选择器）才能成组；一格最多 1 个从字段，
- * 主从必须在同一张表（这里只在主表内操作）。解组时把全组清空。
+ * 复合格：
+ * - 同型布尔字段可组成「选项组」（1 个主字段 + 任意个从字段）；
+ * - 非布尔字段沿用外键对规则：主字段须有启用中的选择器，一格最多 1 个从字段；
+ * - 解组或整组拆分时清空组标识、标题与角色。
  */
 export function mergeCompanion(
   draft: DesignDraft,
   mainKey: string,
   companionKey: string | null,
+  table: DesignTable = 'master',
 ): { draft: DesignDraft; rejected?: string } {
-  const main = draft.master.find((row) => row.key === mainKey)
+  const rows = rowsOf(draft, table)
+  const main = rows.find((row) => row.key === mainKey)
   if (!main) return { draft }
-  if (!main.hasChooser) {
-    return { draft, rejected: `${main.label} 没有启用中的选择器来源，不能作为主字段。` }
-  }
-  const group = main.cellGroup?.trim() || main.key
+  const existingGroup = main.cellGroup?.trim() || null
   if (companionKey === null) {
+    if (!existingGroup) return { draft }
     return {
-      draft: {
-        ...draft,
-        master: draft.master.map((row) =>
-          row.cellGroup === group ? { ...row, cellGroup: null, cellRole: 0 } : row,
+      draft: withRows(
+        draft,
+        table,
+        rows.map((row) =>
+          sameCellGroup(row.cellGroup, existingGroup)
+            ? { ...row, cellGroup: null, cellTitle: null, cellRole: 0 }
+            : row,
         ),
-      },
+      ),
     }
   }
-  const companion = draft.master.find((row) => row.key === companionKey)
+  const companion = rows.find((row) => row.key === companionKey)
   if (!companion || companion.key === main.key) {
     return { draft, rejected: '从字段无效。' }
   }
-  if (companion.required || companion.locked) {
+  const booleanGroup = isBooleanRow(main) && isBooleanRow(companion)
+  if (!booleanGroup && !main.hasChooser) {
+    return { draft, rejected: `${main.label} 没有启用中的选择器来源，不能作为主字段。` }
+  }
+  if (!booleanGroup && (companion.required || companion.locked)) {
     return { draft, rejected: `${companion.label} 是必填或系统列，不能作为从字段。` }
   }
+  const group = existingGroup || main.key
+  if (companion.cellGroup?.trim() && sameCellGroup(companion.cellGroup, group)) {
+    return { draft, rejected: `${companion.label} 已在该复合格中。` }
+  }
+  if (companion.cellGroup?.trim()) {
+    const oldGroup = companion.cellGroup.trim()
+    const oldMembers = rows.filter((row) => row.cellRole !== 0 && sameCellGroup(row.cellGroup, oldGroup))
+    if (companion.cellRole === 1 && oldMembers.length > 1) {
+      return { draft, rejected: `${companion.label} 是另一个复合格的主字段，不能合并。` }
+    }
+    if (!booleanGroup) {
+      return { draft, rejected: `${companion.label} 已属于另一个复合格，不能作为从字段。` }
+    }
+  }
+  const title = existingGroup ? (main.cellTitle ?? null) : null
   return {
-    draft: {
-      ...draft,
-      master: draft.master.map((row) => {
-        if (row.cellGroup === group && row.cellRole === 2) {
-          return { ...row, cellGroup: null, cellRole: 0 }
+    draft: withRows(
+      draft,
+      table,
+      rows.map((row) => {
+        // 普通外键对保持"一格一对"：合并新从字段时清掉旧从字段
+        if (!booleanGroup && row.cellRole === 2 && sameCellGroup(row.cellGroup, group)) {
+          return { ...row, cellGroup: null, cellTitle: null, cellRole: 0 }
         }
-        if (row.key === main.key) return { ...row, cellGroup: group.slice(0, MAX_GROUP_LENGTH), cellRole: 1 }
-        if (row.key === companion.key) return { ...row, cellGroup: group.slice(0, MAX_GROUP_LENGTH), cellRole: 2 }
+        if (row.key === main.key) {
+          return { ...row, cellGroup: group.slice(0, MAX_GROUP_LENGTH), cellTitle: title, cellRole: 1 }
+        }
+        if (row.key === companion.key) {
+          return { ...row, cellGroup: group.slice(0, MAX_GROUP_LENGTH), cellTitle: title, cellRole: 2 }
+        }
         return row
       }),
-    },
+    ),
   }
+}
+
+/** 移出复合格：整组一起拆，避免同组另一半失去主字段。 */
+export function detachCellGroup(draft: DesignDraft, table: DesignTable, key: string): DesignDraft {
+  const rows = rowsOf(draft, table)
+  const group = rows.find((row) => row.key === key)?.cellGroup?.trim() ?? null
+  if (!group) return draft
+  return withRows(
+    draft,
+    table,
+    rows.map((row) =>
+      row.key === key || sameCellGroup(row.cellGroup, group)
+        ? { ...row, cellGroup: null, cellTitle: null, cellRole: 0 }
+        : row,
+    ),
+  )
+}
+
+/** 从多成员布尔组里移出单个字段；只剩两个成员时等于拆组。主字段被移出时顺延下一个成员为主字段。 */
+export function removeFromCellGroup(draft: DesignDraft, table: DesignTable, key: string): DesignDraft {
+  const rows = rowsOf(draft, table)
+  const target = rows.find((row) => row.key === key)
+  const group = target?.cellGroup?.trim() ?? null
+  if (!target || !group || target.cellRole === 0) return draft
+  const members = rows.filter((row) => row.cellRole !== 0 && sameCellGroup(row.cellGroup, group))
+  if (members.length <= 2) {
+    return withRows(
+      draft,
+      table,
+      rows.map((row) =>
+        sameCellGroup(row.cellGroup, group)
+          ? { ...row, cellGroup: null, cellTitle: null, cellRole: 0 }
+          : row,
+      ),
+    )
+  }
+  let promoted = false
+  return withRows(
+    draft,
+    table,
+    rows.map((row) => {
+      if (row.key === key) {
+        return { ...row, cellGroup: null, cellTitle: null, cellRole: 0 }
+      }
+      if (!promoted && target.cellRole === 1 && row.cellRole === 2 && sameCellGroup(row.cellGroup, group)) {
+        promoted = true
+        return { ...row, cellRole: 1 }
+      }
+      return row
+    }),
+  )
+}
+
+/** 复合格改名：同组全部成员行一起写；空串恢复默认（沿用主字段 label）。 */
+export function setCellGroupTitle(draft: DesignDraft, table: DesignTable, key: string, title: string): DesignDraft {
+  const rows = rowsOf(draft, table)
+  const target = rows.find((row) => row.key === key)
+  const group = target?.cellGroup?.trim() ?? null
+  if (!target || !group) return draft
+  const next = title.trim().slice(0, MAX_GROUP_LENGTH) || null
+  return withRows(
+    draft,
+    table,
+    rows.map((row) =>
+      sameCellGroup(row.cellGroup, group) ? { ...row, cellTitle: next } : row,
+    ),
+  )
 }
 
 /** 把字段从池里放回表单（追加到默认页签末尾）。 */
@@ -367,7 +496,9 @@ export function setTabColumns(draft: DesignDraft, tabNo: number, columns: number
     ...draft,
     tabs: draft.tabs.map((tab) => (tab.no === tabNo ? { ...tab, columns: next } : tab)),
     master: draft.master.map((row) =>
-      row.tabNo === tabNo ? { ...row, span: Math.min(row.span, next) } : row,
+      row.tabNo === tabNo
+        ? { ...row, span: Math.min(row.span, next), newLine: false }
+        : row,
     ),
   }
 }
@@ -488,25 +619,25 @@ export function toSavePayload(
       hidden: row.hidden,
       cellTitle: row.cellTitle ?? null,
     }))
-  const detail = [...draft.detail]
-    .sort(byPlacement)
-    .map((row) => ({ key: row.key, hidden: row.hidden }))
-  // 多明细表：按表提交全量明细版式（首表用当前工作副本，其余表原样带回，避免保存时清掉其它表明细版式）
-  const detailTables = (draft.detailTables?.length ?? 0) > 1
-    ? draft.detailTables!.map(table => ({
-        table: table.table,
-        rows: [...(table.table === draft.detailTable ? draft.detail : table.rows)]
-          .sort(byPlacement)
-          .map(row => ({ key: row.key, hidden: row.hidden })),
-      }))
-    : undefined
+  const detailTables = detailTableSnapshots(draft).map(table => ({
+    table: table.table,
+    rows: table.rows
+      .filter(row => !isLifecycle(row.key) && isRuntimeVisible(row))
+      .sort(byPlacement)
+      .map(row => ({
+        key: row.key,
+        hidden: row.hidden,
+        cellGroup: row.cellGroup,
+        cellRole: row.cellRole,
+        cellTitle: row.cellTitle ?? null,
+      })),
+  }))
   return {
     baseUpdatedAt,
     idempotencyKey,
     tabs,
     master,
-    detail,
-    ...(detailTables ? { detailTables } : {}),
+    detailTables,
     // 呈现配置整段随同一笔提交：服务端据此写 MODULES 三列并重发布（保存即生效）。
     // 栅格列数不在这里——它是页签级事实，随 tabs 各自提交
     openMode: draft.openMode,
@@ -569,23 +700,36 @@ export function validateDraft(draft: DesignDraft): string[] {
       issues.push(`${field.label} 是必填字段，必须加入表单。`)
     }
   }
+  validateCellGroups(draft.master, '主表', issues)
+  validateCellGroups(draft.detail, '明细表', issues)
+  return issues
+}
+
+function validateCellGroups(rows: readonly DesignRow[], label: string, issues: string[]) {
   const groups = new Map<string, DesignRow[]>()
-  for (const row of draft.master) {
+  for (const row of rows) {
     const group = row.cellGroup?.trim()
     if (!group || row.cellRole === 0) continue
     groups.set(group, [...(groups.get(group) ?? []), row])
   }
-  for (const [group, rows] of groups) {
-    const mains = rows.filter((row) => row.cellRole === 1)
-    const companions = rows.filter((row) => row.cellRole === 2)
+  for (const [group, members] of groups) {
+    const mains = members.filter((row) => row.cellRole === 1)
+    const companions = members.filter((row) => row.cellRole === 2)
     if (mains.length !== 1) {
-      issues.push(`复合格 ${group} 必须有且仅有 1 个主字段。`)
+      issues.push(`${label}复合格 ${group} 必须有且仅有 1 个主字段。`)
     }
     if (companions.length > 0 && mains.length === 0) {
-      issues.push(`复合格 ${group} 的从字段没有配主字段。`)
+      issues.push(`${label}复合格 ${group} 的从字段没有配主字段。`)
+    }
+    const titles = [...new Set(members.map((row) => (row.cellTitle ?? '').trim()))]
+    if (titles.length > 1) {
+      issues.push(`${label}复合格 ${group} 的标题必须保持一致。`)
+    }
+    const booleanCount = members.filter(isBooleanRow).length
+    if (booleanCount > 0 && booleanCount < members.length) {
+      issues.push(`${label}复合格 ${group} 不能混合布尔字段与其他字段。`)
     }
   }
-  return issues
 }
 
 /** 草稿里出现的分节（按首次出现顺序；一格的从字段个数不设上限，与服务端同口径）。 */
@@ -628,13 +772,19 @@ export interface DraftFile {
   /** 一行几列随各页签（`tabs[].columns`），文件里不再单列一个模块级列数。 */
   tabs: { no: number; title: string; columns?: number | null }[]
   master: RowInput[]
-  detail: { key: string; hidden: boolean }[]
+  detail: DetailRowInput[]
   /** 多明细表版式：仅在两张及以上明细表时导出；旧文件无此段时沿用 `detail` 只套首张明细表。 */
-  detailTables?: { table: string; rows: { key: string; hidden: boolean }[] }[]
+  detailTables?: { table: string; rows: DetailRowInput[] }[]
 }
 
-const formatDetailRows = (rows: readonly DesignRow[]): { key: string; hidden: boolean }[] =>
-  [...rows].sort(byPlacement).map(row => ({ key: row.key, hidden: row.hidden }))
+const formatDetailRows = (rows: readonly DesignRow[]): DetailRowInput[] =>
+  [...rows].sort(byPlacement).map(row => ({
+    key: row.key,
+    hidden: row.hidden,
+    cellGroup: row.cellGroup,
+    cellRole: row.cellRole,
+    cellTitle: row.cellTitle ?? null,
+  }))
 
 /** 导出当前草稿为可存档/可交接的文件（只含版式，不含单据数据）。 */
 export function exportDraftFile(draft: DesignDraft): string {
@@ -702,6 +852,7 @@ function applyRows(draft: DesignDraft, source: Pick<DraftFile, 'tabs' | 'master'
     const mine = knownMaster.get(String(input.key ?? '').toUpperCase())
     if (!mine) continue
     const tabNo = input.tabNo && input.tabNo > 0 ? input.tabNo : RESIDENT_TAB_NO
+    const cellGroup = input.cellGroup ? String(input.cellGroup).slice(0, MAX_GROUP_LENGTH) : null
     rows.push({
       ...mine,
       tabNo,
@@ -711,9 +862,9 @@ function applyRows(draft: DesignDraft, source: Pick<DraftFile, 'tabs' | 'master'
       rowSpan: clamp(input.rowSpan ?? mine.rowSpan, 1, MAX_ROW_SPAN),
       newLine: input.newLine === true,
       sectionId: (input.sectionId ?? '').trim().slice(0, MAX_SECTION_LENGTH) || null,
-      cellGroup: input.cellGroup ? String(input.cellGroup).slice(0, MAX_GROUP_LENGTH) : null,
-      cellRole: input.cellRole === 1 || input.cellRole === 2 ? input.cellRole : mine.cellRole === 1 ? 1 : 0,
-      cellTitle: input.cellTitle ? String(input.cellTitle).trim().slice(0, 200) || null : null,
+      cellGroup,
+      cellRole: cellGroup && (input.cellRole === 1 || input.cellRole === 2) ? input.cellRole : 0,
+      cellTitle: cellGroup && input.cellTitle ? String(input.cellTitle).trim().slice(0, MAX_GROUP_LENGTH) || null : null,
       hidden: input.hidden === true && !mine.locked,
       orderNo: rows.length + 1,
     })
@@ -764,7 +915,15 @@ function applyDetailRows(
   for (const input of inputs) {
     const mine = known.get(String(input.key ?? '').toUpperCase())
     if (!mine) continue
-    rows.push({ ...mine, hidden: input.hidden === true && !mine.locked, orderNo: rows.length + 1 })
+    const cellGroup = input.cellGroup ? String(input.cellGroup).slice(0, MAX_GROUP_LENGTH) : null
+    rows.push({
+      ...mine,
+      cellGroup,
+      cellRole: cellGroup && (input.cellRole === 1 || input.cellRole === 2) ? input.cellRole : 0,
+      cellTitle: cellGroup && input.cellTitle ? String(input.cellTitle).trim().slice(0, MAX_GROUP_LENGTH) || null : null,
+      hidden: input.hidden === true && !mine.locked,
+      orderNo: rows.length + 1,
+    })
   }
   const placed = new Set(rows.map(row => row.key.toUpperCase()))
   return { rows, pool: poolAfter([...currentPool], [...currentRows], placed) }
@@ -825,7 +984,13 @@ export function applyTemplateDraft(draft: DesignDraft, source: DesignState): Des
   const detailTables = source.detailTables && source.detailTables.length > 0
     ? source.detailTables.map(table => ({
         table: table.table,
-        rows: table.detail.layout.map(row => ({ key: row.key, hidden: row.hidden })),
+        rows: table.detail.layout.map(row => ({
+          key: row.key,
+          hidden: row.hidden,
+          cellGroup: row.cellGroup,
+          cellRole: row.cellRole,
+          cellTitle: row.cellTitle ?? null,
+        })),
       }))
     : undefined
   return applyRows(draft, {
@@ -842,7 +1007,13 @@ export function applyTemplateDraft(draft: DesignDraft, source: DesignState): Des
       hidden: row.hidden,
       cellTitle: row.cellTitle ?? null,
     })),
-    detail: source.detail.layout.map((row) => ({ key: row.key, hidden: row.hidden })),
+    detail: source.detail.layout.map((row) => ({
+      key: row.key,
+      hidden: row.hidden,
+      cellGroup: row.cellGroup,
+      cellRole: row.cellRole,
+      cellTitle: row.cellTitle ?? null,
+    })),
     ...(detailTables ? { detailTables } : {}),
   })
 }
@@ -850,18 +1021,4 @@ export function applyTemplateDraft(draft: DesignDraft, source: DesignState): Des
 function clamp(value: number, min: number, max: number): number {
   if (!Number.isFinite(value)) return min
   return Math.min(max, Math.max(min, Math.round(value)))
-}
-
-
-/** 复合格标题：写到同组所有行（同组主字段行承载，运行时/列表/设计器共用这份文本）。 */
-export function setCellTitle(draft: DesignDraft, key: string, title: string | null): DesignDraft {
-  const target = draft.master.find(row => row.key === key)
-  const group = target?.cellGroup?.trim().toLowerCase()
-  if (!group) return draft
-  const value = title?.trim().slice(0, 200) || null
-  return {
-    ...draft,
-    master: draft.master.map(row =>
-      row.cellGroup?.trim().toLowerCase() === group ? { ...row, cellTitle: value } : row),
-  }
 }

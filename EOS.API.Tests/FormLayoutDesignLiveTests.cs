@@ -110,6 +110,7 @@ public sealed class FormLayoutDesignLiveTests
     /// <summary>读态用例只碰读路径，快照服务不参与（保存路径由端到端脚本覆盖）。</summary>
     private static FormLayoutRepository Repository(DbConnectionFactory connections)
         => new(connections, new WorkbenchDirtyMarker(connections), null!, new WorkbenchIdempotency(), null!,
+            new WorkbenchDefinitionProvider(connections, NullLogger<WorkbenchDefinitionProvider>.Instance),
             NullLogger<FormLayoutRepository>.Instance);
 
     private static ModuleRights AllVisibleRights() => new(

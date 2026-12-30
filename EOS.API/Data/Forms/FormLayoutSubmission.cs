@@ -63,7 +63,7 @@ internal static class FormLayoutSubmission
         {
             foreach (var entry in request.DetailTables)
             {
-                var tableId = entry.TableId?.Trim() ?? string.Empty;
+                var tableId = entry.Table?.Trim() ?? string.Empty;
                 if (tableId.Length == 0)
                 {
                     continue;

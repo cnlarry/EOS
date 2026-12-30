@@ -1,6 +1,8 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { ConfirmProvider } from '../../components/ui/ConfirmDialog'
+import { ToastProvider } from '../../components/ui/Toast'
 import { apiClientMock } from '../../test/apiMock'
 import FormDesignerPage from './FormDesignerPage'
 import type { DesignRow, DesignState } from './types'
@@ -95,7 +97,11 @@ function renderPage() {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   return render(
     <QueryClientProvider client={queryClient}>
-      <FormDesignerPage moduleId={1405} onExit={() => undefined} />
+      <ToastProvider>
+        <ConfirmProvider>
+          <FormDesignerPage moduleId={1405} onExit={() => undefined} />
+        </ConfirmProvider>
+      </ToastProvider>
     </QueryClientProvider>,
   )
 }
@@ -154,20 +160,18 @@ describe('FormDesignerPage', () => {
   it('画布下方固定预览生命周期字段，生命周期字段不进入版式格', async () => {
     const { container } = renderPage()
     await screen.findByText('ORDER_NO')
-    expect(screen.getByText('浏览态固定显示（不参与版式）')).toBeInTheDocument()
-    const block = container.querySelector<HTMLElement>('.erp-form-lifecycle.is-preview')
+    const block = container.querySelector<HTMLElement>('.erp-designer-canvas > .erp-form-lifecycle')
     expect(block).not.toBeNull()
     expect(block!.style.getPropertyValue('--erp-lifecycle-groups')).toBe('4')
-    expect(screen.getByText('建立')).toBeInTheDocument()
-    expect(screen.getByText('结案')).toBeInTheDocument()
+    const labels = [...block!.querySelectorAll('.erp-form-lifecycle-label')].map(node => node.textContent)
+    expect(labels).toEqual(['建立', '修改', '批核', '结案'])
     expect(container.querySelector('[data-designer-field="CREATED_BY"]')).toBeNull()
   })
 
-  it('呈现配置入口在页签行右端：弹窗里改打开方式与窗体尺寸，随版式同一笔提交', async () => {
+  it('呈现配置入口在顶部工具栏：弹窗里改打开方式与窗体尺寸，随版式同一笔提交', async () => {
     renderPage()
     await screen.findByText('ORDER_NO')
-    // 入口在页签行最右端（原本的空白处），点开是「表单呈现」弹窗
-    fireEvent.click(screen.getByLabelText('表单呈现'))
+    fireEvent.click(screen.getByRole('button', { name: /表单呈现/ }))
     const dialog = await screen.findByRole('dialog', { name: '表单呈现' })
     fireEvent.change(within(dialog).getByLabelText('打开方式'), { target: { value: 'DIALOG' } })
     fireEvent.change(within(dialog).getByLabelText('弹窗宽度（px）'), { target: { value: '900' } })
@@ -199,23 +203,120 @@ describe('FormDesignerPage', () => {
     const canvas = container.querySelector<HTMLElement>('.erp-designer-canvas')
     expect(canvas?.classList.contains('is-dialog')).toBe(true)
     expect(canvas?.style.width).toBe('900px')
-    expect(canvas?.style.minHeight).toBe('600px')
+    expect(canvas?.style.height).toBe('600px')
   })
 
   it('切回本页签：窗体宽高被清掉（那两种方式不消费尺寸）', async () => {
     apiClientMock.get.mockResolvedValue({ ...designState, openMode: 'DIALOG', dialogWidth: 900, dialogHeight: 600 })
     const { container } = renderPage()
     await screen.findByText('ORDER_NO')
-    fireEvent.click(screen.getByLabelText('表单呈现'))
+    fireEvent.click(screen.getByRole('button', { name: /表单呈现/ }))
     const dialog = await screen.findByRole('dialog', { name: '表单呈现' })
     fireEvent.change(within(dialog).getByLabelText('打开方式'), { target: { value: 'TAB' } })
     fireEvent.click(within(dialog).getByRole('button', { name: '完成' }))
 
     // 画板不再锁尺寸，宽高输入框禁用且值已清空
     expect(container.querySelector('.erp-designer-canvas')?.classList.contains('is-dialog')).toBe(false)
-    fireEvent.click(screen.getByLabelText('表单呈现'))
+    fireEvent.click(screen.getByRole('button', { name: /表单呈现/ }))
     expect(await screen.findByLabelText('弹窗宽度（px）')).toBeDisabled()
     expect(screen.getByLabelText('弹窗宽度（px）')).toHaveValue(null)
+  })
+
+  it('弹窗方式：画板顶部模拟运行态工具条（含状态徽标），整页方式不模拟', async () => {
+    apiClientMock.get.mockResolvedValue({ ...designState, openMode: 'DIALOG', dialogWidth: 900, dialogHeight: 600 })
+    const dialogRender = renderPage()
+    await screen.findByText('ORDER_NO')
+    const canvas = dialogRender.container.querySelector<HTMLElement>('.erp-designer-canvas')
+    const toolbar = canvas?.querySelector<HTMLElement>(':scope > .erp-designer-dialog-toolbar')
+    expect(toolbar).not.toBeNull()
+    // 工具条在页签之上、字段区之上：与运行态弹窗卡内的位置一致
+    expect(canvas?.firstElementChild).toBe(toolbar)
+    expect(canvas?.querySelector('.erp-designer-tabs')).not.toBeNull()
+    // 动作名与状态徽标都按运行态写成文字（不是纯图标）
+    expect(toolbar?.textContent).toContain('返回')
+    expect(toolbar?.textContent).toContain('新增')
+    expect(toolbar?.querySelector('.erp-doc-status-badge')?.textContent).toContain('未批核')
+    // 工具条只是占位示意：按钮一律禁用灰态，且没有 primary/danger 这种"真动作"配色
+    const buttons = [...(toolbar?.querySelectorAll<HTMLButtonElement>('button') ?? [])]
+    expect(buttons.length).toBeGreaterThan(0)
+    expect(buttons.every(button => button.disabled)).toBe(true)
+    expect(toolbar?.querySelector('.erp-btn-primary, .erp-btn-danger')).toBeNull()
+    dialogRender.unmount()
+
+    apiClientMock.get.mockResolvedValue(designState)
+    const tabRender = renderPage()
+    await screen.findByText('ORDER_NO')
+    expect(tabRender.container.querySelector('.erp-designer-dialog-toolbar')).toBeNull()
+  })
+
+  it('弹窗方式：拖右下角改窗体宽高，读数实时、松手落草稿', async () => {
+    apiClientMock.get.mockResolvedValue({ ...designState, openMode: 'DIALOG', dialogWidth: 900, dialogHeight: 600 })
+    const { container } = renderPage()
+    await screen.findByText('ORDER_NO')
+    const canvas = container.querySelector<HTMLElement>('.erp-designer-canvas')!
+    const handle = canvas.querySelector<HTMLElement>('.erp-dialog-resize-handle')
+    expect(handle).not.toBeNull()
+
+    // jsdom 的 PointerEvent 不带 clientX；用同名的 MouseEvent 驱动 pointer 监听
+    handle!.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, cancelable: true, button: 0, clientX: 100, clientY: 100 }))
+    window.dispatchEvent(new MouseEvent('pointermove', { bubbles: true, clientX: 160, clientY: 150 }))
+
+    // 拖动过程中实时显示宽高
+    await waitFor(() => expect(container.querySelector('.erp-designer-size-hint')?.textContent).toBe('960 × 650'))
+
+    window.dispatchEvent(new MouseEvent('pointerup', { bubbles: true, clientX: 160, clientY: 150 }))
+
+    await waitFor(() => expect(canvas.style.width).toBe('960px'))
+    expect(canvas.style.height).toBe('650px')
+    // 松手后读数消失（尺寸已落进草稿，「表单呈现」里能看到同一组值）
+    expect(container.querySelector('.erp-designer-size-hint')).toBeNull()
+
+    // 尺寸落在草稿里，保存时随版式一起提交
+    fireEvent.click(screen.getByRole('button', { name: '保存' }))
+    await waitFor(() => expect(apiClientMock.put).toHaveBeenCalledTimes(1))
+    const payload = apiClientMock.put.mock.calls[0][1] as { dialogWidth: number | null; dialogHeight: number | null }
+    expect(payload.dialogWidth).toBe(960)
+    expect(payload.dialogHeight).toBe(650)
+  })
+
+  it('缩放上下限与运行态弹窗一致：最大视口减 32、最小 240×200', async () => {
+    apiClientMock.get.mockResolvedValue({ ...designState, openMode: 'DIALOG', dialogWidth: 900, dialogHeight: 600 })
+    const { container } = renderPage()
+    await screen.findByText('ORDER_NO')
+    const canvas = container.querySelector<HTMLElement>('.erp-designer-canvas')!
+    const handle = canvas.querySelector<HTMLElement>('.erp-dialog-resize-handle')!
+    const maxWidth = Math.max(240, window.innerWidth - 32)
+    const maxHeight = Math.max(200, window.innerHeight - 32)
+
+    handle.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, cancelable: true, button: 0, clientX: 100, clientY: 100 }))
+    window.dispatchEvent(new MouseEvent('pointermove', { bubbles: true, clientX: 9999, clientY: 9999 }))
+    await waitFor(() =>
+      expect(container.querySelector('.erp-designer-size-hint')?.textContent).toBe(`${maxWidth} × ${maxHeight}`))
+    window.dispatchEvent(new MouseEvent('pointerup', { bubbles: true, clientX: 9999, clientY: 9999 }))
+
+    handle.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, cancelable: true, button: 0, clientX: 100, clientY: 100 }))
+    window.dispatchEvent(new MouseEvent('pointermove', { bubbles: true, clientX: -9999, clientY: -9999 }))
+    await waitFor(() => expect(container.querySelector('.erp-designer-size-hint')?.textContent).toBe('240 × 200'))
+    window.dispatchEvent(new MouseEvent('pointerup', { bubbles: true, clientX: -9999, clientY: -9999 }))
+
+    await waitFor(() => expect(canvas.style.width).toBe('240px'))
+    expect(canvas.style.height).toBe('200px')
+  })
+
+  it('页签改名走统一输入弹窗：打开即聚焦、保存后页签头即时更新', async () => {
+    renderPage()
+    await screen.findByText('ORDER_NO')
+    fireEvent.contextMenu(screen.getByRole('tab', { name: '默认' }), { clientX: 10, clientY: 10 })
+    fireEvent.click(screen.getByRole('button', { name: '页签改名…' }))
+
+    const dialog = await screen.findByRole('dialog', { name: '页签改名' })
+    const input = within(dialog).getByLabelText('页签名称')
+    expect(input).toHaveFocus()
+    fireEvent.change(input, { target: { value: '采购信息' } })
+    fireEvent.click(within(dialog).getByRole('button', { name: '保存' }))
+
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: '页签改名' })).not.toBeInTheDocument())
+    expect(screen.getByRole('tab', { name: '采购信息' })).toBeInTheDocument()
   })
 
   it('页签右键「布局列数」：改该页签的列数并把越界跨度夹回来', async () => {
@@ -254,8 +355,11 @@ describe('FormDesignerPage', () => {
     fireEvent.click(screen.getByRole('button', { name: /字段管理/ }))
     const dialog = await screen.findByRole('dialog', { name: '字段管理（COP_ORDER_D）' })
     // 在「已选字段」里选中「数量」并上移，再确认
-    fireEvent.change(within(dialog).getByLabelText('已选字段'), { target: { value: 'QTY' } })
-    fireEvent.click(within(dialog).getByTitle('上移'))
+    const selectedBox = within(dialog).getByRole('listbox', { name: '已选字段' })
+    const qtyOption = Array.from(selectedBox.querySelectorAll<HTMLElement>('[role="option"]'))
+      .find((option) => option.getAttribute('data-column-key') === 'QTY')!
+    fireEvent.click(qtyOption)
+    fireEvent.keyDown(qtyOption, { key: 'ArrowUp' })
     fireEvent.click(within(dialog).getByRole('button', { name: '保存' }))
     await waitFor(() => expect(detailHeadLabels()).toEqual(['数量', '产品编号']))
   })
@@ -387,7 +491,7 @@ describe('FormDesignerPage', () => {
       idempotencyKey: string
       tabs: { no: number; title: string }[]
       master: { key: string; hidden: boolean }[]
-      detail: { key: string }[]
+      detailTables: { table: string; rows: { key: string; hidden: boolean }[] }[]
     }]
     expect(path).toBe('/admin/form-layout/1405')
     expect(payload.baseUpdatedAt).toBe('2026-09-25 05:00:00.000')
@@ -395,7 +499,9 @@ describe('FormDesignerPage', () => {
     expect(payload.tabs.map(tab => tab.no)).toEqual([1, 2])
     expect(payload.master.map(item => item.key)).toEqual(['ORDER_NO', 'CLIENT_ID', 'REMARK', 'OLD_TAB_FIELD'])
     expect(payload.master.find(item => item.key === 'REMARK')?.hidden).toBe(true)
-    expect(payload.detail.map(item => item.key)).toEqual(['PRO_NO', 'QTY'])
+    expect(payload.detailTables).toHaveLength(1)
+    expect(payload.detailTables[0].table).toBe('COP_ORDER_D')
+    expect(payload.detailTables[0].rows.map(item => item.key)).toEqual(['PRO_NO', 'QTY'])
   })
 
   it('锁定字段的移除动作禁用并说明原因', async () => {

@@ -109,8 +109,7 @@ export function applyDrop(draft: DesignDraft, source: DragSource, target: DropTa
         ? { draft: setSection(draft, source.key, target.sectionId) }
         : { rejected: '明细没有分节。' }
     case 'merge': {
-      if (source.table !== 'master') return { rejected: '明细没有复合格。' }
-      const result = mergeCompanion(draft, target.key, source.key)
+      const result = mergeCompanion(draft, target.key, source.key, source.table)
       return result.rejected ? { rejected: result.rejected } : { draft: result.draft }
     }
     default:

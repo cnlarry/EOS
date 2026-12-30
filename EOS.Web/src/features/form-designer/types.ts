@@ -133,6 +133,9 @@ export interface RowInput {
 export interface DetailRowInput {
   key: string
   hidden: boolean
+  cellGroup?: string | null
+  cellRole?: number
+  cellTitle?: string | null
 }
 
 export interface SavePayload {
@@ -141,9 +144,8 @@ export interface SavePayload {
   /** 页签各带自己的布局列数（服务端按它写入 `MODULE_FORM_TAB.LAYOUT_COLUMNS`）。 */
   tabs: TabInput[]
   master: RowInput[]
-  detail: DetailRowInput[]
-  /** 多明细按表提交（带此段时后端按表全量替换明细版式；未带时仍按 detail 更新首表并保留其余表）。 */
-  detailTables?: { table: string; rows: DetailRowInput[] }[]
+  /** 明细表按表全量提交（含复合格字段）。 */
+  detailTables: { table: string; rows: DetailRowInput[] }[]
   /** 呈现配置三项随同一笔保存提交（服务端据此写 MODULES 并重发布，保存即生效）。 */
   openMode: string
   dialogWidth: number | null

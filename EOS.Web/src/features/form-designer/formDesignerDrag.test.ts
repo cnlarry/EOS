@@ -66,7 +66,7 @@ function state(): DesignState {
     },
     detail: {
       table: 'COP_ORDER_D',
-      layout: [row('PRO_NO', { orderNo: 1, locked: true, lockReason: '主键列，始终显示' }), row('QTY', { orderNo: 2 })],
+      layout: [row('PRO_NO', { orderNo: 1, locked: true, lockReason: '主键列，始终显示', hasChooser: true }), row('QTY', { orderNo: 2 })],
       pool: [],
     },
     baseUpdatedAt: 'stamp',
@@ -149,11 +149,15 @@ describe('applyDrop', () => {
     }
   })
 
-  it('明细没有页签/分节/复合格：相应落点给出理由', () => {
+  it('明细没有页签/分节，但支持复合格合并', () => {
     const draft = toDraft(state())
     const tab = applyDrop(draft, canvas('QTY', 'detail'), { kind: 'tab', tabNo: 2 } as DropTarget)
     expect('rejected' in tab && tab.rejected).toContain('明细没有页签')
     const merge = applyDrop(draft, canvas('QTY', 'detail'), { kind: 'merge', key: 'PRO_NO' })
-    expect('rejected' in merge && merge.rejected).toContain('明细没有复合格')
+    expect('draft' in merge).toBe(true)
+    if ('draft' in merge) {
+      expect(merge.draft.detail.find(item => item.key === 'PRO_NO')?.cellRole).toBe(1)
+      expect(merge.draft.detail.find(item => item.key === 'QTY')?.cellRole).toBe(2)
+    }
   })
 })

@@ -21,6 +21,7 @@ public sealed class FormLayoutRepository(
     WorkbenchAuditWriter auditWriter,
     WorkbenchIdempotency idempotency,
     WorkbenchDefinitionSnapshotService snapshots,
+    WorkbenchDefinitionProvider definitionProvider,
     ILogger<FormLayoutRepository> logger)
 {
     private const string ResourceType = "FORM_LAYOUT";
@@ -56,10 +57,24 @@ public sealed class FormLayoutRepository(
             connection, module.MasterTable, module.MasterTable, token);
 
         // 生命周期字段不参与版式：从字段池/画布行里剥离，单独作为画布下方的固定区预览。
-        // 与运行态 `FormDefinition.LifecycleFields` 同一判据（WorkflowStates.LifecycleColumns）。
+        // 批核/结案列按模块能力过滤（与运行态 FormDefinition 同口径）：无批核能力不画批核组，
+        // 主表没有 FINISHED 物理列不画结案组——设计态因此呈现"三组还是四组"的真实形态。
+        var hasApproveCapability = module.ApproveEnabled;
+        if (definitionProvider.TryGetBaseline(moduleId, out var baseline, out _))
+        {
+            hasApproveCapability = WorkflowStates.NeedsApproveColumn(
+                module.ApproveEnabled, baseline.AutoApprove, baseline.HasWorkflow,
+                WorkflowStates.EnabledActionEventCodes(baseline));
+        }
+        var hasFinishCapability = await WorkbenchSql.ColumnExistsAsync(
+            connection, null, module.MasterTable, "FINISHED", token);
+        var approveKeys = new HashSet<string>(WorkflowStates.ApproveColumns, StringComparer.OrdinalIgnoreCase);
+        HashSet<string> finishKeys = new(["FINISHED", "FINISHED_BY", "FINISHED_TIME"], StringComparer.OrdinalIgnoreCase);
         var systemFields = masterFields
             .Where(field => FormLayoutFactsBuilder.IsLifecycleSystemColumn(field.Key)
-                && IsUserVisible(field, rights, isDetail: false))
+                && IsUserVisible(field, rights, isDetail: false)
+                && (hasApproveCapability || !approveKeys.Contains(field.Key))
+                && (hasFinishCapability || !finishKeys.Contains(field.Key)))
             .Select(field => new FormLayoutSystemField(
                 field.Key, field.Label, field.DataType, field.DisplayFormat))
             .ToList();
@@ -663,7 +678,7 @@ public sealed class FormLayoutRepository(
         // 明细表清单取 MODULE_DETAIL_TABLES；页签与一行几列都只来自 MODULE_FORM_TAB
         const string sql = """
             SELECT LTRIM(RTRIM(ISNULL(M_DESC,''))), LTRIM(RTRIM(ISNULL(MASTER_TABLE,''))),
-                   FORM_OPEN_MODE, FORM_DIALOG_WIDTH, FORM_DIALOG_HEIGHT
+                   FORM_OPEN_MODE, FORM_DIALOG_WIDTH, FORM_DIALOG_HEIGHT, ISNULL(APPROVE_ENABLED,0)
             FROM dbo.MODULES WITH (NOLOCK) WHERE M_IDX=@ModuleId;
             """;
         await using var command = new SqlCommand(sql, connection);
@@ -682,11 +697,12 @@ public sealed class FormLayoutRepository(
         var openMode = reader.IsDBNull(2) ? null : reader.GetString(2);
         var dialogWidth = reader.IsDBNull(3) ? (int?)null : reader.GetInt32(3);
         var dialogHeight = reader.IsDBNull(4) ? (int?)null : reader.GetInt32(4);
+        var approveEnabled = reader.GetBoolean(5);
         await reader.CloseAsync();
         var detailTables = (await ModuleDetailTableRepository.ReadAsync(connection, null, moduleId, token))
             .Select(item => item.TableId)
             .ToList();
-        return new ModuleInfo(moduleId, title, masterTable, detailTables, openMode, dialogWidth, dialogHeight);
+        return new ModuleInfo(moduleId, title, masterTable, detailTables, openMode, dialogWidth, dialogHeight, approveEnabled);
     }
 
     /// <summary>
@@ -804,7 +820,7 @@ public sealed class FormLayoutRepository(
 
     private sealed record ModuleInfo(
         int ModuleId, string Title, string MasterTable, IReadOnlyList<string> DetailTables,
-        string? OpenMode = null, int? DialogWidth = null, int? DialogHeight = null)
+        string? OpenMode = null, int? DialogWidth = null, int? DialogHeight = null, bool ApproveEnabled = false)
     {
         /// <summary>首张明细表（旧单明细设计态/运行态的投影点）。</summary>
         public string? DetailTable => DetailTables.Count > 0 ? DetailTables[0] : null;
