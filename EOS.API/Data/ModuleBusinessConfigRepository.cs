@@ -346,8 +346,9 @@ public sealed class ModuleBusinessConfigRepository(
         if (!validation.Ok)
             throw new ArgumentException("业务动作配置校验未通过：\r\n" + string.Join("\r\n", validation.Messages));
 
-        var (masterTable, detailTable, nodeKind) = await ReadModuleShapeAsync(connection, transaction, moduleId, token)
+        var (masterTable, detailTables, nodeKind) = await ReadModuleShapeAsync(connection, transaction, moduleId, token)
             ?? throw new KeyNotFoundException($"模块 {moduleId} 不存在。");
+        var detailTable = detailTables.Count > 0 ? detailTables[0] : null;
         // 行为动作与校验规则由效果引擎执行。**判据是"有没有单据面"，不是"形态是不是工作台"**
         // （ADR-039 D2）：定制页只要声明了统一表单能力，写入仍走同一套管线，效果链照常跑
         // （1204 就属于这种）。目录节点与纯展示定制页没有这条链路，配置了也不会跑，服务端兜底拒收。
@@ -363,7 +364,7 @@ public sealed class ModuleBusinessConfigRepository(
             throw new ArgumentException("两表皆空模块禁止配置业务动作/校验规则。");
 
         var physicalIssues = await ValidatePhysicalAsync(
-            moduleId, masterTable, detailTable, request, token);
+            moduleId, masterTable, detailTables, request, token);
         if (physicalIssues.Count > 0)
             throw new ArgumentException("业务动作配置物理校验未通过：\r\n" + string.Join("\r\n", physicalIssues));
 
@@ -407,7 +408,7 @@ public sealed class ModuleBusinessConfigRepository(
     private async Task<IReadOnlyList<string>> ValidatePhysicalAsync(
         int moduleId,
         string? masterTable,
-        string? detailTable,
+        IReadOnlyList<string> detailTables,
         SaveModuleBusinessConfigRequest request,
         CancellationToken token)
     {
@@ -423,9 +424,11 @@ public sealed class ModuleBusinessConfigRepository(
         var masterPkOrder = masterTable is null
             ? Array.Empty<string>()
             : (await WorkbenchSql.GetPrimaryKeyColumnsAsync(connection, null, masterTable, token)).ToArray();
+        var detailTable = detailTables.Count > 0 ? detailTables[0] : null;
         var plan = new ModuleEffectPlan(
             moduleId, masterTable, detailTable, null, masterPkOrder,
-            Array.Empty<EffectActionPlan>(), Array.Empty<EffectValidationPlan>());
+            Array.Empty<EffectActionPlan>(), Array.Empty<EffectValidationPlan>(),
+            detailTables.Select(id => new EffectDetailTable(id, [])).ToList());
         foreach (var action in request.Actions)
         {
             foreach (var op in action.Ops ?? Array.Empty<BusinessActionOpDto>())
@@ -445,13 +448,42 @@ public sealed class ModuleBusinessConfigRepository(
                     issues.Add($"{where}：目标表 {op.TargetTable} 既无定位键也无条件，禁止保存（执行时会更新整表）。");
 
                 var scope = op.SourceScope.Trim().ToUpperInvariant();
-                var sourceTable = scope switch
+                string? sourceTable;
+                if (scope == "DETAIL")
                 {
-                    "MASTER" => masterTable,
-                    "DETAIL" => detailTable,
-                    "TABLE" => op.SourceTable,
-                    _ => null,
-                };
+                    var explicitTable = string.IsNullOrWhiteSpace(op.SourceTable) ? null : op.SourceTable!.Trim();
+                    if (explicitTable is not null)
+                    {
+                        sourceTable = detailTables.FirstOrDefault(id => id.Equals(explicitTable, StringComparison.OrdinalIgnoreCase));
+                        if (sourceTable is null)
+                        {
+                            issues.Add($"{where}：DETAIL 来源表 {explicitTable} 不属于模块明细表。");
+                            continue;
+                        }
+                    }
+                    else if (detailTables.Count == 1)
+                    {
+                        sourceTable = detailTables[0];
+                    }
+                    else if (detailTables.Count > 1)
+                    {
+                        issues.Add($"{where}：模块存在多张明细表（{string.Join("、", detailTables)}），DETAIL 源必须指定 sourceTable。");
+                        continue;
+                    }
+                    else
+                    {
+                        sourceTable = null;
+                    }
+                }
+                else
+                {
+                    sourceTable = scope switch
+                    {
+                        "MASTER" => masterTable,
+                        "TABLE" => op.SourceTable,
+                        _ => null,
+                    };
+                }
                 if (sourceTable is null)
                 {
                     if (scope is "MASTER" or "DETAIL")
@@ -496,7 +528,7 @@ public sealed class ModuleBusinessConfigRepository(
                         {
                             Scope = item.SourceScope,
                             FromTable = ResolveMatchSourceTable(item.SourceScope, item.SourceTable,
-                                masterTable, detailTable, op.SourceTable),
+                                masterTable, detailTables, op.SourceTable),
                             FromColumn = item.SourceField,
                             ToColumn = item.TargetColumn,
                         })
@@ -737,14 +769,28 @@ public sealed class ModuleBusinessConfigRepository(
         string scope,
         string? sourceTable,
         string? masterTable,
-        string? detailTable,
-        string? opSourceTable) => scope switch
+        IReadOnlyList<string> detailTables,
+        string? opSourceTable)
     {
-        "MASTER" => masterTable,
-        "DETAIL" => detailTable,
-        "TABLE" => sourceTable ?? opSourceTable,
-        _ => null,
-    };
+        switch (scope)
+        {
+            case "MASTER":
+                return masterTable;
+            case "DETAIL":
+            {
+                var requested = string.IsNullOrWhiteSpace(sourceTable) ? opSourceTable : sourceTable;
+                if (!string.IsNullOrWhiteSpace(requested))
+                {
+                    return detailTables.FirstOrDefault(id => id.Equals(requested.Trim(), StringComparison.OrdinalIgnoreCase));
+                }
+                return detailTables.Count == 1 ? detailTables[0] : null;
+            }
+            case "TABLE":
+                return sourceTable ?? opSourceTable;
+            default:
+                return null;
+        }
+    }
 
     private static async Task<long> InsertActionAsync(
         SqlConnection connection,
@@ -859,7 +905,7 @@ public sealed class ModuleBusinessConfigRepository(
     /// （与 <see cref="ModuleRouteValidator.ResolveKind"/> 同源），调用方据此判定
     /// "这个节点有没有可挂载的配置面"。
     /// </summary>
-    private static async Task<(string? Master, string? Detail, string NodeKind)?> ReadModuleShapeAsync(
+    private static async Task<(string? Master, IReadOnlyList<string> Details, string NodeKind)?> ReadModuleShapeAsync(
         SqlConnection connection,
         SqlTransaction transaction,
         int moduleId,
@@ -867,24 +913,39 @@ public sealed class ModuleBusinessConfigRepository(
     {
         // 只取表形态与节点形态；能力位由 IUnifiedFormCapabilitySource 单独回答（唯一读取点）。
         const string sql = """
-            SELECT m.MASTER_TABLE,
-                   (SELECT TOP 1 T_ID FROM dbo.MODULE_DETAIL_TABLES WITH (NOLOCK) WHERE M_IDX=m.M_IDX ORDER BY SORT_NO,T_ID),
-                   n.NODE_KIND
+            SELECT m.MASTER_TABLE, n.NODE_KIND
             FROM dbo.MODULES m WITH (NOLOCK)
             INNER JOIN dbo.V_MODULE_NODE n ON n.M_IDX=m.M_IDX
             WHERE m.M_IDX=@ModuleId;
             """;
-        await using var command = new SqlCommand(sql, connection, transaction);
-        command.Parameters.Add("@ModuleId", SqlDbType.Int).Value = moduleId;
-        await using var reader = await command.ExecuteReaderAsync(token);
-        if (!await reader.ReadAsync(token))
-            return null;
-        var master = reader.IsDBNull(0) ? null : reader.GetString(0).Trim();
-        var detail = reader.IsDBNull(1) ? null : reader.GetString(1).Trim();
+        string? master;
+        string nodeKind;
+        await using (var command = new SqlCommand(sql, connection, transaction))
+        {
+            command.Parameters.Add("@ModuleId", SqlDbType.Int).Value = moduleId;
+            await using var reader = await command.ExecuteReaderAsync(token);
+            if (!await reader.ReadAsync(token))
+                return null;
+            master = reader.IsDBNull(0) ? null : reader.GetString(0).Trim();
+            nodeKind = reader.GetString(1).Trim();
+        }
+        var details = new List<string>();
+        await using (var detailCommand = new SqlCommand(
+            "SELECT T_ID FROM dbo.MODULE_DETAIL_TABLES WITH (NOLOCK) WHERE M_IDX=@ModuleId ORDER BY SORT_NO,T_ID;",
+            connection, transaction))
+        {
+            detailCommand.Parameters.Add("@ModuleId", SqlDbType.Int).Value = moduleId;
+            await using var reader = await detailCommand.ExecuteReaderAsync(token);
+            while (await reader.ReadAsync(token))
+            {
+                var table = reader.IsDBNull(0) ? string.Empty : reader.GetString(0).Trim();
+                if (!string.IsNullOrWhiteSpace(table)) details.Add(table);
+            }
+        }
         return (
             string.IsNullOrWhiteSpace(master) ? null : master,
-            string.IsNullOrWhiteSpace(detail) ? null : detail,
-            reader.GetString(2).Trim());
+            details,
+            nodeKind);
     }
 
     private static async Task<HashSet<string>> LoadPhysicalColumnsAsync(

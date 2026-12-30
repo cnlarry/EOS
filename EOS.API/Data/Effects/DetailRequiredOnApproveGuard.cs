@@ -29,14 +29,22 @@ internal static class DetailRequiredOnApproveGuard
         CustomValidationContext context, JsonElement root, CancellationToken token)
     {
         var plan = context.Plan;
-        var detailTable = plan.DetailTable?.Trim();
+        var detailTables = plan.EffectiveDetailTables;
         // 没有明细表的模块："没有明细"对它不是缺陷，本闸不适用。
-        if (string.IsNullOrEmpty(detailTable))
+        if (detailTables.Count == 0)
             return null;
         if (plan.MasterPkOrder.Count == 0)
             throw new EffectConfigException("批核明细闸缺少主键序：模块定义没有声明主键。");
         if (context.MasterKeyValues.Count < plan.MasterPkOrder.Count)
             throw new EffectConfigException("批核明细闸缺少主键值。");
+
+        var requested = root.TryGetProperty("table", out var tableElement) && tableElement.ValueKind == JsonValueKind.String
+            ? tableElement.GetString()!.Trim()
+            : null;
+        // 显式 table 只检查该明细表；未指定时检查全部明细表——任何一张有行即满足"有明细行"。
+        var targets = string.IsNullOrEmpty(requested)
+            ? detailTables
+            : [plan.ResolveDetailTable(requested, "批核明细闸")];
 
         var message = root.TryGetProperty("message", out var configured)
             && configured.ValueKind == JsonValueKind.String
@@ -44,13 +52,36 @@ internal static class DetailRequiredOnApproveGuard
                 ? configured.GetString()!.Trim()
                 : DefaultMessage;
 
-        // 表名与主键列都来自服务端模块定义（不是调用方输入），沿用与批核/解批同一套定位写法。
-        var keyWhere = WorkbenchSql.BuildKeyWhere(plan.MasterPkOrder, context.MasterKeyValues);
+        foreach (var detail in targets)
+        {
+            if (await CountRowsAsync(context, plan, detail, token) > 0)
+                return null;
+        }
+        return message;
+    }
+
+    /// <summary>按明细表自己的关联列清单（FOREIGN_KEY，缺省按主键同名列约定）数本单单据的明细行。</summary>
+    private static async Task<long> CountRowsAsync(
+        CustomValidationContext context,
+        ModuleEffectPlan plan,
+        EffectDetailTable detail,
+        CancellationToken token)
+    {
+        if (!WorkbenchSql.Identifier.IsMatch(detail.TableId))
+            throw new EffectConfigException($"批核明细闸的明细表名非法：'{detail.TableId}'。");
+        var keyColumns = detail.ForeignKeyColumns.Count == plan.MasterPkOrder.Count && detail.ForeignKeyColumns.Count > 0
+            ? detail.ForeignKeyColumns
+            : plan.MasterPkOrder;
+        foreach (var column in keyColumns)
+            if (!WorkbenchSql.Identifier.IsMatch(column))
+                throw new EffectConfigException($"批核明细闸的关联列名非法：'{column}'。");
+        var keyWhere = string.Join(" AND ", keyColumns.Select((column, index) => $"[{column}]=@k{index}"));
+        // 表名与关联列都来自服务端模块定义（不是调用方输入），沿用与批核/解批同一套定位写法。
         await using var command = new SqlCommand(
-            $"SELECT COUNT_BIG(*) FROM dbo.[{detailTable}] WHERE {keyWhere};",
+            $"SELECT COUNT_BIG(*) FROM dbo.[{detail.TableId}] WHERE {keyWhere};",
             context.Connection, context.Transaction);
-        WorkbenchSql.AddKeyParameters(command, plan.MasterPkOrder, context.MasterKeyValues);
-        var count = Convert.ToInt64(await command.ExecuteScalarAsync(token) ?? 0L, System.Globalization.CultureInfo.InvariantCulture);
-        return count == 0 ? message : null;
+        for (var index = 0; index < keyColumns.Count; index++)
+            command.Parameters.AddWithValue($"@k{index}", context.MasterKeyValues[index] ?? string.Empty);
+        return Convert.ToInt64(await command.ExecuteScalarAsync(token) ?? 0L, System.Globalization.CultureInfo.InvariantCulture);
     }
 }

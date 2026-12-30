@@ -43,6 +43,44 @@ internal static class CheckSupport
         return (parts, parameters);
     }
 
+    /// <summary>
+    /// 明细侧单据范围片段：按该明细表登记的关联列（FOREIGN_KEY，缺省按与主表主键同名的旧约定）对齐主表主键；
+    /// 参数名仍为 @mk{i}，与主表作用域同名同值，调用方只登记一次参数即可。
+    /// </summary>
+    internal static (List<string> Parts, List<EffectSqlParameter> Parameters) BuildDetailScopeParts(
+        ModuleEffectPlan plan,
+        EffectDetailTable detail,
+        IReadOnlyList<string> masterKeyValues,
+        string alias)
+    {
+        if (plan.MasterPkOrder.Count == 0 || masterKeyValues.Count == 0)
+        {
+            throw new EffectConfigException("校验缺少单据主键上下文，禁止跨单比较。");
+        }
+        var keys = Math.Min(plan.MasterPkOrder.Count, masterKeyValues.Count);
+        var keyColumns = detail.ForeignKeyColumns.Count == plan.MasterPkOrder.Count && detail.ForeignKeyColumns.Count > 0
+            ? detail.ForeignKeyColumns
+            : plan.MasterPkOrder;
+        var parts = new List<string>();
+        var parameters = new List<EffectSqlParameter>();
+        for (var index = 0; index < keys; index++)
+        {
+            var name = "@mk" + index;
+            parameters.Add(new EffectSqlParameter(name, masterKeyValues[index]));
+            parts.Add($"{alias}.{EffectConditionCompiler.Identifier(keyColumns[index])} = {name}");
+        }
+        return (parts, parameters);
+    }
+
+    /// <summary>校验 check 上可选的明细表声明（detailTable）：显式表名由 <see cref="ModuleEffectPlan.ResolveDetailTable"/> 校归属。</summary>
+    internal static string? OptionalDetailTable(JsonElement element) =>
+        element.ValueKind == JsonValueKind.Object
+        && element.TryGetProperty("detailTable", out var value)
+        && value.ValueKind == JsonValueKind.String
+        && !string.IsNullOrWhiteSpace(value.GetString())
+            ? value.GetString()!.Trim()
+            : null;
+
     /// <summary>读 PARAM_STRUCT 的 maxRows（1..100，缺省 10）——诊断行数上限的统一定义。</summary>
     internal static int MaxRowsOf(JsonElement root) =>
         root.TryGetProperty("maxRows", out var value)

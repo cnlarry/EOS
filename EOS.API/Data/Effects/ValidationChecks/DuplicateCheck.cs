@@ -114,8 +114,6 @@ internal static class DuplicateCheck
         var documentDetailFields = CheckSupport.ParseStringArray(root, "documentDetailFields");
         if (documentDetailFields.Length > 0)
         {
-            if (string.IsNullOrWhiteSpace(plan.DetailTable))
-                throw new EffectConfigException("duplicate-check master-detail documentDetailFields 需要明细表。");
             if (documentDetailFields.Length != parameters.Count)
             {
                 throw new EffectConfigException(
@@ -195,12 +193,11 @@ internal static class DuplicateCheck
 
         if (mode.Equals("within-doc", StringComparison.OrdinalIgnoreCase))
         {
-            if (plan.DetailTable is null)
-                throw new EffectConfigException("duplicate-check within-doc 需要明细表（模块形态不足）。");
+            var detail = plan.ResolveDetailTable(CheckSupport.OptionalDetailTable(root), "duplicate-check within-doc");
             if (diagnostics.Length > 0)
                 throw new EffectConfigException("duplicate-check within-doc 不支持 diagnostics（请用 diagnosticFields）。");
-            // 明细表按约定携带主表主键列，据此把分组限定在当前单据内。
-            var (detailScope, detailParameters) = CheckSupport.BuildDocumentScopeParts(plan, masterKeyValues, "D");
+            // 明细表按登记关联列（缺省同名主键列）把分组限定在当前单据内。
+            var (detailScope, detailParameters) = CheckSupport.BuildDetailScopeParts(plan, detail, masterKeyValues, "D");
             var diagnosticFields = CheckSupport.ParseStringArray(root, "diagnosticFields");
             var displayLookup = ParseDisplayLookup(root, diagnosticsRequired: false);
             var withinCells = new List<string>();
@@ -223,7 +220,7 @@ internal static class DuplicateCheck
                 .ToList();
             var withinDocSql = "SELECT TOP " + CheckSupport.MaxRowsOf(root) + " "
                 + (withinCells.Count > 0 ? string.Join(", ", withinCells) : "1")
-                + " FROM dbo." + EffectConditionCompiler.Identifier(plan.DetailTable) + " D"
+                + " FROM dbo." + EffectConditionCompiler.Identifier(detail.TableId) + " D"
                 + (displayLookup?.JoinSql ?? string.Empty)
                 + " WHERE " + string.Join(" AND ", detailScope)
                 + " GROUP BY " + string.Join(", ", groupColumns)
@@ -254,13 +251,14 @@ internal static class DuplicateCheck
             "DETAIL" => "D",
             _ => throw new EffectConfigException($"duplicate-check 来源域 '{sourceScope}' 仅允许 MASTER/DETAIL。"),
         };
-        if (sourceAlias == "D" && plan.DetailTable is null)
-            throw new EffectConfigException("duplicate-check 来源域 DETAIL 不可用（模块无明细表）。");
+        var sourceDetail = sourceAlias == "D"
+            ? plan.ResolveDetailTable(CheckSupport.OptionalDetailTable(keySource) ?? CheckSupport.OptionalDetailTable(root), "duplicate-check")
+            : null;
 
         var from = new StringBuilder("dbo.")
             .Append(EffectConditionCompiler.Identifier(plan.MasterTable!)).Append(" M");
-        if (sourceAlias == "D")
-            from.Append(" CROSS JOIN dbo.").Append(EffectConditionCompiler.Identifier(plan.DetailTable!)).Append(" D");
+        if (sourceDetail is not null)
+            from.Append(" CROSS JOIN dbo.").Append(EffectConditionCompiler.Identifier(sourceDetail.TableId)).Append(" D");
         from.Append(" CROSS JOIN dbo.").Append(EffectConditionCompiler.Identifier(table)).Append(" X WITH (NOLOCK)");
 
         var conditions = new List<string>();

@@ -1,5 +1,6 @@
 using System.Data;
 
+using EOS.API.Models;
 using Microsoft.Data.SqlClient;
 
 namespace EOS.API.Data.Workbench;
@@ -70,7 +71,79 @@ internal static class MasterAmountRollup
     /// （动作、批核/解批、效果链的收尾路径，避免每次点一个动作就扫全表）。
     /// </summary>
     /// <returns>实际执行的回写语句条数（每列一条）。没有可汇总的列时为 0。</returns>
+    internal static Task<int> ApplyAsync(
+        SqlConnection connection,
+        SqlTransaction? transaction,
+        string masterTable,
+        string detailTable,
+        IReadOnlyList<string> masterPkOrder,
+        IReadOnlyList<string>? keyValues,
+        CancellationToken token) =>
+        ApplySingleTableAsync(connection, transaction, masterTable, detailTable, masterPkOrder, keyValues, token);
+
+    /// <summary>
+    /// 多明细表版本：每张明细表各自按「同名 + 同类型 + 金额角色」发现可汇总列；
+    /// 主表一列只由一张明细表承载时按该表汇总，多张明细表同名列都有金额角色时按表求和合并——
+    /// 明细行仍是金额的唯一真源。关联列优先用各表登记的 FOREIGN_KEY（缺省按主键同名约定）。
+    /// </summary>
     internal static async Task<int> ApplyAsync(
+        SqlConnection connection,
+        SqlTransaction? transaction,
+        string masterTable,
+        IReadOnlyList<WorkbenchDetailTableDefinition> detailTables,
+        IReadOnlyList<string> masterPkOrder,
+        IReadOnlyList<string>? keyValues,
+        CancellationToken token)
+    {
+        if (detailTables.Count == 0) return 0;
+        if (detailTables.Count == 1
+            && SameKeyColumns(detailTables[0].ForeignKeyColumns, masterPkOrder))
+        {
+            return await ApplySingleTableAsync(connection, transaction, masterTable, detailTables[0].TableId,
+                masterPkOrder, keyValues, token);
+        }
+        if (masterPkOrder.Count < 2) return 0;
+        var typeColumn = masterPkOrder[0];
+        var noColumn = masterPkOrder[1];
+        if (!WorkbenchSql.Identifier.IsMatch(typeColumn) || !WorkbenchSql.Identifier.IsMatch(noColumn)) return 0;
+
+        var columnTables = new Dictionary<string, List<WorkbenchDetailTableDefinition>>(StringComparer.OrdinalIgnoreCase);
+        foreach (var table in detailTables)
+        {
+            if (!WorkbenchSql.Identifier.IsMatch(table.TableId)) continue;
+            var columns = await DiscoverColumnsAsync(connection, transaction, masterTable, table.TableId, token);
+            foreach (var column in columns)
+            {
+                if (!columnTables.TryGetValue(column, out var owners))
+                    columnTables[column] = owners = [];
+                owners.Add(table);
+            }
+        }
+        if (columnTables.Count == 0) return 0;
+
+        var scoped = keyValues is { Count: >= 2 };
+        var executed = 0;
+        foreach (var column in columnTables.Keys.OrderBy(key => key, StringComparer.OrdinalIgnoreCase))
+        {
+            var owners = columnTables[column];
+            var sql = owners.Count == 1
+                ? BuildSingleTableRollupSql(masterTable, owners[0], column, typeColumn, noColumn, scoped)
+                : BuildMultiTableRollupSql(masterTable, owners, column, typeColumn, noColumn, scoped);
+            if (sql is null) continue;
+            await using var command = new SqlCommand(sql, connection, transaction);
+            if (scoped)
+            {
+                command.Parameters.Add("@Key0", SqlDbType.NVarChar, 40).Value = keyValues![0]?.Trim() ?? string.Empty;
+                command.Parameters.Add("@Key1", SqlDbType.NVarChar, 40).Value = keyValues[1]?.Trim() ?? string.Empty;
+            }
+            await command.ExecuteNonQueryAsync(token);
+            executed++;
+        }
+        return executed;
+    }
+
+    /// <summary>单表旧路径：SQL 形状与既有实现保持一致（关联列沿用主键同名列）。</summary>
+    private static async Task<int> ApplySingleTableAsync(
         SqlConnection connection,
         SqlTransaction? transaction,
         string masterTable,
@@ -110,5 +183,77 @@ internal static class MasterAmountRollup
             executed++;
         }
         return executed;
+    }
+
+    private static bool SameKeyColumns(IReadOnlyList<string> foreignKeyColumns, IReadOnlyList<string> masterPkOrder) =>
+        foreignKeyColumns.Count == 0
+        || (foreignKeyColumns.Count == masterPkOrder.Count
+            && foreignKeyColumns.Select((column, index) => column.Equals(masterPkOrder[index], StringComparison.OrdinalIgnoreCase)).All(equal => equal));
+
+    /// <summary>明细侧关联列对：登记了与主键等长的 FOREIGN_KEY 就用它，否则按同名列约定。</summary>
+    private static (string Key0, string Key1)? DetailKeys(
+        WorkbenchDetailTableDefinition table, string typeColumn, string noColumn)
+    {
+        var key0 = table.ForeignKeyColumns.Count == 0 ? typeColumn : table.ForeignKeyColumns.ElementAtOrDefault(0);
+        var key1 = table.ForeignKeyColumns.Count == 0 ? noColumn : table.ForeignKeyColumns.ElementAtOrDefault(1);
+        if (key0 is null || key1 is null
+            || !WorkbenchSql.Identifier.IsMatch(key0) || !WorkbenchSql.Identifier.IsMatch(key1))
+        {
+            return null;
+        }
+        return (key0, key1);
+    }
+
+    private static string? BuildSingleTableRollupSql(
+        string masterTable,
+        WorkbenchDetailTableDefinition table,
+        string column,
+        string typeColumn,
+        string noColumn,
+        bool scoped)
+    {
+        var keys = DetailKeys(table, typeColumn, noColumn);
+        if (keys is null) return null;
+        var (key0, key1) = keys.Value;
+        var filter = scoped ? $"WHERE [{key0}]=@Key0 AND [{key1}]=@Key1" : string.Empty;
+        var outerWhere = scoped ? $"WHERE m.[{typeColumn}]=@Key0 AND m.[{noColumn}]=@Key1" : string.Empty;
+        return $"""
+            UPDATE m SET m.[{column}]=d.[{column}]
+            FROM dbo.[{masterTable}] m
+            INNER JOIN (SELECT [{key0}] AS [{typeColumn}],[{key1}] AS [{noColumn}],SUM([{column}]) AS [{column}]
+                        FROM dbo.[{table.TableId}] {filter}
+                        GROUP BY [{key0}],[{key1}]) d
+              ON m.[{typeColumn}]=d.[{typeColumn}] AND m.[{noColumn}]=d.[{noColumn}]
+            {outerWhere};
+            """;
+    }
+
+    private static string? BuildMultiTableRollupSql(
+        string masterTable,
+        IReadOnlyList<WorkbenchDetailTableDefinition> tables,
+        string column,
+        string typeColumn,
+        string noColumn,
+        bool scoped)
+    {
+        var branches = new List<string>();
+        foreach (var table in tables)
+        {
+            var keys = DetailKeys(table, typeColumn, noColumn);
+            if (keys is null) return null;
+            var (key0, key1) = keys.Value;
+            var filter = scoped ? $" WHERE [{key0}]=@Key0 AND [{key1}]=@Key1" : string.Empty;
+            branches.Add($"SELECT [{key0}] AS [{typeColumn}],[{key1}] AS [{noColumn}],[{column}] FROM dbo.[{table.TableId}]{filter}");
+        }
+        var outerWhere = scoped ? $"WHERE m.[{typeColumn}]=@Key0 AND m.[{noColumn}]=@Key1" : string.Empty;
+        return $"""
+            UPDATE m SET m.[{column}]=d.[{column}]
+            FROM dbo.[{masterTable}] m
+            INNER JOIN (SELECT [{typeColumn}],[{noColumn}],SUM([{column}]) AS [{column}]
+                        FROM ({string.Join(" UNION ALL ", branches)}) u
+                        GROUP BY [{typeColumn}],[{noColumn}]) d
+              ON m.[{typeColumn}]=d.[{typeColumn}] AND m.[{noColumn}]=d.[{noColumn}]
+            {outerWhere};
+            """;
     }
 }

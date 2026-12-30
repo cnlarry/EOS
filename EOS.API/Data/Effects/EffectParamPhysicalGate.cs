@@ -27,7 +27,8 @@ internal static class EffectParamPhysicalGate
         string? masterTable,
         string? detailTable,
         IReadOnlyList<BusinessActionDto> actions,
-        CancellationToken token)
+        CancellationToken token,
+        IReadOnlyList<string>? detailTables = null)
     {
         if (actions.Count == 0)
         {
@@ -39,9 +40,12 @@ internal static class EffectParamPhysicalGate
         var masterPkOrder = masterTable is { Length: > 0 }
             ? (await WorkbenchSql.GetPrimaryKeyColumnsAsync(connection, null, masterTable, token)).ToArray()
             : Array.Empty<string>();
+        var planDetailTables = detailTables is { Count: > 0 }
+            ? detailTables.Select(id => new EffectDetailTable(id, [])).ToList()
+            : string.IsNullOrWhiteSpace(detailTable) ? null : [new EffectDetailTable(detailTable!, masterPkOrder)];
         var plan = new ModuleEffectPlan(
             moduleId, masterTable, detailTable, null, masterPkOrder,
-            Array.Empty<EffectActionPlan>(), Array.Empty<EffectValidationPlan>());
+            Array.Empty<EffectActionPlan>(), Array.Empty<EffectValidationPlan>(), planDetailTables);
 
         var issues = new List<string>();
         foreach (var action in actions)

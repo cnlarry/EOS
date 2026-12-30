@@ -203,12 +203,18 @@ internal static class MasterDerivedColumnFiller
         IReadOnlyList<IReadOnlyDictionary<string, string?>>? details,
         CancellationToken token)
     {
-        if (definition.DetailTable is null || details is null || details.Count == 0) return new CarriedValue(null, false);
-        // 明细列必须是物理列：虚拟列的值不落库，不能当来源
-        if (!await WorkbenchSql.ColumnExistsAsync(connection, transaction, definition.DetailTable, rule.TargetColumn, token))
+        if (details is null || details.Count == 0) return new CarriedValue(null, false);
+        // 明细列必须是物理列：虚拟列的值不落库，不能当来源；多明细表任一张有该列即可（行集已由调用方合并）。
+        var hasColumn = false;
+        foreach (var table in WorkbenchCommandHandler.EffectiveDetailTables(definition))
         {
-            return new CarriedValue(null, false);
+            if (await WorkbenchSql.ColumnExistsAsync(connection, transaction, table.TableId, rule.TargetColumn, token))
+            {
+                hasColumn = true;
+                break;
+            }
         }
+        if (!hasColumn) return new CarriedValue(null, false);
         var distinct = new List<string>();
         foreach (var row in details)
         {

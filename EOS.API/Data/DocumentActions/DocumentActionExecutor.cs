@@ -145,7 +145,8 @@ public sealed class DocumentActionExecutor(
             if (config.Condition is { } condition)
             {
                 var conditionPlan = new ModuleEffectPlan(definition.ModuleId, definition.MasterTable,
-                    definition.DetailTable, definition.DefinitionVersion, pkColumns, [], []);
+                    definition.DetailTable, definition.DefinitionVersion, pkColumns, [], [],
+                    EffectPlanLoader.ReadDetailTables(definition));
                 if (!await effectPipeline.ConditionHoldsAsync(connection, transaction, conditionPlan, condition, keyValues, token))
                 {
                     // Checked before the idempotency key is claimed, so a refused click does not burn the key.
@@ -185,10 +186,10 @@ public sealed class DocumentActionExecutor(
             var result = await action.ExecuteAsync(context, token);
             // 动作可能改了明细（取价、生成、调整……）：主表金额由框架按元数据统一补算，
             // 处理器不自己算——否则同一个"加法"会随处理器数量各写一份。
-            if (definition.DetailTable is not null)
+            if (WorkbenchCommandHandler.EffectiveDetailTables(definition) is { Count: > 0 } detailTables)
             {
                 await MasterAmountRollup.ApplyAsync(connection, transaction, definition.MasterTable,
-                    definition.DetailTable, definition.MasterPkOrder, keyValues, token);
+                    detailTables, definition.MasterPkOrder, keyValues, token);
             }
             await auditWriter.WriteEventAsync(connection, transaction, definition.ModuleId, recordKey,
                 config.Key,

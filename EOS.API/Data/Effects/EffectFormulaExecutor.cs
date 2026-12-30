@@ -402,7 +402,7 @@ public sealed class EffectFormulaExecutor
                     + $"{EffectConditionCompiler.Identifier(_plan.MasterTable!)} M WHERE {AddMasterKeyParameters(parameters)})";
         }
 
-        var (table, alias) = SourceTableFor(op);
+        var (table, alias, detail) = SourceTableFor(op);
         // PICK takes the value of the single row the locating keys correlate to (one row
         // per key by construction, e.g. a document line referenced by its serial number)
         // and keeps NULL as NULL; every other aggregate is a quantity projection and
@@ -425,7 +425,7 @@ public sealed class EffectFormulaExecutor
         if (correlation.Length == 0)
             throw new EffectConfigException(
                 $"公式行 OP_SEQ={op.OpSeq}：来源域 {source.Scope} 缺少定位键，禁止无条件读取 {table}。");
-        var documentScope = BuildSourceDocumentScope(alias, parameters);
+        var documentScope = BuildSourceDocumentScope(alias, parameters, detail);
         return $"(SELECT {aggregation}({innerExpression}) FROM dbo.{EffectConditionCompiler.Identifier(table)} {alias} WHERE {correlation}{documentScope})";
     }
 
@@ -489,13 +489,14 @@ public sealed class EffectFormulaExecutor
     private string BuildDocumentScopeFilter(EffectOpPlan op, string targetAlias, List<EffectSqlParameter> parameters)
     {
         var masterFilter = AddMasterKeyParameters(parameters);
-        if (op.Match is { Count: > 0 }
-            && op.Match.Any(item => item.Source.Scope.Equals("DETAIL", StringComparison.OrdinalIgnoreCase))
-            && _plan.DetailTable is not null)
+        var detailMatch = op.Match?.FirstOrDefault(item => item.Source.Scope.Equals("DETAIL", StringComparison.OrdinalIgnoreCase));
+        if (op.Match is { Count: > 0 } && detailMatch is not null)
         {
-            var masterJoin = string.Join(" AND ", _plan.MasterPkOrder.Select(pk =>
-                $"D.{EffectConditionCompiler.Identifier(pk)} = M.{EffectConditionCompiler.Identifier(pk)}"));
-            return $"EXISTS (SELECT 1 FROM dbo.{EffectConditionCompiler.Identifier(_plan.DetailTable)} D "
+            var detail = _plan.ResolveDetailTable(detailMatch.Source.Table ?? op.Source.Table, $"公式行 OP_SEQ={op.OpSeq} 定位键");
+            var fkColumns = DetailKeyColumns(detail);
+            var masterJoin = string.Join(" AND ", _plan.MasterPkOrder.Select((pk, index) =>
+                $"D.{EffectConditionCompiler.Identifier(fkColumns[index])} = M.{EffectConditionCompiler.Identifier(pk)}"));
+            return $"EXISTS (SELECT 1 FROM dbo.{EffectConditionCompiler.Identifier(detail.TableId)} D "
                 + $"JOIN dbo.{EffectConditionCompiler.Identifier(_plan.MasterTable!)} M ON {masterJoin} WHERE {masterFilter})";
         }
         if (op.TargetTable.Equals(_plan.MasterTable, StringComparison.OrdinalIgnoreCase))
@@ -503,25 +504,42 @@ public sealed class EffectFormulaExecutor
         return string.Empty;
     }
 
+    /// <summary>明细侧关联列：显式登记了与主键等长的关联列就用它，否则按与主表主键同名的旧约定。</summary>
+    private IReadOnlyList<string> DetailKeyColumns(EffectDetailTable detail) =>
+        detail.ForeignKeyColumns.Count == _plan.MasterPkOrder.Count && detail.ForeignKeyColumns.Count > 0
+            ? detail.ForeignKeyColumns
+            : _plan.MasterPkOrder;
+
     /// <summary>Document scope for scalar source subqueries (DETAIL/TABLE sources).</summary>
-    private string BuildSourceDocumentScope(string alias, List<EffectSqlParameter> parameters)
+    private string BuildSourceDocumentScope(string alias, List<EffectSqlParameter> parameters, EffectDetailTable? detail = null)
     {
         var masterFilter = AddMasterKeyParameters(parameters);
-        var join = string.Join(" AND ", _plan.MasterPkOrder.Select(pk =>
-            $"{alias}.{EffectConditionCompiler.Identifier(pk)} = M.{EffectConditionCompiler.Identifier(pk)}"));
+        var fkColumns = detail is null ? _plan.MasterPkOrder : DetailKeyColumns(detail);
+        var join = string.Join(" AND ", _plan.MasterPkOrder.Select((pk, index) =>
+            $"{alias}.{EffectConditionCompiler.Identifier(fkColumns[index])} = M.{EffectConditionCompiler.Identifier(pk)}"));
         return $" AND EXISTS (SELECT 1 FROM dbo.{EffectConditionCompiler.Identifier(_plan.MasterTable!)} M "
             + $"WHERE {join} AND {masterFilter})";
     }
 
-    private (string Table, string Alias) SourceTableFor(EffectOpPlan op) => op.Source.Scope.ToUpperInvariant() switch
+    private (string Table, string Alias, EffectDetailTable? Detail) SourceTableFor(EffectOpPlan op)
     {
-        "MASTER" => (_plan.MasterTable!, "M"),
-        "DETAIL" => (_plan.DetailTable!, "D"),
-        "TABLE" when string.IsNullOrWhiteSpace(op.Source.Table) =>
-            throw new EffectConfigException($"公式行 OP_SEQ={op.OpSeq}：TABLE 来源缺少 SOURCE_TABLE。"),
-        "TABLE" => (op.Source.Table!, "S_" + EffectConditionCompiler.TargetAlias(op.Source.Table!)),
-        _ => throw new EffectConfigException($"公式行 OP_SEQ={op.OpSeq}：来源域 '{op.Source.Scope}' 不支持标量取值。"),
-    };
+        switch (op.Source.Scope.ToUpperInvariant())
+        {
+            case "MASTER":
+                return (_plan.MasterTable!, "M", null);
+            case "DETAIL":
+            {
+                var detail = _plan.ResolveDetailTable(op.Source.Table, $"公式行 OP_SEQ={op.OpSeq} 来源");
+                return (detail.TableId, "D", detail);
+            }
+            case "TABLE" when string.IsNullOrWhiteSpace(op.Source.Table):
+                throw new EffectConfigException($"公式行 OP_SEQ={op.OpSeq}：TABLE 来源缺少 SOURCE_TABLE。");
+            case "TABLE":
+                return (op.Source.Table!, "S_" + EffectConditionCompiler.TargetAlias(op.Source.Table!), null);
+            default:
+                throw new EffectConfigException($"公式行 OP_SEQ={op.OpSeq}：来源域 '{op.Source.Scope}' 不支持标量取值。");
+        }
+    }
 
     private string BuildTermExpression(EffectOpPlan op, string alias, bool pick = false)
     {
@@ -579,7 +597,7 @@ public sealed class EffectFormulaExecutor
                      .Where(item => item.Source.Scope.Equals("DETAIL", StringComparison.OrdinalIgnoreCase)
                          || item.Source.Scope.Equals("TABLE", StringComparison.OrdinalIgnoreCase))
                      .GroupBy(item => item.Source.Scope.Equals("DETAIL", StringComparison.OrdinalIgnoreCase)
-                         ? (Table: _plan.DetailTable!, Alias: "D", IsDetail: true)
+                         ? (Table: _plan.ResolveDetailTable(item.Source.Table ?? op.Source.Table, $"公式行 OP_SEQ={op.OpSeq} 定位键").TableId, Alias: "D", IsDetail: true)
                          : (Table: ResolveTableSource(op, item), Alias: "S_" + EffectConditionCompiler.TargetAlias(ResolveTableSource(op, item)), IsDetail: false)))
         {
             var (table, alias, isDetail) = group.Key;
@@ -693,7 +711,7 @@ public sealed class EffectFormulaExecutor
             var table = source.Scope.ToUpperInvariant() switch
             {
                 "MASTER" => plan.MasterTable,
-                "DETAIL" => plan.DetailTable,
+                "DETAIL" => plan.ResolveDetailTable(source.Table, $"公式行 OP_SEQ={op.OpSeq} 来源").TableId,
                 "TABLE" => source.Table,
                 "TARGET" => op.TargetTable,
                 _ => null,
@@ -706,7 +724,7 @@ public sealed class EffectFormulaExecutor
             var table = source.Scope.ToUpperInvariant() switch
             {
                 "MASTER" => plan.MasterTable,
-                "DETAIL" => plan.DetailTable,
+                "DETAIL" => plan.ResolveDetailTable(source.Table, $"公式行 OP_SEQ={op.OpSeq} 来源").TableId,
                 "TABLE" => source.Table,
                 _ => null,
             };

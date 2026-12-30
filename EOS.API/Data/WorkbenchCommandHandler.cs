@@ -1310,11 +1310,19 @@ public sealed class WorkbenchCommandHandler(
     private static IReadOnlyList<IReadOnlyDictionary<string, string?>>? CarryRowsFor(
         WorkbenchDefinition definition, SaveRecordRequest request)
     {
-        if (request.DetailTables is not { Count: > 0 } sections || definition.DetailTable is null)
+        if (request.DetailTables is not { Count: > 0 } sections) return null;
+        var detailTables = EffectiveDetailTables(definition);
+        if (detailTables.Count == 0) return null;
+        // 多明细表时把各表本次提交的行合并成同一行集，由联动列规则按物理列存在性决定哪些行作数
+        List<IReadOnlyDictionary<string, string?>>? rows = null;
+        foreach (var table in detailTables)
         {
-            return null;
+            var section = sections.FirstOrDefault(item => item.TableId.Equals(table.TableId, StringComparison.OrdinalIgnoreCase));
+            if (section?.Rows is not { Count: > 0 } tableRows) continue;
+            rows ??= [];
+            rows.AddRange(tableRows);
         }
-        return sections.FirstOrDefault(section => section.TableId.Equals(definition.DetailTable, StringComparison.OrdinalIgnoreCase))?.Rows;
+        return rows;
     }
 
 
@@ -1584,15 +1592,37 @@ public sealed class WorkbenchCommandHandler(
         WorkbenchDefinition definition,
         CancellationToken token)
     {
-        var detailTable = EffectiveDetailTables(definition).FirstOrDefault()?.TableId;
-        if (detailTable is null || definition.MasterPkOrder.Count < 2)
+        var detailTables = EffectiveDetailTables(definition);
+        if (detailTables.Count == 0 || definition.MasterPkOrder.Count < 2)
         {
             return;
         }
-        if (!await WorkbenchSql.ColumnExistsAsync(connection, transaction, definition.MasterTable, "AMOUNT_TAX", token)
-            || !await WorkbenchSql.ColumnExistsAsync(connection, transaction, detailTable, "AMOUNT", token)
-            || await WorkbenchSql.ColumnExistsAsync(connection, transaction, detailTable, "AMOUNT_TAX", token)
-            || await WorkbenchSql.ColumnExistsAsync(connection, transaction, detailTable, "TAX_SUM", token))
+        if (!await WorkbenchSql.ColumnExistsAsync(connection, transaction, definition.MasterTable, "AMOUNT_TAX", token))
+        {
+            return;
+        }
+        // 无税维度：只对"有 AMOUNT 且没有 AMOUNT_TAX/TAX_SUM"的明细表生效；多明细表同口径逐表判定后合并求和。
+        var branches = new List<string>();
+        foreach (var table in detailTables)
+        {
+            if (!await WorkbenchSql.ColumnExistsAsync(connection, transaction, table.TableId, "AMOUNT", token)
+                || await WorkbenchSql.ColumnExistsAsync(connection, transaction, table.TableId, "AMOUNT_TAX", token)
+                || await WorkbenchSql.ColumnExistsAsync(connection, transaction, table.TableId, "TAX_SUM", token))
+            {
+                continue;
+            }
+            var keyColumns = DetailForeignKeyColumns(table, definition.MasterPkOrder);
+            var fk0 = keyColumns[0];
+            var fk1 = keyColumns[1];
+            if (!WorkbenchSql.Identifier.IsMatch(table.TableId)
+                || !WorkbenchSql.Identifier.IsMatch(fk0)
+                || !WorkbenchSql.Identifier.IsMatch(fk1))
+            {
+                continue;
+            }
+            branches.Add($"SELECT [{fk0}] AS [{definition.MasterPkOrder[0]}],[{fk1}] AS [{definition.MasterPkOrder[1]}],[AMOUNT] FROM dbo.[{table.TableId}]");
+        }
+        if (branches.Count == 0)
         {
             return;
         }
@@ -1602,9 +1632,11 @@ public sealed class WorkbenchCommandHandler(
             $"""
             UPDATE m SET m.[AMOUNT_TAX]=d.[AMOUNT]
             FROM dbo.[{definition.MasterTable}] m
-            INNER JOIN (SELECT [{typeColumn}],[{noColumn}],SUM([AMOUNT]) AS [AMOUNT]
-                        FROM dbo.[{detailTable}]
-                        GROUP BY [{typeColumn}],[{noColumn}]) d
+            INNER JOIN (
+                SELECT [{typeColumn}],[{noColumn}],SUM([AMOUNT]) AS [AMOUNT]
+                FROM ({string.Join(" UNION ALL ", branches)}) u
+                GROUP BY [{typeColumn}],[{noColumn}]
+            ) d
               ON m.[{typeColumn}]=d.[{typeColumn}] AND m.[{noColumn}]=d.[{noColumn}];
             """, connection, transaction);
         await command.ExecuteNonQueryAsync(token);
@@ -1622,13 +1654,13 @@ public sealed class WorkbenchCommandHandler(
         WorkbenchDefinition definition,
         CancellationToken token)
     {
-        var detailTable = EffectiveDetailTables(definition).FirstOrDefault()?.TableId;
-        if (detailTable is null || definition.MasterPkOrder.Count < 2)
+        var detailTables = EffectiveDetailTables(definition);
+        if (detailTables.Count == 0 || definition.MasterPkOrder.Count < 2)
         {
             return;
         }
         await MasterAmountRollup.ApplyAsync(connection, transaction, definition.MasterTable,
-            detailTable, definition.MasterPkOrder, keyValues: null, token);
+            detailTables, definition.MasterPkOrder, keyValues: null, token);
         if (await WorkbenchSql.ColumnExistsAsync(connection, transaction, definition.MasterTable, "PREPAY_AMOUNT", token)
             && await WorkbenchSql.ColumnExistsAsync(connection, transaction, definition.MasterTable, "AMOUNT", token))
         {

@@ -37,13 +37,23 @@ internal static class LineRequireCheck
                 var other => throw new EffectConfigException(
                     $"line-require.check.scope '{other}' 不在闭集内（DETAIL/MASTER）。"),
             };
-            var rowTable = masterScope ? plan.MasterTable : plan.DetailTable;
-            if (rowTable is null)
-                throw new EffectConfigException(masterScope
-                    ? "line-require 需要主表（模块形态不足）。"
-                    : "line-require 需要明细表（模块形态不足）。");
+            EffectDetailTable? detailTable = null;
+            string rowTable;
+            if (masterScope)
+            {
+                rowTable = plan.MasterTable
+                    ?? throw new EffectConfigException("line-require 需要主表（模块形态不足）。");
+            }
+            else
+            {
+                detailTable = plan.ResolveDetailTable(
+                    CheckSupport.OptionalDetailTable(check), $"line-require 字段 {field}");
+                rowTable = detailTable.TableId;
+            }
             var rowAlias = masterScope ? "M" : "S";
-            var documentScopeParts = CheckSupport.BuildDocumentScopeParts(plan, masterKeyValues, rowAlias);
+            var documentScopeParts = detailTable is null
+                ? CheckSupport.BuildDocumentScopeParts(plan, masterKeyValues, rowAlias)
+                : CheckSupport.BuildDetailScopeParts(plan, detailTable, masterKeyValues, rowAlias);
             var parameters = documentScopeParts.Parameters;
             var documentScope = string.Join(" AND ", documentScopeParts.Parts);
             // 触发条件二选一或并用：triggers（明细列与常量的数值比较）与 condition

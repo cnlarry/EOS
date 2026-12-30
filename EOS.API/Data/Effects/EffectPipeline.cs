@@ -293,20 +293,24 @@ public sealed class EffectPipeline(
     {
         if (plan.MasterTable is null)
             throw new EffectConfigException("两表皆空模块禁止携带条件的效果动作。");
+        var detailJoins = new List<(string Alias, EffectDetailTable Detail)>();
         var fragment = _conditions.Compile(
             condition,
-            (scope, _) => scope.ToUpperInvariant() switch
+            (scope, table) => scope.ToUpperInvariant() switch
             {
                 "MASTER" => "M",
-                "DETAIL" => "D",
+                "DETAIL" => DetailAlias(plan, table, detailJoins),
                 _ => null,
             },
             _ => true);
         var parameters = new List<EffectSqlParameter>(fragment.Parameters);
         var sql = new StringBuilder("SELECT CASE WHEN EXISTS (SELECT 1 FROM dbo.")
             .Append(EffectConditionCompiler.Identifier(plan.MasterTable)).Append(" M");
-        if (plan.DetailTable is not null)
-            sql.Append(" LEFT JOIN dbo.").Append(EffectConditionCompiler.Identifier(plan.DetailTable)).Append(" D ON 1=1");
+        foreach (var (alias, detail) in detailJoins)
+        {
+            sql.Append(" LEFT JOIN dbo.").Append(EffectConditionCompiler.Identifier(detail.TableId))
+                .Append(' ').Append(alias).Append(" ON 1=1");
+        }
         var keys = Math.Min(plan.MasterPkOrder.Count, masterKeyValues.Count);
         if (keys == 0)
             throw new EffectConfigException("条件求值缺少主表主键值，禁止无单据范围执行。");
@@ -324,6 +328,24 @@ public sealed class EffectPipeline(
         foreach (var parameter in parameters)
             command.Parameters.AddWithValue(parameter.Name, parameter.Value ?? DBNull.Value);
         return Convert.ToInt32(await command.ExecuteScalarAsync(token)) == 1;
+    }
+
+    /// <summary>
+    /// 条件里 DETAIL 域引用的明细表别名：显式 table 必须属于模块明细表；未显式给出时单表可回落，
+    /// 多明细表 fail-closed。每个被引用的表只 JOIN 一次（首个别名沿用既有 D，避免单表场景 SQL 漂移）。
+    /// </summary>
+    internal static string DetailAlias(
+        ModuleEffectPlan plan, string? table, List<(string Alias, EffectDetailTable Detail)> detailJoins)
+    {
+        var detail = plan.ResolveDetailTable(table, "动作条件");
+        for (var index = 0; index < detailJoins.Count; index++)
+        {
+            if (detailJoins[index].Detail.TableId.Equals(detail.TableId, StringComparison.OrdinalIgnoreCase))
+                return detailJoins[index].Alias;
+        }
+        var alias = detailJoins.Count == 0 ? "D" : "D" + detailJoins.Count;
+        detailJoins.Add((alias, detail));
+        return alias;
     }
 
     /// <summary>

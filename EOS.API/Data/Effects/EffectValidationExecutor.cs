@@ -73,24 +73,23 @@ public sealed class EffectValidationExecutor
         if (!rule.Params.TryGetProperty("when", out var when) || when.ValueKind != JsonValueKind.Object)
             return true;
 
+        var detailJoins = new List<(string Alias, EffectDetailTable Detail)>();
         var compiled = new EffectConditionCompiler().Compile(
             when,
-            (scope, _) => scope.ToUpperInvariant() switch
+            (scope, table) => scope.ToUpperInvariant() switch
             {
                 "MASTER" => "M",
-                // 纯主表模块的明细表可能是空串（而非 null），按"无明细表"处理。
-                "DETAIL" => string.IsNullOrWhiteSpace(plan.DetailTable)
-                    ? throw new EffectConfigException("校验 when 来源域 DETAIL 不可用（模块无明细表）。")
-                    : "D",
+                "DETAIL" => EffectPipeline.DetailAlias(plan, table, detailJoins),
                 _ => null,
             },
             _ => true,
             outerAlias: "M");
         var (documentScope, parameters) = CheckSupport.BuildDocumentScopeParts(plan, masterKeyValues, "M");
-        var from = "dbo." + EffectConditionCompiler.Identifier(plan.MasterTable!) + " M"
-            + (string.IsNullOrWhiteSpace(plan.DetailTable)
-                ? string.Empty
-                : " CROSS JOIN dbo." + EffectConditionCompiler.Identifier(plan.DetailTable) + " D");
+        var from = "dbo." + EffectConditionCompiler.Identifier(plan.MasterTable!) + " M";
+        foreach (var (alias, detail) in detailJoins)
+        {
+            from += " CROSS JOIN dbo." + EffectConditionCompiler.Identifier(detail.TableId) + " " + alias;
+        }
         var sql = "SELECT TOP 1 1 FROM " + from
             + " WHERE " + string.Join(" AND ", documentScope)
             + " AND (" + compiled.Sql + ")";

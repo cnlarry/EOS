@@ -30,8 +30,6 @@ internal static class RequireWhenReferencedCheck
     {
         if (!rule.Params.TryGetProperty("checks", out var checks) || checks.ValueKind != JsonValueKind.Array)
             throw new EffectConfigException("require-when-referenced 缺少 checks 数组。");
-        if (plan.DetailTable is null)
-            throw new EffectConfigException("require-when-referenced 需要模块明细表（模块形态不足）。");
 
         foreach (var check in checks.EnumerateArray())
         {
@@ -75,9 +73,11 @@ internal static class RequireWhenReferencedCheck
         var valueField = CheckSupport.RequiredString(check, "targetValueField", "require-when-referenced 缺少 targetValueField。");
 
         // 作用域：主表按主键参数、明细按同一单据关联——他单的历史坏引用不该拦下本次保存
+        var detail = plan.ResolveDetailTable(
+            CheckSupport.OptionalDetailTable(check), "require-when-referenced");
         var (documentScope, scopeParameters) = CheckSupport.BuildDocumentScopeParts(plan, masterKeyValues, "M");
         var scopeParts = new List<string>(documentScope);
-        scopeParts.AddRange(CheckSupport.BuildDocumentScopeParts(plan, masterKeyValues, "D").Parts);
+        scopeParts.AddRange(CheckSupport.BuildDetailScopeParts(plan, detail, masterKeyValues, "D").Parts);
 
         var target = "dbo." + EffectConditionCompiler.Identifier(targetTable);
         var sourceId = "D." + EffectConditionCompiler.Identifier(sourceField);
@@ -99,7 +99,7 @@ internal static class RequireWhenReferencedCheck
             scopeParts.Append(hasTarget).Append("(" + blank + " OR " + missingMatch + ")"));
 
         var from = "dbo." + EffectConditionCompiler.Identifier(plan.MasterTable!)
-            + " M CROSS JOIN dbo." + EffectConditionCompiler.Identifier(plan.DetailTable!) + " D";
+            + " M CROSS JOIN dbo." + EffectConditionCompiler.Identifier(detail.TableId) + " D";
         var sql = "SELECT TOP 1 1 FROM " + from + " WHERE " + predicate;
 
         // 行号：显式配 lineField 才渲染 {ROWS}，否则只给固定文案

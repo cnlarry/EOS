@@ -49,7 +49,18 @@ public sealed class EffectPlanLoader
             definition.DefinitionVersion,
             definition.MasterPkOrder,
             actions.OrderBy(item => item.Seq).ToList(),
-            rules.OrderBy(item => item.Seq).ToList());
+            rules.OrderBy(item => item.Seq).ToList(),
+            ReadDetailTables(definition));
+    }
+
+    /// <summary>从工作台定义读取模块的明细表清单（供效果计划与单据动作的条件计划共用同一处口径）。</summary>
+    public static IReadOnlyList<EffectDetailTable> ReadDetailTables(WorkbenchDefinition definition)
+    {
+        if (definition.DetailTables is { Count: > 0 } configured)
+            return configured.Select(table => new EffectDetailTable(table.TableId, table.ForeignKeyColumns)).ToList();
+        if (!string.IsNullOrWhiteSpace(definition.DetailTable))
+            return [new EffectDetailTable(definition.DetailTable!.Trim(), definition.MasterPkOrder)];
+        return [];
     }
 
     /// <summary>

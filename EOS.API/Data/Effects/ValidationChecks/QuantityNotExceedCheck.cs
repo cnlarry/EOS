@@ -74,16 +74,17 @@ internal static class QuantityNotExceedCheck
             var targetTable = check.TryGetProperty("targetTable", out var tt) && tt.ValueKind == JsonValueKind.String
                 ? tt.GetString()!.Trim()
                 : throw new EffectConfigException("qty-not-exceed.check 缺少 targetTable（fail-closed，禁止隐式推导）。");
-            var sourceTable = match[0].Source.Scope.Equals("DETAIL", StringComparison.OrdinalIgnoreCase)
-                ? plan.DetailTable
-                : plan.MasterTable;
+            EffectDetailTable? sourceDetail = match[0].Source.Scope.Equals("DETAIL", StringComparison.OrdinalIgnoreCase)
+                ? plan.ResolveDetailTable(CheckSupport.OptionalDetailTable(check), "qty-not-exceed")
+                : null;
+            var sourceTable = sourceDetail?.TableId ?? plan.MasterTable;
             if (sourceTable is null)
                 throw new EffectConfigException("qty-not-exceed 来源表不可用（模块形态不足）。");
 
             var termSqls = usageOnly
                 ? dimensions.Select(_ => "0").ToList()
                 : dimensions.Select(dimension => BuildTermSql(dimension.Terms, "S")).ToList();
-            var (documentScope, parameters) = BuildDocumentScope(plan, masterKeyValues);
+            var (documentScope, parameters) = BuildDocumentScope(plan, masterKeyValues, sourceDetail);
 
             // 聚合形态：既有实现多按单据分组求和后再比较（如"同一采购行的收料合计"）。
             // 逐行比较在"同一单据里同一引用键有多行"时会弱于旧判据（单行没超、合计已超），
@@ -449,9 +450,12 @@ internal static class QuantityNotExceedCheck
     /// </summary>
     private static (string Sql, List<EffectSqlParameter> Parameters) BuildDocumentScope(
         ModuleEffectPlan plan,
-        IReadOnlyList<string> masterKeyValues)
+        IReadOnlyList<string> masterKeyValues,
+        EffectDetailTable? detail = null)
     {
-        var (parts, parameters) = CheckSupport.BuildDocumentScopeParts(plan, masterKeyValues, "S");
+        var (parts, parameters) = detail is null
+            ? CheckSupport.BuildDocumentScopeParts(plan, masterKeyValues, "S")
+            : CheckSupport.BuildDetailScopeParts(plan, detail, masterKeyValues, "S");
         return (string.Join(" AND ", parts), parameters);
     }
 

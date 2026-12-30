@@ -92,6 +92,9 @@ public sealed record EffectValidationPlan(
     JsonElement Params,
     string? Message);
 
+/// <summary>一张参与效果/校验执行的明细表：表名 + 明细侧关联列（按主表主键顺序；空时按同名列约定）。</summary>
+public sealed record EffectDetailTable(string TableId, IReadOnlyList<string> ForeignKeyColumns);
+
 /// <summary>Fully parsed per-module effect plan used by the pipeline for one event execution.</summary>
 public sealed record ModuleEffectPlan(
     int ModuleId,
@@ -100,7 +103,41 @@ public sealed record ModuleEffectPlan(
     string? DefinitionVersion,
     IReadOnlyList<string> MasterPkOrder,
     IReadOnlyList<EffectActionPlan> Actions,
-    IReadOnlyList<EffectValidationPlan> Rules);
+    IReadOnlyList<EffectValidationPlan> Rules,
+    /// <summary>模块的全部明细表；旧构造（测试/旧快照）为 null，按 DetailTable 单表回落。</summary>
+    IReadOnlyList<EffectDetailTable>? DetailTables = null)
+{
+    /// <summary>生效的明细表清单：优先 DetailTables；为空时按 DetailTable 单表回落（关联列按同名列约定）。</summary>
+    public IReadOnlyList<EffectDetailTable> EffectiveDetailTables =>
+        DetailTables is { Count: > 0 }
+            ? DetailTables
+            : string.IsNullOrWhiteSpace(DetailTable)
+                ? []
+                : [new EffectDetailTable(DetailTable!.Trim(), MasterPkOrder)];
+
+    /// <summary>
+    /// 解析本次语句/校验作用的明细表：显式表名必须属于模块明细表（fail-closed）；
+    /// 未显式给出时仅当模块恰好有一张明细表才回落，多明细表必须显式指定，绝不静默取首表。
+    /// </summary>
+    public EffectDetailTable ResolveDetailTable(string? requested, string context)
+    {
+        var detailTables = EffectiveDetailTables;
+        var table = requested?.Trim();
+        if (!string.IsNullOrEmpty(table))
+        {
+            foreach (var item in detailTables)
+                if (item.TableId.Equals(table, StringComparison.OrdinalIgnoreCase))
+                    return item;
+            throw new EffectConfigException($"{context}：明细表 '{table}' 不属于模块 {ModuleId} 的明细表。");
+        }
+        if (detailTables.Count == 0)
+            throw new EffectConfigException($"{context} 需要明细表，但模块没有配置任何明细表（模块形态不足）。");
+        if (detailTables.Count == 1)
+            return detailTables[0];
+        throw new EffectConfigException(
+            $"{context}：模块存在多张明细表（{string.Join("、", detailTables.Select(item => item.TableId))}），必须显式指定明细表。");
+    }
+}
 
 /// <summary>
 /// Whether an action step executed, was skipped or failed. Skipped is reported separately

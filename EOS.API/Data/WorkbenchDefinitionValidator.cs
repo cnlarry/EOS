@@ -285,7 +285,8 @@ public sealed class WorkbenchDefinitionValidator(
         if (businessConfig is not null && businessConfig.Actions.Count > 0)
         {
             var physicalIssues = await EffectParamPhysicalGate.RunAsync(
-                connection, moduleId, module.MasterTable, module.DetailTable, businessConfig.Actions, token);
+                connection, moduleId, module.MasterTable, module.DetailTable, businessConfig.Actions, token,
+                module.DetailTables.Select(table => table.TableId).ToList());
             checks.Add(physicalIssues.Count == 0
                 ? new("effect_params_physical", true, "效果参数引用的表/列均存在。")
                 : new("effect_params_physical", false,

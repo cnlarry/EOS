@@ -109,11 +109,13 @@ internal static class ReferenceExistsCheck
         var fromDetail = string.Empty;
         if (usesDetail)
         {
-            if (plan.DetailTable is null)
-                throw new EffectConfigException("reference-exists 明细级断言需要模块明细表（模块形态不足）。");
-            // 明细表按约定携带主表主键列，据此把来源行限定在当前单据内；参数与主表作用域同名同值，只登记一次。
-            scopeParts.AddRange(CheckSupport.BuildDocumentScopeParts(plan, masterKeyValues, "D").Parts);
-            fromDetail = " CROSS JOIN dbo." + EffectConditionCompiler.Identifier(plan.DetailTable) + " D";
+            // 明细表可由 check / target 上的 detailTable 显式声明；未声明时单明细模块回落唯一明细表，多明细 fail-closed。
+            var requestedDetail = CheckSupport.OptionalDetailTable(check)
+                ?? targets.Select(CheckSupport.OptionalDetailTable).FirstOrDefault(name => name is not null);
+            var detail = plan.ResolveDetailTable(requestedDetail, "reference-exists");
+            // 明细表按登记关联列对齐主表主键，据此把来源行限定在当前单据内；参数与主表作用域同名同值，只登记一次。
+            scopeParts.AddRange(CheckSupport.BuildDetailScopeParts(plan, detail, masterKeyValues, "D").Parts);
+            fromDetail = " CROSS JOIN dbo." + EffectConditionCompiler.Identifier(detail.TableId) + " D";
         }
 
         var fromMaster = "dbo." + EffectConditionCompiler.Identifier(plan.MasterTable!) + " M";
