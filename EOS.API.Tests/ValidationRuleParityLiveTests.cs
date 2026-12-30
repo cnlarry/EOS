@@ -218,8 +218,6 @@ public sealed class ValidationRuleParityLiveTests
                 moduleId,
                 $"module-{moduleId}",
                 modules.TryGetValue(moduleId, out var shape) ? shape.MasterTable : string.Empty,
-                null,
-                Array.Empty<WorkbenchField>(),
                 Array.Empty<WorkbenchField>(),
                 null,
                 false,

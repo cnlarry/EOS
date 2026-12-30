@@ -84,6 +84,31 @@ public class WorkbenchDefinitionContentComparerTests
     }
 
     [Fact]
+    public void 只差已移除的首表投影键判等价_但两者字节不同()
+    {
+        // 模块定义不再写 DetailTable/DetailFields（明细唯一真相是 DetailTables）；
+        // 历史快照仍带这两个冗余键，比较器需摘掉后与新建定义判等价。
+        var stored = """
+            {"moduleId":1401,"MasterTable":"CLIENT","DetailTable":"CLIENT_CONTACT",
+             "DetailFields":[{"Key":"LINKMAN","Width":90}],
+             "DetailTables":[{"TableId":"CLIENT_CONTACT","Fields":[{"Key":"LINKMAN","Width":90}]}]}
+            """;
+        var rebuilt = """
+            {"moduleId":1401,"MasterTable":"CLIENT",
+             "DetailTables":[{"TableId":"CLIENT_CONTACT","Fields":[{"Key":"LINKMAN","Width":100}]}]}
+            """;
+
+        Assert.NotEqual(stored, rebuilt);
+        Assert.True(WorkbenchDefinitionContentComparer.AreEquivalent(stored, rebuilt));
+        // 真实明细表清单不同时仍判不等价（摘投影不能吃掉明细事实）
+        var changed = """
+            {"moduleId":1401,"MasterTable":"CLIENT",
+             "DetailTables":[{"TableId":"CLIENT_CONTACT2","Fields":[{"Key":"LINKMAN","Width":100}]}]}
+            """;
+        Assert.False(WorkbenchDefinitionContentComparer.AreEquivalent(stored, changed));
+    }
+
+    [Fact]
     public void 白名单字段的空串与缺省判等价()
     {
         var emptySpelling = Definition(

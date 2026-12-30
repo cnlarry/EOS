@@ -9,11 +9,12 @@ namespace EOS.API.Tests;
 public class EffectEngineTests
 {
     private static WorkbenchDefinition Definition(JsonElement businessActions) => new(
-        1607, "收料单", "PUR_RECEIVE_M", "PUR_RECEIVE_D",
-        Array.Empty<WorkbenchField>(), Array.Empty<WorkbenchField>(),
+        1607, "收料单", "PUR_RECEIVE_M",
+        Array.Empty<WorkbenchField>(),
         null, true, true, false, Array.Empty<string>(), string.Empty,
         HasWorkflow: false, DefinitionVersion: "module-1607-v1",
-        BusinessActions: businessActions);
+        BusinessActions: businessActions,
+        DetailTables: [TestWorkbenchDefinitions.Detail(1607, "PUR_RECEIVE_D")]);
 
     private static JsonElement ActionsJson(params string[] items) =>
         JsonDocument.Parse("[" + string.Join(",", items) + "]").RootElement.Clone();
@@ -625,10 +626,11 @@ public class ServiceEffectHandlerTests
             """[{"seq":1,"eventCode":"APPROVE_EFFECT","effectKey":"set-state","params":{"targetTable":"MOC_PRODUCE_M","stateField":"START_TAG","stateValue":1},"ops":[{"opSeq":1}]}]""")
             .RootElement.Clone();
         var definition = new WorkbenchDefinition(
-            1503, "制令", "MOC_PRODUCE_M", "MOC_PRODUCE_D",
-            Array.Empty<WorkbenchField>(), Array.Empty<WorkbenchField>(),
+            1503, "制令", "MOC_PRODUCE_M",
+            Array.Empty<WorkbenchField>(),
             null, true, true, false, Array.Empty<string>(), string.Empty,
-            HasWorkflow: false, DefinitionVersion: "module-1503-v1", BusinessActions: actions);
+            HasWorkflow: false, DefinitionVersion: "module-1503-v1", BusinessActions: actions,
+            DetailTables: [TestWorkbenchDefinitions.Detail(1503, "MOC_PRODUCE_D")]);
         var plan = loader.Load(definition);
         Assert.Empty(Assert.Single(plan.Actions).Ops);
     }
@@ -641,10 +643,11 @@ public class ServiceEffectHandlerTests
             """[{"seq":1,"eventCode":"APPROVE_EFFECT","effectKey":"inventory-move","ops":[{"opSeq":1,"opCode":"","targetTable":"","targetField":""}]}]""")
             .RootElement.Clone();
         var definition = new WorkbenchDefinition(
-            130102, "期初开帐单", "INV_OCCUR_INIT_M", "INV_OCCUR_INIT_D",
-            Array.Empty<WorkbenchField>(), Array.Empty<WorkbenchField>(),
+            130102, "期初开帐单", "INV_OCCUR_INIT_M",
+            Array.Empty<WorkbenchField>(),
             null, true, true, false, Array.Empty<string>(), string.Empty,
-            HasWorkflow: false, DefinitionVersion: "module-130102-v3", BusinessActions: actions);
+            HasWorkflow: false, DefinitionVersion: "module-130102-v3", BusinessActions: actions,
+            DetailTables: [TestWorkbenchDefinitions.Detail(130102, "INV_OCCUR_INIT_D")]);
         var plan = loader.Load(definition);
         Assert.Empty(Assert.Single(plan.Actions).Ops);
     }
@@ -716,10 +719,11 @@ public class ServiceEffectHandlerTests
             """[{"seq":3,"eventCode":"APPROVE_EFFECT","effectKey":"payment-date-calc","effectName":"账期推算","enabled":true,"failMode":"BLOCK","params":{"targetField":"PRE_RECEIVE_DATE","monthField":"ACCOUNT_MONTH","dateField":"ACCOUNT_DATE","paymentDaysFrom":"CLIENT.PAYMENT_DAY"},"reverse":{"kind":"clear-on-deapprove"},"ops":[{"opSeq":1,"opCode":"","targetTable":"","targetField":""}]}]""")
             .RootElement.Clone();
         var definition = new WorkbenchDefinition(
-            170101, "应收货款单", "COP_ACCOUNT_M", "COP_ACCOUNT_D",
-            Array.Empty<WorkbenchField>(), Array.Empty<WorkbenchField>(),
+            170101, "应收货款单", "COP_ACCOUNT_M",
+            Array.Empty<WorkbenchField>(),
             null, true, true, false, Array.Empty<string>(), string.Empty,
-            HasWorkflow: false, DefinitionVersion: "module-170101-v3", BusinessActions: actions);
+            HasWorkflow: false, DefinitionVersion: "module-170101-v3", BusinessActions: actions,
+            DetailTables: [TestWorkbenchDefinitions.Detail(170101, "COP_ACCOUNT_D")]);
         var action = Assert.Single(loader.Load(definition).Actions);
         Assert.Equal("payment-date-calc", action.EffectKey);
         Assert.Empty(action.Ops);
@@ -1051,8 +1055,8 @@ public class EffectEngineGateTests
     private static JsonElement Actions(string json) => JsonDocument.Parse(json).RootElement.Clone();
 
     private static WorkbenchDefinition DefinitionWith(JsonElement? actions) => new(
-        1607, "收料单", "PUR_RECEIVE_M", null,
-        Array.Empty<WorkbenchField>(), Array.Empty<WorkbenchField>(),
+        1607, "收料单", "PUR_RECEIVE_M",
+        Array.Empty<WorkbenchField>(),
         null, true, true, false, Array.Empty<string>(), string.Empty,
         HasWorkflow: false, BusinessActions: actions);
 

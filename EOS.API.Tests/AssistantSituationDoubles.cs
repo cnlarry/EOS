@@ -178,7 +178,7 @@ internal static class AssistantSituationDoubles
             .Select(key => new WorkbenchField(key, key, "nvarchar", 100, null, (pkOrder ?? []).Contains(key)))
             .ToArray();
         return new WorkbenchDefinition(
-            moduleId, title, $"T{moduleId}", null, fields, [], null,
+            moduleId, title, $"T{moduleId}", fields, null,
             HasAdd: true, HasEdit: true, DetailNoSave: false,
             MasterPkOrder: pkOrder ?? [], DetailNoFields: string.Empty, HasWorkflow: false);
     }

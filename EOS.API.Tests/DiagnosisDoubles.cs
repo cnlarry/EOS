@@ -46,7 +46,7 @@ internal static class DiagnosisDoubles
             .Select(key => new WorkbenchField(key, key, "nvarchar", 100, null, true))
             .ToArray();
         return new WorkbenchDefinition(
-            moduleId, title, $"T{moduleId}", null, fields, [], null,
+            moduleId, title, $"T{moduleId}", fields, null,
             HasAdd: true, HasEdit: true, DetailNoSave: false,
             MasterPkOrder: order, DetailNoFields: string.Empty, HasWorkflow: false);
     }

@@ -91,13 +91,13 @@ public sealed class AssistantDraftToolTests
     }
 
     private static WorkbenchDefinition Definition() => new(
-        1606, "客户订单", "COP_ORDER_M", null,
-        MasterFields: [], DetailFields: [], DefaultSort: null, HasAdd: true, HasEdit: true,
+        1606, "客户订单", "COP_ORDER_M",
+        MasterFields: [], DefaultSort: null, HasAdd: true, HasEdit: true,
         DetailNoSave: false, MasterPkOrder: ["ORDER_NO"], DetailNoFields: string.Empty,
         HasWorkflow: false);
 
     private static FormDefinition Form() => new(
-        1606, "客户订单", "COP_ORDER_M", null, HasAdd: true, HasEdit: true, Mode: "new",
+        1606, "客户订单", "COP_ORDER_M", HasAdd: true, HasEdit: true, Mode: "new",
         MasterFields:
         [
             Field("ORDER_NO", "订单号", readOnly: true, pk: true),

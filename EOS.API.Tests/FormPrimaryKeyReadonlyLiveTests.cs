@@ -149,8 +149,8 @@ public sealed class FormPrimaryKeyReadonlyLiveTests : IAsyncLifetime
     private static IReadOnlySet<string> Empty => new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
     private static WorkbenchDefinition Definition() => new(
-        ModuleId: ModuleId, Title: "仓库资料", MasterTable: MasterTable, DetailTable: null,
-        MasterFields: [], DetailFields: [], DefaultSort: null,
+        ModuleId: ModuleId, Title: "仓库资料", MasterTable: MasterTable,
+        MasterFields: [], DefaultSort: null,
         HasAdd: true, HasEdit: true, DetailNoSave: false,
         MasterPkOrder: ["DEPOT_ID"], DetailNoFields: "", HasWorkflow: false,
         UserId: "ADMIN", ExecTag: "A",

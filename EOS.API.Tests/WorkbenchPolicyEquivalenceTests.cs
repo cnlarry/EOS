@@ -408,12 +408,12 @@ public class WorkbenchPolicyEquivalenceTests
 
     // 定义里的路由字段已随迁移 321 删掉：基准与现行策略都只看"名单 + 权限"。
     private static WorkbenchDefinition RawDefinition() => new(
-        ModuleId, "测试模块", "T1001", null, [], [], null,
-        HasAdd: false, HasEdit: false, DetailNoSave: false,
+        ModuleId, "测试模块", "T1001", [],
+        null, HasAdd: false, HasEdit: false, DetailNoSave: false,
         MasterPkOrder: [], DetailNoFields: string.Empty, HasWorkflow: false);
 
     private static FormDefinition RawForm() => new(
-        ModuleId, "测试模块", "T1001", null,
+        ModuleId, "测试模块", "T1001",
         HasAdd: true, HasEdit: true, Mode: "view",
         MasterFields: [], DetailFields: [], MasterPkOrder: [], DetailNoFields: string.Empty, DetailDfVerify: string.Empty,
         IfCopy: true, CanDelete: true, CanApprove: true, CanDeapprove: true, CanEndCase: true, CanUnEndCase: true);

@@ -189,17 +189,18 @@ public sealed class DocumentActionRecalcAccountLiveTests : IAsyncLifetime
             },
         });
         return new WorkbenchDefinition(
-            ModuleId: ModuleId, Title: "库存盘点单", MasterTable: MasterTable, DetailTable: DetailTable,
-            MasterFields: [], DetailFields: [], DefaultSort: null, HasAdd: true, HasEdit: true, DetailNoSave: false,
+            ModuleId: ModuleId, Title: "库存盘点单", MasterTable: MasterTable,
+            MasterFields: [], DefaultSort: null, HasAdd: true, HasEdit: true, DetailNoSave: false,
             MasterPkOrder: ["CHECK_STOCK_TYPE", "CHECK_STOCK_NO"], DetailNoFields: "", HasWorkflow: false,
             UserId: TestUser,
             ExecTag: "Z",
+            DetailTables: [TestWorkbenchDefinitions.Detail(ModuleId, DetailTable)],
             FilterFieldKeys: new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "CHECK_STOCK_TYPE" },
             BusinessActions: actions);
     }
 
     private static FormDefinition Form() =>
-        new(ModuleId, "库存盘点单", MasterTable, DetailTable, true, true, "view", [], [],
+        new(ModuleId, "库存盘点单", MasterTable, true, true, "view", [], [],
             ["CHECK_STOCK_TYPE", "CHECK_STOCK_NO"], string.Empty, string.Empty);
 
     private static DocumentActionExecutor Executor()

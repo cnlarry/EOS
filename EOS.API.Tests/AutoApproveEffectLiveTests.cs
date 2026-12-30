@@ -64,7 +64,7 @@ public sealed class AutoApproveEffectLiveTests
     /// <summary>手写定义：只覆盖自动批核生效链用到的字段（表/主键/自动批核开关）。
     /// 不带业务动作 ⇒ 引擎不接管（ADR-035 的判据是"定义里有启用的效果动作"）。</summary>
     private static WorkbenchDefinition Definition(int moduleId, string masterTable, string[] pk, bool autoApprove) =>
-        new(moduleId, $"测试模块 {moduleId}", masterTable, null, [], [], null, true, true, false,
+        new(moduleId, $"测试模块 {moduleId}", masterTable, [], null, true, true, false,
             pk, string.Empty, false,
             AutoApprove: autoApprove);
 

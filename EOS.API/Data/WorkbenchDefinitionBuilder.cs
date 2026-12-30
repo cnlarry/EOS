@@ -136,7 +136,6 @@ public sealed class WorkbenchDefinitionBuilder(
         bool orderByPhysicalColumns = false)
     {
         var master = baseline.MasterTable;
-        var detail = baseline.DetailTable;
         // 能打开统一表单的模块（跨模块浏览链接只指向这些目标）：**每次装配现读**——
         // 它随模块声明 `UNIFIED_FORM_ENABLED` 变，不进快照（与 `APPROVE_ENABLED` 同口径），
         // 放在构造函数里缓存会让改完声明后链接目标仍停在进程启动时的那一份。
@@ -161,7 +160,6 @@ public sealed class WorkbenchDefinitionBuilder(
                 table.TableId, formOpenableModules, token);
             liveDetailTables.Add(table with { Fields = fields });
         }
-        var detailFields = liveDetailTables.Count > 0 ? liveDetailTables[0].Fields ?? [] : [];
         var groupExpressions = await ReadGroupExpressionsAsync(connection, moduleId, token);
         // 版式段是模块级事实，随快照冻结；历史快照没有该段时按当前配置补读（含默认推导）
         var formLayout = baseline.FormLayout ?? await FormLayoutReader.ReadAsync(
@@ -169,7 +167,6 @@ public sealed class WorkbenchDefinitionBuilder(
         return baseline with
         {
             MasterFields = masterFields,
-            DetailFields = detailFields,
             FormLayout = formLayout,
             DefaultSort = NormalizeSort(baseline.DefaultSort, master, masterFields),
             FilterFieldKeys = await ReadFilterFieldKeys(connection, master, canViewCost, canViewSecrecy, deniedMasterFields, token),
@@ -305,8 +302,7 @@ public sealed class WorkbenchDefinitionBuilder(
                 meta.ModuleId, meta.TableId, meta.SortNo, meta.Title, meta.ForeignKey, meta.ForeignKeyColumns,
                 meta.DetailNoFields, meta.DetailNoSave, meta.NotBackFields, meta.DetailImportEnabled, meta.DisplayTitle, fields));
         }
-        var detailFieldsForFirst = detailTableDefs.Count > 0 ? detailTableDefs[0].Fields ?? [] : [];
-        WorkbenchDefinition definition=new(moduleId,title,master,detail,masterFields,detailFieldsForFirst,NormalizeSort(defaultSort,master,masterFields),
+        WorkbenchDefinition definition=new(moduleId,title,master,masterFields,NormalizeSort(defaultSort,master,masterFields),
             // HasAdd/HasEdit 在这里恒为 false：它由模块声明在请求期折叠（见 WorkbenchAccessPolicy.FoldRoutes）。
             // 写成推导值会让"能不能写"多出一处可能与声明不一致的真源——迁移 355 之后只剩 MODULES 两列一处。
             false,false,detailNoSave,
@@ -328,8 +324,8 @@ public sealed class WorkbenchDefinitionBuilder(
             FormDialogWidth: FormOpenModes.IsDialog(formOpenMode) ? formDialogWidth : null,
             FormDialogHeight: FormOpenModes.IsDialog(formOpenMode) ? formDialogHeight : null,
             DetailTables: detailTableDefs);
-        logger.LogDebug("工作台定义 module={ModuleId} title={Title} master={Master} detail={Detail} masterFields={MasterFieldCount} detailFields={DetailFieldCount}",
-            moduleId,title,master,detail,definition.MasterFields.Count,definition.DetailFields.Count);
+        logger.LogDebug("工作台定义 module={ModuleId} title={Title} master={Master} detailTables={DetailTables} masterFields={MasterFieldCount} detailFields={DetailFieldCount}",
+            moduleId,title,master,detailTableDefs.Count,definition.MasterFields.Count,detailTableDefs.Sum(table => table.Fields?.Count ?? 0));
         // 版式：有版式行即定制（该表字段集完全由版式决定），无行则按字段级配置推导默认版式；
         // 一行几列随页签（MODULE_FORM_TAB.LAYOUT_COLUMNS）
         var formLayout = await FormLayoutReader.ReadAsync(
@@ -390,13 +386,7 @@ public sealed class WorkbenchDefinitionBuilder(
         // 权限过滤（上一步）→ 版式裁剪字段集 → 版式排序与属性。未定制的表原样保留，
         // 故零配置模块的字段集与顺序与改造前逐字一致。
         masterFields=FormLayoutDerivation.ApplyMasterLayout(masterFields,definition.FormLayout);
-        var detailTables = definition.DetailTables is { Count: > 0 } configuredDetailTables
-            ? configuredDetailTables
-            : definition.DetailTable is { Length: > 0 } legacyDetail
-                ? [new WorkbenchDetailTableDefinition(definition.ModuleId, legacyDetail, 10, null,
-                    string.Join(';', pkColumns), pkColumns, definition.DetailNoFields, definition.DetailNoSave,
-                    null, false, legacyDetail, definition.DetailFields)]
-                : [];
+        var detailTables = definition.DetailTables ?? [];
         var formDetailTables = new List<FormDetailTableDefinition>(detailTables.Count);
         var detailDfVerify = "";
         foreach (var detailTable in detailTables)
@@ -517,7 +507,7 @@ public sealed class WorkbenchDefinitionBuilder(
         // 明细导入开关已下沉到明细表级（MODULE_DETAIL_TABLES.DETAIL_IMPORT_ENABLED）：
         // 模块级旧字段只作旧前端/旧快照的汇总投影——任一明细表启用即为 true。
         var detailImportEnabled = formDetailTables.Any(table => table.DetailImportEnabled);
-        return new FormDefinition(definition.ModuleId,definition.Title,definition.MasterTable,definition.DetailTable,
+        return new FormDefinition(definition.ModuleId,definition.Title,definition.MasterTable,
             definition.HasAdd,definition.HasEdit,mode,masterFields,detailFields,pkColumns,definition.DetailNoFields,detailDfVerify,
             tabs,defaultValues,definition.HasWorkflow,
             definition.IfCopy,definition.SearchMaster,definition.SearchDetail,

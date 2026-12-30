@@ -114,7 +114,9 @@ public sealed class FormLayoutParityLiveTests
                     CompareKeys(mismatches, moduleId, title, "masterFields",
                         Keys(root, "MasterFields"), definition.MasterFields.Select(field => field.Key));
                     CompareKeys(mismatches, moduleId, title, "detailFields",
-                        Keys(root, "DetailFields"), definition.DetailFields.Select(field => field.Key));
+                        Keys(root, "DetailFields"),
+                        WorkbenchCommandHandler.EffectiveDetailTables(definition).FirstOrDefault()?.Fields?.Select(field => field.Key)
+                            ?? Enumerable.Empty<string>());
                     CompareValue(mismatches, moduleId, title, "formTabs",
                         root.TryGetProperty("FormTabs", out var tabs) && tabs.ValueKind == JsonValueKind.String
                             ? tabs.GetString() ?? "null" : "null",

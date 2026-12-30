@@ -452,7 +452,7 @@ internal sealed class ProduceGenSubHandler(
         Put(PreSendField, NormalizeDate(master.PreSendDate));
 
         var details = await ReadChildDetailsAsync(context, rootType, rootNo, item, token);
-        var targetDetailTable = targetDefinition.DetailTables?.FirstOrDefault()?.TableId ?? targetDefinition.DetailTable;
+        var targetDetailTable = targetDefinition.DetailTables?.FirstOrDefault()?.TableId;
         var targetDetailRows = details
             .Select(row => (IReadOnlyDictionary<string, string?>)row
                 .Where(pair => allowedDetailKeys.Contains(pair.Key))

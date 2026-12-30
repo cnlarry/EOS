@@ -273,8 +273,8 @@ public sealed class MasterFieldWriteLiveTests : IAsyncLifetime
     /// 处理器里的白名单/维护列两道闸必须在这种情形下仍然拒（WS-17 的判别性就在这）。
     /// </summary>
     private static WorkbenchDefinition Definition() =>
-        new(ModuleId: ModuleId, Title: "料件批号资料", MasterTable: MasterTable, DetailTable: null,
-            MasterFields: [], DetailFields: [], DefaultSort: null, HasAdd: false, HasEdit: true, DetailNoSave: false,
+        new(ModuleId: ModuleId, Title: "料件批号资料", MasterTable: MasterTable,
+            MasterFields: [], DefaultSort: null, HasAdd: false, HasEdit: true, DetailNoSave: false,
             MasterPkOrder: ["BATCH_NO", "PRO_NO"], DetailNoFields: "", HasWorkflow: false,
             UserId: TestUser, ExecTag: "Z",
             FilterFieldKeys: new HashSet<string>(StringComparer.OrdinalIgnoreCase),
@@ -296,7 +296,7 @@ public sealed class MasterFieldWriteLiveTests : IAsyncLifetime
             }));
 
     private static FormDefinition Form() =>
-        new(ModuleId, "料件批号资料", MasterTable, null, false, true, "view",
+        new(ModuleId, "料件批号资料", MasterTable, false, true, "view",
             [
                 Field("BATCH_NO", "批号", "nchar", primaryKey: true),
                 Field("PRO_NO", "品号", "nchar", primaryKey: true),

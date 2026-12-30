@@ -101,7 +101,7 @@ public sealed class WorkbenchCommandHandler(
             var fkColumns = DetailForeignKeyColumns(detailTable, pkColumns);
             var detailFields = tableFields.Where(field => !field.DisplayOnly && !field.IsVirtual).Select(field => field.Key).Concat(fkColumns).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
             var detailVirtual = await ResolveVirtualColumnsAsync(
-                connection, detailTable.TableId, VirtualFieldsFor(detailTable.Fields ?? definition.DetailFields, tableFields), token);
+                connection, detailTable.TableId, VirtualFieldsFor(detailTable.Fields ?? [], tableFields), token);
             var rows = await WorkbenchSql.ReadRowsAsync(
                 connection, null, detailTable.TableId, fkColumns, keyValues,
                 detailFields, detailVirtual.SelectFragments, detailVirtual.JoinFragment, token);
@@ -112,37 +112,9 @@ public sealed class WorkbenchCommandHandler(
         return new(RecordAccessStatus.Ok, new RecordBundle(current, detailBundles), flowState);
     }
 
-    /// <summary>
-    /// 模块生效的明细表清单：优先按定义里的 DetailTables（按 SORT_NO 排序）；
-    /// 旧快照只带单明细投影时按主表主键同名列合成一张，保证读取/保存路径仍按统一模型循环。
-    /// </summary>
-    internal static IReadOnlyList<WorkbenchDetailTableDefinition> EffectiveDetailTables(WorkbenchDefinition definition)
-    {
-        if (definition.DetailTables is { Count: > 0 } tables)
-        {
-            return tables;
-        }
-        if (string.IsNullOrWhiteSpace(definition.DetailTable))
-        {
-            return [];
-        }
-        return
-        [
-            new WorkbenchDetailTableDefinition(
-                definition.ModuleId,
-                definition.DetailTable,
-                10,
-                null,
-                string.Join(';', definition.MasterPkOrder),
-                definition.MasterPkOrder,
-                definition.DetailNoFields,
-                definition.DetailNoSave,
-                null,
-                false,
-                definition.DetailTable,
-                definition.DetailFields)
-        ];
-    }
+    /// <summary>模块生效的明细表清单：按定义里的 DetailTables（按 SORT_NO 排序；无明细为空列表）。</summary>
+    internal static IReadOnlyList<WorkbenchDetailTableDefinition> EffectiveDetailTables(WorkbenchDefinition definition) =>
+        definition.DetailTables is { Count: > 0 } tables ? tables : [];
 
     /// <summary>明细表承载主表主键的列清单：声明列数与主表主键列数一致时按声明，否则回落同名主键列。</summary>
     internal static IReadOnlyList<string> DetailForeignKeyColumns(
@@ -160,9 +132,7 @@ public sealed class WorkbenchCommandHandler(
                 return match.Fields;
             }
         }
-        return form.DetailTable is not null && form.DetailTable.Equals(tableId, StringComparison.OrdinalIgnoreCase)
-            ? form.DetailFields
-            : [];
+        return [];
     }
 
     /// <summary>

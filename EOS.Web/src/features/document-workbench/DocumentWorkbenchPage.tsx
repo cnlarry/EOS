@@ -38,7 +38,7 @@ import { reportListFilters, reportSelection } from '../assistant/situationSource
 interface Field { key:string; label:string; dataType:string; width:number; align:string|null; isPrimaryKey:boolean; isQueryable:boolean; headerAlign:string; format:string|null; browseUrl:string|null; browseModuleId:number|null; browseKeyFields:string[]|null; isVirtual?:boolean; cellGroup?:string|null; cellRole?:number; cellTitle?:string|null }
 /** 一张明细表的列表元数据（多明细表模型：MODULE_DETAIL_TABLES） */
 interface DetailTableMeta { tableId:string; title?:string|null; displayTitle?:string; sortNo?:number; fields:Field[] }
-interface Definition { moduleId:number; title:string; masterTable:string; detailTable?:string; masterFields:Field[]; detailFields:Field[]; detailTables?:DetailTableMeta[]; hasAdd:boolean; hasEdit:boolean; masterPkOrder:string[]; hasWorkflow:boolean; ifCopy:boolean; searchMaster:boolean; searchDetail:boolean; buttons:{action:string}[]|null; canDelete?:boolean; /** 统一表单打开方式（本页签/新页签/弹窗）+ 弹窗尺寸，见 formOpenMode.ts */ formOpenMode?:string|null; formDialogWidth?:number|null; formDialogHeight?:number|null }
+interface Definition { moduleId:number; title:string; masterTable:string; masterFields:Field[]; detailTables?:DetailTableMeta[]; hasAdd:boolean; hasEdit:boolean; masterPkOrder:string[]; hasWorkflow:boolean; ifCopy:boolean; searchMaster:boolean; searchDetail:boolean; buttons:{action:string}[]|null; canDelete?:boolean; /** 统一表单打开方式（本页签/新页签/弹窗）+ 弹窗尺寸，见 formOpenMode.ts */ formOpenMode?:string|null; formDialogWidth?:number|null; formDialogHeight?:number|null }
 interface DataResponse { items:Record<string,unknown>[]; total:number; page:number; pageSize:number }
 interface NavigationGroupDef { groupId:number; description:string; available:boolean }
 interface ColumnSetting { key:string; label:string; isVisible:boolean; order:number }
@@ -151,22 +151,17 @@ export function DocumentWorkbenchPage({ underlay = false }: { underlay?: boolean
   const pageSize=50
   // 网格渲染全部显示列：服务端下发的集合即用户选择列，截断会让选择列与网格不一致
   const master=useMemo(()=>applyFieldOrder(uniqueFields(definition.data?.masterFields??[]),columnOrderDraft.master),[definition.data,columnOrderDraft.master])
-  // 明细表清单：多明细表模型优先 detailTables；旧服务端只给单明细旧字段时合成首表
-  const detailTables=useMemo<DetailTableMeta[]>(()=>{
-    if(!definition.data)return []
-    if(definition.data.detailTables&&definition.data.detailTables.length>0)return definition.data.detailTables
-    if(definition.data.detailTable)return [{tableId:definition.data.detailTable,displayTitle:definition.data.detailTable,fields:definition.data.detailFields??[]}]
-    return []
-  },[definition.data])
+  // 明细表清单：多明细表模型唯一来源 = detailTables（无明细为空数组）
+  const detailTables=useMemo<DetailTableMeta[]>(()=>definition.data?.detailTables??[],[definition.data])
   const [activeDetailTableId,setActiveDetailTableId]=useState<string|null>(null)
   const activeDetail=useMemo(()=>detailTables.find(table=>table.tableId===activeDetailTableId)??detailTables[0]??null,[detailTables,activeDetailTableId])
   const activeDetailId=activeDetail?.tableId??null
   const detail=useMemo(()=>{
-    const fields=activeDetail?.fields??definition.data?.detailFields??[]
+    const fields=activeDetail?.fields??[]
     // 单明细沿用旧的 detail 草稿；多明细按当前明细表取各自的乐观列序
     const draft=detailTables.length<=1?columnOrderDraft.detail:(activeDetail?columnOrderDraft.detailTables[activeDetail.tableId]:null)
     return applyFieldOrder(uniqueFields(fields),draft)
-  },[activeDetail,definition.data,columnOrderDraft.detail,columnOrderDraft.detailTables,detailTables.length])
+  },[activeDetail,columnOrderDraft.detail,columnOrderDraft.detailTables,detailTables.length])
   const allowedMasterKeys=useMemo(()=>new Set(master.map(field=>field.key.toLowerCase())),[master])
   const safeSort=useMemo(()=>sort.filter(item=>allowedMasterKeys.has(item.id.toLowerCase())),[sort,allowedMasterKeys])
   const safeConditions=useMemo(()=>appliedConditions.filter(item=>allowedMasterKeys.has(item.field.toLowerCase())),[appliedConditions,allowedMasterKeys])
@@ -177,7 +172,7 @@ export function DocumentWorkbenchPage({ underlay = false }: { underlay?: boolean
     setColumnOrderDraft(current=>{
       if(!current.master&&!current.detail&&Object.keys(current.detailTables).length===0)return current
       const masterKeys=definition.data!.masterFields.map(field=>field.key)
-      const detailKeys=definition.data!.detailFields.map(field=>field.key)
+      const detailKeys=(definition.data!.detailTables?.[0]?.fields??[]).map(field=>field.key)
       const master=sameColumnOrder(current.master,masterKeys)?null:current.master
       const detail=sameColumnOrder(current.detail,detailKeys)?null:current.detail
       let detailTables=current.detailTables
@@ -276,11 +271,9 @@ export function DocumentWorkbenchPage({ underlay = false }: { underlay?: boolean
         const draftOrder=detailTables.length<=1?columnOrderDraft.detail:columnOrderDraft.detailTables[table.tableId]
         groups.push(makeGroup(id,detailTables.length>1?`子表字段（${table.tableId}）`:'子表字段',table.columns,defaults,draftOrder))
       })
-    }else if(definition.data?.detailTable){
-      groups.push(makeGroup('detail','子表字段',current.detail,columnSettings.data?.defaults.detail??[],columnOrderDraft.detail))
     }
     return groups
-  },[columnSettings.data,definition.data?.detailTable,columnOrderDraft])
+  },[columnSettings.data,columnOrderDraft])
 
   const buildListColumns=(fields:Field[],tableName:string,forDetail:boolean)=>pairFields(fields).map(({main:field,companion}):ColumnDef<Record<string,unknown>,unknown>=>{
     const pairText=(info:{value:unknown;row:Record<string,unknown>})=>{

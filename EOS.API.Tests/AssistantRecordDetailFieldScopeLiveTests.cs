@@ -133,10 +133,10 @@ public sealed class AssistantRecordDetailFieldScopeLiveTests
         Assert.NotNull(knowledge);
         // 字段集不变（只改顺序）：权限与列选择的口径没有被这条改动绕过。
         Assert.Equal(
-            display!.DetailFields.Select(field => field.Key).OrderBy(key => key, StringComparer.OrdinalIgnoreCase),
-            knowledge!.DetailFields.Select(field => field.Key).OrderBy(key => key, StringComparer.OrdinalIgnoreCase));
+            display!.DetailTables!.SelectMany(table => table.Fields).Select(field => field.Key).OrderBy(key => key, StringComparer.OrdinalIgnoreCase),
+            knowledge!.DetailTables!.SelectMany(table => table.Fields).Select(field => field.Key).OrderBy(key => key, StringComparer.OrdinalIgnoreCase));
         // 物理列序把「料号」「数量」排进每行可见的前 8 列。
-        var head = knowledge.DetailFields.Take(8).Select(field => field.Key).ToArray();
+        var head = knowledge.DetailTables!.SelectMany(table => table.Fields).Take(8).Select(field => field.Key).ToArray();
         Assert.Contains("PRO_NO", head, StringComparer.OrdinalIgnoreCase);
         Assert.Contains("QTY", head, StringComparer.OrdinalIgnoreCase);
     }

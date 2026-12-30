@@ -140,8 +140,8 @@ public sealed class RecordEditConcurrencyLiveTests : IAsyncLifetime
             _connections, ConnectionString, AssistantActionTestHarness.AuditWriter(_connections));
 
     private static WorkbenchDefinition Definition() => new(
-        ModuleId: ModuleId, Title: "仓库资料", MasterTable: MasterTable, DetailTable: null,
-        MasterFields: [], DetailFields: [], DefaultSort: null,
+        ModuleId: ModuleId, Title: "仓库资料", MasterTable: MasterTable,
+        MasterFields: [], DefaultSort: null,
         HasAdd: true, HasEdit: true, DetailNoSave: false,
         MasterPkOrder: ["DEPOT_ID"], DetailNoFields: "", HasWorkflow: false,
         UserId: TestUser, ExecTag: "A",
@@ -149,7 +149,7 @@ public sealed class RecordEditConcurrencyLiveTests : IAsyncLifetime
 
     /// <summary>与模块 110306 的编辑态表单同形：可写列就是这几个（归属/生命周期系统列在编辑态不进表单）。</summary>
     private static FormDefinition Form() => new(
-        ModuleId, "仓库资料", MasterTable, null, true, true, "edit",
+        ModuleId, "仓库资料", MasterTable, true, true, "edit",
         [
             Field("DEPOT_ID", "库位", "nvarchar", primaryKey: true, required: true),
             Field("DEPOT_NAME", "库别", "nvarchar"),

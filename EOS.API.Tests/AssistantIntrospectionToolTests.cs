@@ -84,10 +84,14 @@ public sealed class AssistantIntrospectionToolTests
         DenyModiDetailFields: new HashSet<string>(), DataFilter: string.Empty, ExecuteTag: "A");
 
     private static WorkbenchDefinition Definition(int moduleId, string title) => new(
-        moduleId, title, "MASTER_TABLE", "DETAIL_TABLE",
+        moduleId, title, "MASTER_TABLE",
         [new WorkbenchField("DOC_NO", "单号", "nvarchar", 100, null, true)],
-        [new WorkbenchField("QTY", "数量", "decimal", 80, null, false)],
-        null, false, false, false, ["DOC_NO"], string.Empty, false);
+        null, false, false, false, ["DOC_NO"], string.Empty, false,
+        DetailTables:
+        [
+            TestWorkbenchDefinitions.Detail(moduleId, "DETAIL_TABLE",
+                [new WorkbenchField("QTY", "数量", "decimal", 80, null, false)]),
+        ]);
 
     [Fact]
     public async Task ListModules_ReturnsOnlyBrowsableWorkbenchModules()

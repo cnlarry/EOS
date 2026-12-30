@@ -61,7 +61,7 @@ public sealed class ReferenceLookupGateway(
         }
 
         var (definition, form, rights) = (access.Value.Definition, access.Value.Form, access.Value.Rights);
-        // 字段归属表：主表优先；多明细表按表找字段（旧单明细回落首表投影），选择器来源按该表查询
+        // 字段归属表：主表优先；多明细表按表找字段（表单无按表清单时回退 DetailFields，并以模块首张明细表定位），选择器来源按该表查询
         var field = form.MasterFields.FirstOrDefault(item => item.Key.Equals(fieldKey, StringComparison.OrdinalIgnoreCase));
         var targetTable = definition.MasterTable;
         if (field is null)
@@ -82,7 +82,11 @@ public sealed class ReferenceLookupGateway(
             {
                 field = form.DetailFields.FirstOrDefault(item =>
                     item.Key.Equals(fieldKey, StringComparison.OrdinalIgnoreCase));
-                if (field is not null) targetTable = definition.DetailTable ?? definition.MasterTable;
+                if (field is not null)
+                {
+                    targetTable = WorkbenchCommandHandler.EffectiveDetailTables(definition).FirstOrDefault()?.TableId
+                        ?? definition.MasterTable;
+                }
             }
         }
         if (field is null)

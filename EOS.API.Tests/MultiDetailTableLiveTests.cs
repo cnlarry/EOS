@@ -7,7 +7,7 @@ namespace EOS.API.Tests;
 
 /// <summary>
 /// 多明细表模型 P2 的核心读写形态：定义里的 DetailTables 清单驱动读取按表分区，
-/// 关联列以 FOREIGN_KEY 声明的明细侧列清单为准，旧快照缺失 DetailTables 时按单明细投影回落。
+/// 关联列以 FOREIGN_KEY 声明的明细侧列清单为准。
 /// </summary>
 [Collection("live-database")]
 public sealed class MultiDetailTableLiveTests
@@ -20,7 +20,7 @@ public sealed class MultiDetailTableLiveTests
 
     private static WorkbenchDefinition MultiDefinition(string masterTable, params WorkbenchDetailTableDefinition[] tables) => new(
         ModuleId: 1, Title: "多明细读验证", MasterTable: masterTable,
-        DetailTable: tables.Length > 0 ? tables[0].TableId : null, MasterFields: [], DetailFields: [],
+        MasterFields: [],
         DefaultSort: null, HasAdd: false, HasEdit: false, DetailNoSave: false,
         MasterPkOrder: ["DEPOT_ID"], DetailNoFields: "", HasWorkflow: false,
         UserId: "ADMIN", ExecTag: "A",
@@ -28,29 +28,14 @@ public sealed class MultiDetailTableLiveTests
         DetailTables: tables);
 
     [Fact]
-    public void 生效明细表_优先声明_旧快照回落单明细投影()
+    public void 生效明细表_按声明顺序返回()
     {
         var first = new WorkbenchDetailTableDefinition(1, "D1", 10, "页签一", "FK1", ["FK1"], "PRO_NO", true, null, false, "D1");
         var second = new WorkbenchDetailTableDefinition(1, "D2", 20, "页签二", "FK2", ["FK2"], null, false, null, true, "D2");
         var effective = WorkbenchCommandHandler.EffectiveDetailTables(MultiDefinition("M", first, second));
         Assert.Equal(2, effective.Count);
         Assert.Equal(["D1", "D2"], effective.Select(table => table.TableId).ToArray());
-
-        // 旧快照只有模块级单明细投影：按主表主键同名列合成一张明细表
-        var legacy = new WorkbenchDefinition(
-            ModuleId: 1, Title: "旧快照", MasterTable: "M", DetailTable: "LEGACY_D",
-            MasterFields: [], DetailFields: [new WorkbenchField("PRO_NO", "料号", "nvarchar", 80, null, true)],
-            DefaultSort: null, HasAdd: true, HasEdit: true, DetailNoSave: true,
-            MasterPkOrder: ["PRO_NO", "EDITION"], DetailNoFields: "PRO_NO", HasWorkflow: false,
-            UserId: "ADMIN", ExecTag: "A",
-            FilterFieldKeys: new HashSet<string>(StringComparer.OrdinalIgnoreCase));
-        var legacyTables = WorkbenchCommandHandler.EffectiveDetailTables(legacy);
-        var legacyTable = Assert.Single(legacyTables);
-        Assert.Equal("LEGACY_D", legacyTable.TableId);
-        Assert.Equal(["PRO_NO", "EDITION"], legacyTable.ForeignKeyColumns);
-        Assert.True(legacyTable.DetailNoSave);
-        Assert.Equal("PRO_NO", legacyTable.DetailNoFields);
-        Assert.Single(legacyTable.Fields!);
+        Assert.Empty(WorkbenchCommandHandler.EffectiveDetailTables(MultiDefinition("M")));
     }
 
     [Fact]
@@ -63,7 +48,7 @@ public sealed class MultiDetailTableLiveTests
         Assert.Equal(["PK1", "PK2"], WorkbenchCommandHandler.DetailForeignKeyColumns(mismatched, ["PK1", "PK2"]));
 
         var fields = new[] { Field("COL1", "列一") };
-        var form = new FormDefinition(1, "t", "M", "D1", false, false, "view", [], fields,
+        var form = new FormDefinition(1, "t", "M", false, false, "view", [], fields,
             ["PK1", "PK2"], "", "",
             DetailTables:
             [
@@ -105,7 +90,7 @@ public sealed class MultiDetailTableLiveTests
         var definition = MultiDefinition("DEPOT", locationTable, productTable);
         var locationFields = new[] { Field("DEPOT_ID", "库别", primaryKey: true), Field("LOCATION_NO", "库位") };
         var productFields = new[] { Field("DEPOT_ID", "库别", primaryKey: true), Field("PRO_NO", "料号") };
-        var form = new FormDefinition(1, "t", "DEPOT", "DEPOT_LOCATION", false, false, "view", [], locationFields,
+        var form = new FormDefinition(1, "t", "DEPOT", false, false, "view", [], locationFields,
             ["DEPOT_ID"], "", "",
             DetailTables:
             [

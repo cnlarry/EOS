@@ -70,10 +70,8 @@ internal sealed class GenerateAdjustmentHandler(
     public async Task<DocumentActionResult> ExecuteAsync(DocumentActionContext context, CancellationToken token)
     {
         var source = context.Definition;
-        if (source.DetailTable is null)
-        {
-            throw new InvalidOperationException("该模块没有明细表，无法按差异生成调整单。");
-        }
+        var sourceDetailTable = WorkbenchCommandHandler.EffectiveDetailTables(source).FirstOrDefault()?.TableId
+            ?? throw new InvalidOperationException("该模块没有明细表，无法按差异生成调整单。");
 
         var q = ServiceEffectSql.Q;
         var columns = await new EffectPhysicalColumns().LoadAsync(context.Connection, token, context.Transaction);
@@ -81,9 +79,9 @@ internal sealed class GenerateAdjustmentHandler(
                  {
                      (source.MasterTable, CountDateField), (source.MasterTable, AdjustTypeField),
                      (source.MasterTable, AdjustNoField), (source.MasterTable, FinishedTagField),
-                     (source.DetailTable, ProductField), (source.DetailTable, DepotField),
-                     (source.DetailTable, LocationField), (source.DetailTable, BatchField),
-                     (source.DetailTable, AccountQtyField), (source.DetailTable, CheckedQtyField),
+                     (sourceDetailTable, ProductField), (sourceDetailTable, DepotField),
+                     (sourceDetailTable, LocationField), (sourceDetailTable, BatchField),
+                     (sourceDetailTable, AccountQtyField), (sourceDetailTable, CheckedQtyField),
                  })
         {
             if (!columns.Contains(table + "." + column))
@@ -146,7 +144,7 @@ internal sealed class GenerateAdjustmentHandler(
             .Where(field => !field.IsVirtual)
             .Select(field => field.Key)
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
-        var targetDetailTable = targetDefinition.DetailTables?.FirstOrDefault()?.TableId ?? targetDefinition.DetailTable;
+        var targetDetailTable = targetDefinition.DetailTables?.FirstOrDefault()?.TableId;
         var targetDetailRows = differences
             .Select(row => (IReadOnlyDictionary<string, string?>)row.Values
                 .Where(pair => allowedDetailKeys.Contains(pair.Key))
@@ -244,7 +242,8 @@ internal sealed class GenerateAdjustmentHandler(
     {
         var q = ServiceEffectSql.Q;
         var definition = context.Definition;
-        var detailTable = definition.DetailTable!;
+        var detailTable = WorkbenchCommandHandler.EffectiveDetailTables(definition).FirstOrDefault()?.TableId
+            ?? throw new InvalidOperationException("该模块没有明细表，无法读取盘点差异。");
         var keyFilter = string.Join(" AND ", definition.MasterPkOrder.Select((column, index) => $"d.{q(column)}=@k{index}"));
         await using var command = new SqlCommand(
             $"""

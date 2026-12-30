@@ -79,7 +79,7 @@ public sealed class RuntimeRequiredDetailColumnsLiveTests
             var definition = await builder.GetDefinitionAsync(ModuleId, TestUserId, "Z", true, true,
                 empty, empty, CancellationToken.None);
             Assert.NotNull(definition);
-            Assert.Equal(DetailTable, definition!.DetailTable);
+            Assert.Equal(DetailTable, Assert.Single(definition!.DetailTables!).TableId);
 
             var form = await builder.GetFormDefinitionAsync(definition, TestUserId, "new", true, true,
                 empty, empty, empty, empty, empty, empty, CancellationToken.None);

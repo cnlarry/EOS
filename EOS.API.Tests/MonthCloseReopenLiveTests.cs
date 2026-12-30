@@ -175,7 +175,7 @@ public sealed class MonthCloseReopenLiveTests
     /// 本用例验的是批核/解批这条链与审计，效果链另有专门用例。
     /// </summary>
     private static WorkbenchDefinition Definition() =>
-        new(1304, "测试模块 1304", MasterTable, null, [], [], null, true, true, false,
+        new(1304, "测试模块 1304", MasterTable, [], null, true, true, false,
             ["MONTH_TYPE", "MONTH_NO"], string.Empty, false);
 
     private static async Task SeedAsync(SqlConnection connection, SqlTransaction transaction) =>

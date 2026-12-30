@@ -35,7 +35,7 @@ public sealed class AssistantRecordHistoryToolTests
         DataFilter: dataFilter, ExecuteTag: "A");
 
     private static WorkbenchDefinition Definition(params string[] pkOrder) => new(
-        ModuleId, "产品BOM表", "BOM_STRU_M", null, [], [], null,
+        ModuleId, "产品BOM表", "BOM_STRU_M", [], null,
         HasAdd: false, HasEdit: false, DetailNoSave: false,
         MasterPkOrder: pkOrder.Length > 0 ? pkOrder : [Key],
         DetailNoFields: string.Empty, HasWorkflow: false);

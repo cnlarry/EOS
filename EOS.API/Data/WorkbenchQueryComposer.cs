@@ -59,7 +59,7 @@ public sealed class WorkbenchQueryComposer(
             }
         }
         var table = detail ? detailMeta!.TableId : definition.MasterTable;
-        var fields = detail ? (detailMeta!.Fields ?? definition.DetailFields) : definition.MasterFields;
+        var fields = detail ? (detailMeta!.Fields ?? []) : definition.MasterFields;
         page = Math.Max(1, page);
         pageSize = detail ? PageWindow.NormalizeDetailPageSize(pageSize) : PageWindow.NormalizePageSize(pageSize);
         if (table is null || fields.Count == 0)

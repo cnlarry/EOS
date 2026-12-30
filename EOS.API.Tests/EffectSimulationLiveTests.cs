@@ -457,7 +457,7 @@ public sealed class EffectSimulationLiveTests
         var candidate = await FindCandidateAsync(connection, token);
         // 未实现的服务效果键：走到它必然抛错，且按 BLOCK 语义中断链路。
         var definition = new WorkbenchDefinition(
-            candidate.ModuleId, $"测试模块 {candidate.ModuleId}", candidate.MasterTable, null, [], [], null,
+            candidate.ModuleId, $"测试模块 {candidate.ModuleId}", candidate.MasterTable, [], null,
             true, true, false, candidate.PkColumns, string.Empty, false,
             BusinessActions: JsonSerializer.SerializeToElement(new object[]
             {
@@ -706,7 +706,7 @@ public sealed class EffectSimulationLiveTests
 
     private static WorkbenchDefinition Definition(
         int moduleId, string masterTable, IReadOnlyList<string> pk, bool autoApprove, bool withAction = false) =>
-        new(moduleId, $"测试模块 {moduleId}", masterTable, null, [], [], null, true, true, false,
+        new(moduleId, $"测试模块 {moduleId}", masterTable, [], null, true, true, false,
             pk, string.Empty, false,
             AutoApprove: autoApprove,
             // ADR-035：引擎接管的判据是"定义里有启用且接在效果链上的动作"，不再有 effectEngine 段；

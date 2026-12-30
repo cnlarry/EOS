@@ -72,7 +72,7 @@ public sealed class ModuleBriefProviderTests
         DenyModiDetailFields: new HashSet<string>(), DataFilter: string.Empty, ExecuteTag: "A");
 
     private static WorkbenchDefinition Definition() => new(
-        1606, "采购单", "PUR_PURCHASE_M", "PUR_PURCHASE_D",
+        1606, "采购单", "PUR_PURCHASE_M",
         MasterFields:
         [
             new("PURCHASE_NO", "采购单号", "nvarchar", 100, "left", IsPrimaryKey: true),
@@ -80,13 +80,16 @@ public sealed class ModuleBriefProviderTests
             new("REMARK", "备注", "nvarchar", 100, "left", IsPrimaryKey: false),
             new("HIDDEN", "隐藏字段", "nvarchar", 100, "left", IsPrimaryKey: false, IsVisible: false),
         ],
-        DetailFields:
-        [
-            new("PRO_NO", "料号", "nvarchar", 100, "left", IsPrimaryKey: false),
-            new("QTY", "数量", "decimal", 100, "right", IsPrimaryKey: false),
-        ],
         DefaultSort: null, HasAdd: true, HasEdit: true, DetailNoSave: false,
-        MasterPkOrder: ["PURCHASE_NO"], DetailNoFields: string.Empty, HasWorkflow: false);
+        MasterPkOrder: ["PURCHASE_NO"], DetailNoFields: string.Empty, HasWorkflow: false,
+        DetailTables:
+        [
+            TestWorkbenchDefinitions.Detail(1606, "PUR_PURCHASE_D",
+            [
+                new("PRO_NO", "料号", "nvarchar", 100, "left", IsPrimaryKey: false),
+                new("QTY", "数量", "decimal", 100, "right", IsPrimaryKey: false),
+            ]),
+        ]);
 
     private static ModuleBriefProvider Provider(bool canBrowse = true, int maxFields = 24)
     {

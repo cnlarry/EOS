@@ -108,7 +108,7 @@ public sealed class GetRecordDetailTool(
 
             if (detailTables.Count == 1)
             {
-                var fields = detailTables[0].Fields ?? definition.DetailFields;
+                var fields = detailTables[0].Fields ?? [];
                 if (fields.Count > 0)
                 {
                     details = await gateway.GetDetailRowsAsync(
@@ -172,7 +172,8 @@ public sealed class GetRecordDetailTool(
 
         if (details is not null)
         {
-            AppendDetailBlock(sb, definition.DetailFields, details, limits, "明细");
+            var singleDetailFields = WorkbenchCommandHandler.EffectiveDetailTables(definition).FirstOrDefault()?.Fields ?? [];
+            AppendDetailBlock(sb, singleDetailFields, details, limits, "明细");
         }
 
         if (detailTables is { Count: > 0 })

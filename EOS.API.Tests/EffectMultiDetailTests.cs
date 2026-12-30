@@ -13,8 +13,8 @@ namespace EOS.API.Tests;
 public class EffectMultiDetailTests
 {
     private static WorkbenchDefinition MultiDefinition(JsonElement? actions = null) => new(
-        1607, "多明细单据", "DOC_M", null,
-        Array.Empty<WorkbenchField>(), Array.Empty<WorkbenchField>(),
+        1607, "多明细单据", "DOC_M",
+        Array.Empty<WorkbenchField>(),
         null, true, true, false, ["DOC_TYPE", "DOC_NO"], string.Empty,
         HasWorkflow: false, DefinitionVersion: "v1", BusinessActions: actions,
         DetailTables:
@@ -34,7 +34,7 @@ public class EffectMultiDetailTests
         ]);
 
     [Fact]
-    public void Loader_读取全部明细表_旧定义回落单表()
+    public void Loader_读取全部明细表_无明细表定义不给表()
     {
         var loader = new EffectPlanLoader();
         var multi = loader.Load(MultiDefinition());
@@ -42,9 +42,8 @@ public class EffectMultiDetailTests
         Assert.Equal("DOC_D2", multi.EffectiveDetailTables[1].TableId);
         Assert.Equal(["FK_TYPE", "FK_NO"], multi.EffectiveDetailTables[1].ForeignKeyColumns);
 
-        var legacy = loader.Load(MultiDefinition() with { DetailTables = null, DetailTable = "DOC_D1" });
-        var table = Assert.Single(legacy.EffectiveDetailTables);
-        Assert.Equal("DOC_D1", table.TableId);
+        var withoutDetails = loader.Load(MultiDefinition() with { DetailTables = null });
+        Assert.Empty(withoutDetails.EffectiveDetailTables);
     }
 
     [Fact]

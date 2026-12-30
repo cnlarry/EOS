@@ -178,10 +178,11 @@ public sealed class DocumentActionContractTests
     }
 
     private static WorkbenchDefinition Definition(JsonElement? actions) =>
-        new(ModuleId: 130101, Title: "库存盘点单", MasterTable: "INV_CHECK_STOCK_M", DetailTable: "INV_CHECK_STOCK_D",
-            MasterFields: [], DetailFields: [], DefaultSort: null, HasAdd: true, HasEdit: true, DetailNoSave: false,
+        new(ModuleId: 130101, Title: "库存盘点单", MasterTable: "INV_CHECK_STOCK_M",
+            MasterFields: [], DefaultSort: null, HasAdd: true, HasEdit: true, DetailNoSave: false,
             MasterPkOrder: ["CHECK_NO"], DetailNoFields: "", HasWorkflow: false,
-            BusinessActions: actions);
+            BusinessActions: actions,
+            DetailTables: [TestWorkbenchDefinitions.Detail(130101, "INV_CHECK_STOCK_D")]);
 
     [Fact]
     public void EffectPlanLoader_SkipsManualRows_ButKeepsEffectRows()

@@ -98,6 +98,12 @@ public static class WorkbenchDefinitionContentComparer
         // `effectEngine` 段不再参与执行（ADR-035）：新发布的定义不再写出它，历史快照里可能还留着，
         // 两者的"内容"对运行期而言相同——故比较前直接摘掉，避免删段被当成配置变更而升版本。
         definition.Remove("effectEngine");
+        // 首表投影（DetailTable / DetailFields）已从模型移除：明细的唯一真相是 DetailTables。
+        // 历史快照里仍留着这两个冗余键，摘掉后才能与按新模型重建的定义判等价。
+        foreach (var legacy in new[] { "DetailTable", "detailTable", "DetailFields", "detailFields" })
+        {
+            definition.Remove(legacy);
+        }
         // 同一个退役动作还带走了一个**漏进快照的计算属性** `EffectEngineEnabled`（只读 getter，没有
         // [JsonIgnore]，默认选项会把它序列化出来）。判据改推导后该属性被删除，历史快照里却仍有它——
         // 不摘掉的话，"全库快照集体落后"这个假警报会盖住真正的静默落后（实测 261/262 条）。

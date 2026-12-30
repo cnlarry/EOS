@@ -125,8 +125,8 @@ public sealed class KnowledgeBaseTests
             bool canViewCost, bool canViewSecrecy, IReadOnlySet<string> deniedMasterFields,
             IReadOnlySet<string> deniedDetailFields, CancellationToken token) =>
             Task.FromResult<WorkbenchDefinition?>(new(
-                moduleId, "客户订单", "COP_ORDER_M", null,
-                MasterFields: [], DetailFields: [], DefaultSort: null, HasAdd: true, HasEdit: true,
+                moduleId, "客户订单", "COP_ORDER_M",
+                MasterFields: [], DefaultSort: null, HasAdd: true, HasEdit: true,
                 DetailNoSave: false, MasterPkOrder: ["ORDER_TYPE", "ORDER_NO"], DetailNoFields: string.Empty,
                 HasWorkflow: false));
 

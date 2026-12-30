@@ -21,7 +21,10 @@ public class MasterDerivedColumnFillerLiveTests
         ?? throw new InvalidOperationException("真库集成测试需要 MSSQL_ERP_CONN；未配置即失败（无连接跳过≠已验证）。");
 
     private static WorkbenchDefinition Definition(string masterTable, string? detailTable, string detailNoFields) =>
-        new(0, "test", masterTable, detailTable, [], [], null, true, true, true, [], detailNoFields, false);
+        new(0, "test", masterTable, [], null, true, true, true, [], detailNoFields, false,
+            DetailTables: detailTable is null
+                ? null
+                : [TestWorkbenchDefinitions.Detail(0, detailTable, detailNoFields: detailNoFields, detailNoSave: true)]);
 
     /// <summary>构造表单字段定义；默认只读（联动列在单据上普遍只读），要验"用户可填"时显式传 false。</summary>
     private static FormFieldDefinition Field(string key, string dataType, bool isReadonly = true) =>

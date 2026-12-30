@@ -239,7 +239,7 @@ public sealed class AssistantRecordActionService(
                 .Select(table => new DetailTableSaveRequest(table.TableId, table.Rows, table.Serials))
                 .ToList();
         }
-        var detailTableId = definition.DetailTables?.FirstOrDefault()?.TableId ?? definition.DetailTable;
+        var detailTableId = definition.DetailTables?.FirstOrDefault()?.TableId;
         return row.Details is not null && detailTableId is not null
             ? [new DetailTableSaveRequest(detailTableId, row.Details, row.DetailSerials)]
             : null;

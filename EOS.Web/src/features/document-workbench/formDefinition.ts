@@ -133,7 +133,6 @@ export interface FormDefinition {
   moduleId: number
   title: string
   masterTable: string
-  detailTable: string | null
   hasAdd: boolean
   hasEdit: boolean
   mode: 'new' | 'edit' | 'view'

@@ -13,19 +13,22 @@ namespace EOS.API.Tests;
 public sealed class AssistantRecordDetailToolTests
 {
     private static WorkbenchDefinition Definition() => new(
-        1606, "客户订单", "COP_ORDER_M", "COP_ORDER_D",
+        1606, "客户订单", "COP_ORDER_M",
         MasterFields:
         [
             new("ORDER_NO", "订单号", "nvarchar", 100, "left", IsPrimaryKey: true),
             new("REMARK", "备注", "nvarchar", 100, "left", IsPrimaryKey: false),
         ],
-        DetailFields:
-        [
-            new("PRO_NO", "料号", "nvarchar", 100, "left", IsPrimaryKey: false),
-            new("QTY", "数量", "decimal", 100, "right", IsPrimaryKey: false),
-        ],
         DefaultSort: null, HasAdd: true, HasEdit: true, DetailNoSave: false,
-        MasterPkOrder: ["ORDER_NO"], DetailNoFields: string.Empty, HasWorkflow: false);
+        MasterPkOrder: ["ORDER_NO"], DetailNoFields: string.Empty, HasWorkflow: false,
+        DetailTables:
+        [
+            TestWorkbenchDefinitions.Detail(1606, "COP_ORDER_D",
+            [
+                new("PRO_NO", "料号", "nvarchar", 100, "left", IsPrimaryKey: false),
+                new("QTY", "数量", "decimal", 100, "right", IsPrimaryKey: false),
+            ]),
+        ]);
 
     [Fact]
     public void Compress_Includes_Detail_Rows_And_Links()
@@ -78,7 +81,7 @@ public sealed class AssistantRecordDetailToolTests
         var detailTables = new[]
         {
             new GetRecordDetailTool.DetailTableRows(
-                "COP_ORDER_D", "订单明细", Definition().DetailFields,
+                "COP_ORDER_D", "订单明细", Definition().DetailTables![0].Fields,
                 new WorkbenchData(
                     [new Dictionary<string, object?> { ["SERIAL_NO"] = "1", ["PRO_NO"] = "P001", ["QTY"] = 2m }],
                     Total: 1, Page: 1, PageSize: 50)),

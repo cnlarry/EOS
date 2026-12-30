@@ -142,12 +142,16 @@ public sealed class ResolveMetricToolTests
     private static WorkbenchField Field(string key) => new(key, key, "decimal", 100, null, false);
 
     private static WorkbenchDefinition Definition() => new(
-        1405, "客户订单", "COP_ORDER_M", "COP_ORDER_D",
+        1405, "客户订单", "COP_ORDER_M",
         MasterFields: [Field("ORDER_NO"), Field("ORDER_TYPE"), Field("APPROVED"), Field("ORDER_DATE"), Field("CLIENT_ID"), Field("OWNER")],
-        DetailFields: [Field("ORDER_NO"), Field("ORDER_TYPE"), Field("SERIAL_NO"), Field("AMOUNT_TAX"), Field("AMOUNT"), Field("QTY"), Field("REBATE"), Field("PRO_NO")],
         DefaultSort: null, HasAdd: true, HasEdit: true, DetailNoSave: false,
         MasterPkOrder: ["ORDER_TYPE", "ORDER_NO"], DetailNoFields: string.Empty,
-        HasWorkflow: true, UserId: "u1", ExecTag: "A");
+        HasWorkflow: true, UserId: "u1", ExecTag: "A",
+        DetailTables:
+        [
+            TestWorkbenchDefinitions.Detail(1405, "COP_ORDER_D",
+                [Field("ORDER_NO"), Field("ORDER_TYPE"), Field("SERIAL_NO"), Field("AMOUNT_TAX"), Field("AMOUNT"), Field("QTY"), Field("REBATE"), Field("PRO_NO")]),
+        ]);
 
     private sealed class FakeWhitelist(IMetricSchemaProbe probe) : IMetricFieldWhitelist
     {
@@ -455,12 +459,16 @@ public sealed class ResolveMetricToolTests
         // 列选择（SYS_USER_COLUMN）只是显示偏好：明细字段视图里没有 AMOUNT_TAX，不代表这个人
         // 无权汇总总金额。口径白名单与字段视图分离，否则同一口径会因"谁问的"而时算得出时算不出。
         var definition = new WorkbenchDefinition(
-            1405, "客户订单", "COP_ORDER_M", "COP_ORDER_D",
+            1405, "客户订单", "COP_ORDER_M",
             MasterFields: [Field("ORDER_NO"), Field("ORDER_TYPE"), Field("APPROVED"), Field("ORDER_DATE"), Field("CLIENT_ID")],
-            DetailFields: [Field("ORDER_NO"), Field("ORDER_TYPE"), Field("SERIAL_NO"), Field("AMOUNT")],
             DefaultSort: null, HasAdd: true, HasEdit: true, DetailNoSave: false,
             MasterPkOrder: ["ORDER_TYPE", "ORDER_NO"], DetailNoFields: string.Empty,
-            HasWorkflow: true, UserId: "u1", ExecTag: "A");
+            HasWorkflow: true, UserId: "u1", ExecTag: "A",
+            DetailTables:
+            [
+                TestWorkbenchDefinitions.Detail(1405, "COP_ORDER_D",
+                    [Field("ORDER_NO"), Field("ORDER_TYPE"), Field("SERIAL_NO"), Field("AMOUNT")]),
+            ]);
         var tool = CreateTool(Metric(), [1405], definition: definition);
 
         var result = await tool.ExecuteAsync("u1", Args("""{"metric_id":"sales_amount"}"""), CancellationToken.None);
@@ -527,9 +535,9 @@ public sealed class ResolveMetricToolTests
         var gateway = new FakeSearchGateway(moduleId => moduleId switch
         {
             14989 => new WorkbenchDefinition(
-                14989, "客户未送货明细", "COP_ORDER_D", null,
+                14989, "客户未送货明细", "COP_ORDER_D",
                 MasterFields: [Field("ORDER_NO"), Field("AMOUNT_TAX")],
-                DetailFields: [], DefaultSort: null, HasAdd: false, HasEdit: false, DetailNoSave: false,
+                DefaultSort: null, HasAdd: false, HasEdit: false, DetailNoSave: false,
                 MasterPkOrder: ["ORDER_NO"], DetailNoFields: string.Empty,
                 HasWorkflow: false, UserId: "u1", ExecTag: "A"),
             _ => Definition(),
@@ -649,12 +657,12 @@ public sealed class ResolveMetricNullResultTests
         public Task<WorkbenchDefinition?> GetDefinitionAsync(int moduleId, string userId, string? execTag,
             bool canViewCost, bool canViewSecrecy, IReadOnlySet<string> deniedMasterFields,
             IReadOnlySet<string> deniedDetailFields, CancellationToken token) => Task.FromResult<WorkbenchDefinition?>(
-            new WorkbenchDefinition(1408, "库存", "INV_PRO_DEPOT", null,
+            new WorkbenchDefinition(1408, "库存", "INV_PRO_DEPOT",
                 MasterFields: [new WorkbenchField("QTY", "数量", "decimal", 100, null, false),
                     new WorkbenchField("IN_QTY", "入库", "decimal", 100, null, false),
                     new WorkbenchField("DEPOT_ID", "仓库", "nvarchar", 100, null, false),
                     new WorkbenchField("PRO_NO", "产品", "nvarchar", 100, null, false)],
-                DetailFields: [], DefaultSort: null, HasAdd: true, HasEdit: true, DetailNoSave: false,
+                DefaultSort: null, HasAdd: true, HasEdit: true, DetailNoSave: false,
                 MasterPkOrder: ["DEPOT_ID", "PRO_NO"], DetailNoFields: string.Empty,
                 HasWorkflow: false, UserId: "u1", ExecTag: "A"));
 

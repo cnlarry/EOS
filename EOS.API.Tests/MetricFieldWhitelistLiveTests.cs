@@ -78,7 +78,7 @@ public sealed class MetricFieldWhitelistLiveTests
         // 前提：该账号的列选择把明细字段收窄了（这是本用例的对照组，不是断言目标）。
         // 若这条前提不再成立（例如有人给 admin 勾上了「总金额」），说明对照样本失效，
         // 需要换一个列选择更窄的账号或换口径，而不是删掉这条断言。
-        Assert.DoesNotContain(definition!.DetailFields, field =>
+        Assert.DoesNotContain(definition!.DetailTables!.SelectMany(table => table.Fields), field =>
             string.Equals(field.Key, AggregateColumn, StringComparison.OrdinalIgnoreCase));
 
         var whitelist = new MetricFieldWhitelist(connections);

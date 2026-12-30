@@ -140,15 +140,7 @@ public sealed class DetailImportController(
                     && table.TableId.Equals(requested, StringComparison.OrdinalIgnoreCase));
             return selected is null ? null : new ImportTable(selected.TableId, selected.Fields);
         }
-        if (string.IsNullOrWhiteSpace(form.DetailTable) || !form.DetailImportEnabled)
-        {
-            return null;
-        }
-        if (requested is not null && !form.DetailTable.Equals(requested, StringComparison.OrdinalIgnoreCase))
-        {
-            return null;
-        }
-        return new ImportTable(form.DetailTable, form.DetailFields);
+        return null;
     }
 
     private sealed record ImportTable(string TableId, IReadOnlyList<FormFieldDefinition> Fields);

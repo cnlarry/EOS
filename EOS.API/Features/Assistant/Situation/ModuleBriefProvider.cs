@@ -65,7 +65,7 @@ public sealed class ModuleBriefProvider(
         AppendFields(sb, "主表关键字段", definition.MasterFields, maxFields);
         if (detailTables.Count == 1)
         {
-            var fields = detailTables[0].Fields ?? definition.DetailFields;
+            var fields = detailTables[0].Fields ?? [];
             if (fields.Count > 0)
             {
                 AppendFields(sb, "明细字段", fields, maxFields);

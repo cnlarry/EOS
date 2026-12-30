@@ -17,7 +17,6 @@ const definition = {
   moduleId: 1209,
   title: '产品版次',
   masterTable: 'PRODUCT_EDITION',
-  detailTable: 'PRODUCT_DETAIL',
   masterFields: [
     { key: 'PRO_NO', label: '产品编号', dataType: 'nvarchar', width: 120, align: 'left', isPrimaryKey: true, isQueryable: true, headerAlign: 'center', format: null, browseUrl: null, browseModuleId: null, browseKeyFields: null },
     { key: 'EDITION', label: '版次', dataType: 'nvarchar', width: 80, align: 'center', isPrimaryKey: true, isQueryable: true, headerAlign: 'center', format: null, browseUrl: null, browseModuleId: null, browseKeyFields: null },
@@ -26,6 +25,15 @@ const definition = {
   ],
   detailFields: [
     { key: 'ITEM', label: '明细项', dataType: 'nvarchar', width: 100, align: 'left', isPrimaryKey: false, isQueryable: true, headerAlign: 'center', format: null, browseUrl: null, browseModuleId: null, browseKeyFields: null },
+  ],
+  detailTables: [
+    {
+      tableId: 'PRODUCT_DETAIL',
+      displayTitle: '产品明细',
+      fields: [
+        { key: 'ITEM', label: '明细项', dataType: 'nvarchar', width: 100, align: 'left', isPrimaryKey: false, isQueryable: true, headerAlign: 'center', format: null, browseUrl: null, browseModuleId: null, browseKeyFields: null },
+      ],
+    },
   ],
   hasAdd: true,
   hasEdit: true,
@@ -70,10 +78,14 @@ const columnEditor = {
       { key: 'QTY', label: '数量', isVisible: true, order: 3 },
     ],
     detail: [{ key: 'ITEM', label: '明细项', isVisible: true, order: 1 }],
+    detailTables: [
+      { tableId: 'PRODUCT_DETAIL', columns: [{ key: 'ITEM', label: '明细项', isVisible: true, order: 1 }] },
+    ],
   },
   defaults: {
     master: [{ key: 'PRO_NO', label: '产品编号', isVisible: true, order: 1 }],
     detail: [],
+    detailTables: [{ tableId: 'PRODUCT_DETAIL', columns: [] }],
   },
 }
 
@@ -402,7 +414,7 @@ describe('DocumentWorkbenchPage', () => {
   })
 
   it('子表拖拽列头保存子表顺序，主表顺序原样带上', async () => {
-    const detailField = definition.detailFields[0]
+    const detailField = definition.detailTables[0].fields[0]
     installApiMocks({
       definition: {
         ...definition,
@@ -410,6 +422,16 @@ describe('DocumentWorkbenchPage', () => {
           { ...detailField, key: 'ITEM', label: '明细项' },
           { ...detailField, key: 'SPEC', label: '规格' },
           { ...detailField, key: 'QTY_D', label: '明细数量' },
+        ],
+        detailTables: [
+          {
+            ...definition.detailTables[0],
+            fields: [
+              { ...detailField, key: 'ITEM', label: '明细项' },
+              { ...detailField, key: 'SPEC', label: '规格' },
+              { ...detailField, key: 'QTY_D', label: '明细数量' },
+            ],
+          },
         ],
       },
     })
@@ -564,7 +586,7 @@ describe('DocumentWorkbenchPage', () => {
   })
 
   it('单表模块默认每页 50 条（滚动加载块大小）且不提供每页条数选择', async () => {
-    installApiMocks({ definition: { ...definition, detailTable: undefined } })
+    installApiMocks({ definition: { ...definition, detailTables: [] } })
     renderPage()
     await loaded()
     await waitFor(() => expect(apiClientMock.get).toHaveBeenCalledWith(
@@ -736,7 +758,7 @@ describe('DocumentWorkbenchPage', () => {
   })
 
   it('单表模块（无子表）列表区使用全高自适应修饰类', async () => {
-    installApiMocks({ definition: { ...definition, detailTable: undefined } })
+    installApiMocks({ definition: { ...definition, detailTables: [] } })
     const { container } = renderPage()
     await loaded()
     expect(container.querySelector('.erp-workbench-page')).toHaveClass('erp-workbench-single')
@@ -758,7 +780,7 @@ describe('DocumentWorkbenchPage', () => {
   })
 
   it('单表模块不渲染高度分割条', async () => {
-    installApiMocks({ definition: { ...definition, detailTable: undefined } })
+    installApiMocks({ definition: { ...definition, detailTables: [] } })
     renderPage()
     await loaded()
     expect(screen.queryByRole('separator', { name: '调整主表与明细高度' })).not.toBeInTheDocument()

@@ -14,8 +14,8 @@ public sealed class AssistantActionArgumentsTests
     private static JsonElement Args(string json) => JsonDocument.Parse(json).RootElement.Clone();
 
     private static WorkbenchDefinition MultiDefinition() => new(
-        1606, "客户订单", "COP_ORDER_M", "COP_ORDER_D",
-        MasterFields: [], DetailFields: [], DefaultSort: null, HasAdd: true, HasEdit: true,
+        1606, "客户订单", "COP_ORDER_M",
+        MasterFields: [], DefaultSort: null, HasAdd: true, HasEdit: true,
         DetailNoSave: false, MasterPkOrder: ["ORDER_NO"], DetailNoFields: string.Empty, HasWorkflow: false,
         DetailTables:
         [

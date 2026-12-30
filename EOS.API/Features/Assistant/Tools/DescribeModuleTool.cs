@@ -71,7 +71,7 @@ public sealed class DescribeModuleTool(
         {
             var table = detailTables[0];
             sb.AppendLine().Append("- 明细表：").Append(table.TableId);
-            var fields = table.Fields ?? definition.DetailFields;
+            var fields = table.Fields ?? [];
             if (fields.Count > 0)
             {
                 AppendFields(sb, "明细字段", fields, limits);

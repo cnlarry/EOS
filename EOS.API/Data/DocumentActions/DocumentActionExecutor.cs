@@ -144,9 +144,10 @@ public sealed class DocumentActionExecutor(
             // evaluated inside the transaction on the stored document state, never on what the client sent.
             if (config.Condition is { } condition)
             {
+                var conditionDetailTables = EffectPlanLoader.ReadDetailTables(definition);
                 var conditionPlan = new ModuleEffectPlan(definition.ModuleId, definition.MasterTable,
-                    definition.DetailTable, definition.DefinitionVersion, pkColumns, [], [],
-                    EffectPlanLoader.ReadDetailTables(definition));
+                    conditionDetailTables.FirstOrDefault()?.TableId, definition.DefinitionVersion, pkColumns, [], [],
+                    conditionDetailTables);
                 if (!await effectPipeline.ConditionHoldsAsync(connection, transaction, conditionPlan, condition, keyValues, token))
                 {
                     // Checked before the idempotency key is claimed, so a refused click does not burn the key.

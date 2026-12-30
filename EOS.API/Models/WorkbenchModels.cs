@@ -91,9 +91,7 @@ public sealed record WorkbenchDefinition(
     int ModuleId,
     string Title,
     string MasterTable,
-    string? DetailTable,
     IReadOnlyList<WorkbenchField> MasterFields,
-    IReadOnlyList<WorkbenchField> DetailFields,
     string? DefaultSort,
     bool HasAdd,
     bool HasEdit,
@@ -133,7 +131,7 @@ public sealed record WorkbenchDefinition(
     string? FormOpenMode = null,
     int? FormDialogWidth = null,
     int? FormDialogHeight = null,
-    /// <summary>全部明细表元数据 + 按用户过滤后的字段集（按 SORT_NO 排序）；旧快照可能为 null。</summary>
+    /// <summary>模块的全部明细表元数据 + 按用户过滤后的字段集（按 SORT_NO 排序；无明细为空列表）。</summary>
     IReadOnlyList<WorkbenchDetailTableDefinition>? DetailTables = null)
 {
 }
@@ -173,7 +171,7 @@ public sealed record FormTabDefinition(int No, string Title, int? Columns = null
 /// option is shown but cannot be picked (a tier that is not implemented yet).
 /// </summary>
 public sealed record FormOptionItem(string Value, string Label, bool Disabled = false);
-public sealed record FormDefinition(int ModuleId, string Title, string MasterTable, string? DetailTable, bool HasAdd, bool HasEdit, string Mode, IReadOnlyList<FormFieldDefinition> MasterFields, IReadOnlyList<FormFieldDefinition> DetailFields, IReadOnlyList<string> MasterPkOrder, string DetailNoFields, string DetailDfVerify, IReadOnlyList<FormTabDefinition> Tabs = default!,
+public sealed record FormDefinition(int ModuleId, string Title, string MasterTable, bool HasAdd, bool HasEdit, string Mode, IReadOnlyList<FormFieldDefinition> MasterFields, IReadOnlyList<FormFieldDefinition> DetailFields, IReadOnlyList<string> MasterPkOrder, string DetailNoFields, string DetailDfVerify, IReadOnlyList<FormTabDefinition> Tabs = default!,
     // 栅格列数**只有页签级一处真源**（`Tabs[].Columns`）：原先这里还有一个模块级兜底 `Columns`，
     // 自迁移 319 起就不存在——历史快照缺页签列数时，两侧统一按 4 列兜底（`FormLayoutDerivation.DefaultColumns`）。
     IReadOnlyDictionary<string, string> DefaultValues = default!, bool HasWorkflow = false, bool IfCopy = false, bool SearchMaster = false, bool SearchDetail = false, bool CanDelete = false, bool CanApprove = false, bool CanDeapprove = false, bool CanEndCase = false, bool CanUnEndCase = false, bool CanFileView = false, bool CanFileUpda = false, bool CanFileEdit = false, bool CanFileDele = false, bool CanAddNew = false, bool CanEdit = false, bool CanSetup = false, bool HasStatelessApprove = false, bool HasApproveCapability = false,

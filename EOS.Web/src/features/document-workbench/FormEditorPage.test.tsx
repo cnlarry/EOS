@@ -30,7 +30,6 @@ const formDefinition: FormDefinition = {
   moduleId: 1209,
   title: '产品版次',
   masterTable: 'PRODUCT_EDITION',
-  detailTable: 'PRODUCT_DETAIL',
   hasAdd: true,
   hasEdit: true,
   mode: 'new',
@@ -46,6 +45,20 @@ const formDefinition: FormDefinition = {
   // 浏览态固定区：生命周期字段不参与版式，只随 view 下发；这里给一个建立日期作代表。
   lifecycleFields: [field('CREATED_TIME', '创建时间', { dataType: 'datetime', serverFilled: true, isReadonly: true })],
   detailFields: [field('ITEM', '明细项', { isRequired: true })],
+  detailTables: [{
+    moduleId: 1209,
+    tableId: 'PRODUCT_DETAIL',
+    sortNo: 10,
+    title: null,
+    foreignKey: 'PRO_NO;EDITION',
+    foreignKeyColumns: ['PRO_NO', 'EDITION'],
+    detailNoFields: 'PRO_NO',
+    detailNoSave: false,
+    notBackFields: null,
+    detailImportEnabled: false,
+    displayTitle: '产品明细',
+    fields: [field('ITEM', '明细项', { isRequired: true })],
+  }],
   masterPkOrder: ['PRO_NO', 'EDITION'],
   detailNoFields: 'PRO_NO',
   detailDfVerify: 'ITEM',
@@ -67,6 +80,16 @@ const formDefinition: FormDefinition = {
   canFileDele: false,
   canSetup: false,
   canFormDesign: false,
+}
+
+function withDetails(form: FormDefinition, fields: FormDefinition['detailFields']): FormDefinition {
+  return {
+    ...form,
+    detailFields: fields,
+    detailTables: form.detailTables?.length
+      ? form.detailTables.map((table, index) => (index === 0 ? { ...table, fields } : table))
+      : [],
+  }
 }
 
 const recordBundle = {
@@ -138,7 +161,7 @@ function masterInputs(container: HTMLElement): HTMLInputElement[] {
 
 /** 弹窗方式的背景底图会渲染该模块的工作台列表：测试给它一份最小可用的列表定义与空数据。 */
 const underlayListDefinition = {
-  moduleId: 1209, title: '产品版次', masterTable: 'PRODUCT_EDITION', detailTable: '', masterFields: [], detailFields: [],
+  moduleId: 1209, title: '产品版次', masterTable: 'PRODUCT_EDITION', masterFields: [], detailTables: [],
   hasAdd: true, hasEdit: true, masterPkOrder: ['PRO_NO'], hasWorkflow: false, ifCopy: false, searchMaster: false,
   searchDetail: false, buttons: null, formOpenMode: 'DIALOG',
 }
@@ -875,13 +898,10 @@ describe('FormEditorPage', () => {
   })
 
   it('编辑保存时回传明细各行原有项次（行身份，服务端不再重编号）', async () => {
-    const withSerial: FormDefinition = {
-      ...formDefinition,
-      detailFields: [
-        field('SERIAL_NO', '项次', { isReadonly: true }),
-        field('ITEM', '明细项', { isRequired: true }),
-      ],
-    }
+    const withSerial: FormDefinition = withDetails(formDefinition, [
+      field('SERIAL_NO', '项次', { isReadonly: true }),
+      field('ITEM', '明细项', { isRequired: true }),
+    ])
     const bundle = {
       master: { PRO_NO: 'P1', EDITION: 'A', QTY: '10', FLAG: true },
       detailTables: [{ tableId: 'PRODUCT_DETAIL', rows: [{ SERIAL_NO: '1', ITEM: 'X1' }, { SERIAL_NO: '3', ITEM: 'X3' }] }],
@@ -973,7 +993,13 @@ describe('FormEditorPage', () => {
     // 逐键检查会把门禁变成死结——模块 3203（会计日记帐）就是这样加不出明细行的。
     apiClientMock.get.mockImplementation(async (path: string) => {
       const p = String(path)
-      if (p.includes('/form-definition')) return { ...formDefinition, detailNoFields: 'GHOST_FIELD' }
+      if (p.includes('/form-definition')) {
+        return {
+          ...formDefinition,
+          detailNoFields: 'GHOST_FIELD',
+          detailTables: formDefinition.detailTables?.map((table, index) => (index === 0 ? { ...table, detailNoFields: 'GHOST_FIELD' } : table)),
+        }
+      }
       if (p.includes('/record')) return recordBundle
       if (p.includes('/form-chooser/')) return chooserData
       throw new Error(`unexpected GET ${p}`)
@@ -989,7 +1015,13 @@ describe('FormEditorPage', () => {
   it('门禁提示只点名录入面上真实存在的字段', async () => {
     apiClientMock.get.mockImplementation(async (path: string) => {
       const p = String(path)
-      if (p.includes('/form-definition')) return { ...formDefinition, detailNoFields: 'PRO_NO;GHOST_FIELD' }
+      if (p.includes('/form-definition')) {
+        return {
+          ...formDefinition,
+          detailNoFields: 'PRO_NO;GHOST_FIELD',
+          detailTables: formDefinition.detailTables?.map((table, index) => (index === 0 ? { ...table, detailNoFields: 'PRO_NO;GHOST_FIELD' } : table)),
+        }
+      }
       if (p.includes('/record')) return recordBundle
       if (p.includes('/form-chooser/')) return chooserData
       throw new Error(`unexpected GET ${p}`)
@@ -1013,10 +1045,10 @@ describe('FormEditorPage', () => {
   })
 
   it('新增明细行预填主表同名值', async () => {
-    const withQty: FormDefinition = {
-      ...formDefinition,
-      detailFields: [field('QTY', '数量', { dataType: 'decimal' }), field('ITEM', '明细项')],
-    }
+    const withQty: FormDefinition = withDetails(formDefinition, [
+      field('QTY', '数量', { dataType: 'decimal' }),
+      field('ITEM', '明细项'),
+    ])
     apiClientMock.get.mockImplementation(async (path: string) => {
       const p = String(path)
       if (p.includes('/form-definition')) return withQty
@@ -1035,10 +1067,10 @@ describe('FormEditorPage', () => {
   })
 
   it('明细录入：Tab 走同一行、Enter 走同一列（Excel 口径）', async () => {
-    const twoFields: FormDefinition = {
-      ...formDefinition,
-      detailFields: [field('ITEM', '明细项', { isRequired: true }), field('SPEC', '规格')],
-    }
+    const twoFields: FormDefinition = withDetails(formDefinition, [
+      field('ITEM', '明细项', { isRequired: true }),
+      field('SPEC', '规格'),
+    ])
     apiClientMock.get.mockImplementation(async (path: string) => {
       const p = String(path)
       if (p.includes('/form-definition')) return twoFields
@@ -1065,10 +1097,10 @@ describe('FormEditorPage', () => {
   })
 
   it('从 Excel 粘贴一块明细：按列落位，超出末行自动补行', async () => {
-    const twoFields: FormDefinition = {
-      ...formDefinition,
-      detailFields: [field('ITEM', '明细项', { isRequired: true }), field('SPEC', '规格')],
-    }
+    const twoFields: FormDefinition = withDetails(formDefinition, [
+      field('ITEM', '明细项', { isRequired: true }),
+      field('SPEC', '规格'),
+    ])
     apiClientMock.get.mockImplementation(async (path: string) => {
       const p = String(path)
       if (p.includes('/form-definition')) return twoFields
@@ -1093,14 +1125,11 @@ describe('FormEditorPage', () => {
   it('明细数量连续输入不丢焦点', async () => {
     // 列定义里的 cell 必须是稳定身份：写成行内箭头函数时，每次渲染 React 都会把整格卸载重挂，
     // 输入框随之失焦（表现为每敲一个字符都要重新点一下）。
-    const withQty: FormDefinition = {
-      ...formDefinition,
-      detailFields: [
-        field('ITEM', '明细项'),
-        field('QTY', '数量', { dataType: 'decimal' }),
-        field('AMOUNT', '金额', { dataType: 'decimal', serverFilled: true, isReadonly: true }),
-      ],
-    }
+    const withQty: FormDefinition = withDetails(formDefinition, [
+      field('ITEM', '明细项'),
+      field('QTY', '数量', { dataType: 'decimal' }),
+      field('AMOUNT', '金额', { dataType: 'decimal', serverFilled: true, isReadonly: true }),
+    ])
     const bundle = { master: { PRO_NO: 'P1', EDITION: 'A' }, detailTables: [{ tableId: 'PRODUCT_DETAIL', rows: [{ ITEM: 'X1', QTY: '1', AMOUNT: '10' }] }] }
     apiClientMock.get.mockImplementation(async (path: string) => {
       const p = String(path)
@@ -1124,11 +1153,10 @@ describe('FormEditorPage', () => {
   })
 
   it('明细主键关联列只读（服务端持有）', async () => {
-    const withPkDetail: FormDefinition = {
-      ...formDefinition,
-      masterPkOrder: ['PRO_NO', 'EDITION'],
-      detailFields: [field('PRO_NO', '产品编号', { isPrimaryKey: true, isReadonly: true, serverFilled: true }), field('ITEM', '明细项')],
-    }
+    const withPkDetail: FormDefinition = withDetails({ ...formDefinition, masterPkOrder: ['PRO_NO', 'EDITION'] }, [
+      field('PRO_NO', '产品编号', { isPrimaryKey: true, isReadonly: true, serverFilled: true }),
+      field('ITEM', '明细项'),
+    ])
     apiClientMock.get.mockImplementation(async (path: string) => {
       const p = String(path)
       if (p.includes('/form-definition')) return withPkDetail
@@ -1157,10 +1185,10 @@ describe('FormEditorPage', () => {
   })
 
   it('明细列点击排序（升序/降序切换）', async () => {
-    const withRows: FormDefinition = {
-      ...formDefinition,
-      detailFields: [field('ITEM', '明细项'), field('QTY', '数量', { dataType: 'decimal' })],
-    }
+    const withRows: FormDefinition = withDetails(formDefinition, [
+      field('ITEM', '明细项'),
+      field('QTY', '数量', { dataType: 'decimal' }),
+    ])
     const bundle = {
       master: { PRO_NO: 'P1', EDITION: 'A' },
       detailTables: [{ tableId: 'PRODUCT_DETAIL', rows: [{ ITEM: 'B', QTY: '10' }, { ITEM: 'A', QTY: '2' }] }],
@@ -1190,10 +1218,10 @@ describe('FormEditorPage', () => {
   })
 
   it('明细排序为快照：排序后编辑行值不触发实时跳行', async () => {
-    const withRows: FormDefinition = {
-      ...formDefinition,
-      detailFields: [field('ITEM', '明细项'), field('QTY', '数量', { dataType: 'decimal' })],
-    }
+    const withRows: FormDefinition = withDetails(formDefinition, [
+      field('ITEM', '明细项'),
+      field('QTY', '数量', { dataType: 'decimal' }),
+    ])
     const bundle = {
       master: { PRO_NO: 'P1', EDITION: 'A' },
       detailTables: [{ tableId: 'PRODUCT_DETAIL', rows: [{ ITEM: 'B', QTY: '10' }, { ITEM: 'A', QTY: '2' }] }],
@@ -1284,7 +1312,7 @@ describe('FormEditorPage', () => {
     apiClientMock.get.mockImplementation(async (path: string) => {
       const p = String(path)
       if (p.includes('/form-definition')) {
-        return {
+        return withDetails({
           ...formDefinition,
           masterFields: [
             ...formDefinition.masterFields,
@@ -1292,17 +1320,16 @@ describe('FormEditorPage', () => {
             field('TAX_SUM', '税额', { dataType: 'decimal', isReadonly: true }),
             field('AMOUNT_TAX', '价税合计', { dataType: 'decimal', isReadonly: true }),
           ],
-          detailFields: [
-            field('QTY', '数量', { dataType: 'decimal' }),
-            field('PRICE', '单价', { dataType: 'decimal' }),
-            field('TAX_RATE', '税率', { dataType: 'decimal' }),
-            field('TAX_TYPE', '税型', { dataType: 'nvarchar' }),
-            field('REBATE', '折扣', { dataType: 'decimal' }),
-            field('AMOUNT', '金额', { dataType: 'decimal', isReadonly: true }),
-            field('TAX_SUM', '税额', { dataType: 'decimal', isReadonly: true }),
-            field('AMOUNT_TAX', '价税合计', { dataType: 'decimal', isReadonly: true }),
-          ],
-        }
+        }, [
+          field('QTY', '数量', { dataType: 'decimal' }),
+          field('PRICE', '单价', { dataType: 'decimal' }),
+          field('TAX_RATE', '税率', { dataType: 'decimal' }),
+          field('TAX_TYPE', '税型', { dataType: 'nvarchar' }),
+          field('REBATE', '折扣', { dataType: 'decimal' }),
+          field('AMOUNT', '金额', { dataType: 'decimal', isReadonly: true }),
+          field('TAX_SUM', '税额', { dataType: 'decimal', isReadonly: true }),
+          field('AMOUNT_TAX', '价税合计', { dataType: 'decimal', isReadonly: true }),
+        ])
       }
       throw new Error(`unexpected GET ${p}`)
     })

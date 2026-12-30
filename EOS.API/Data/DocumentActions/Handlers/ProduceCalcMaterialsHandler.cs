@@ -67,7 +67,7 @@ internal sealed class ProduceCalcMaterialsHandler : IDocumentUserAction, IDocume
     public async Task<DocumentActionResult> ExecuteAsync(DocumentActionContext context, CancellationToken token)
     {
         var definition = context.Definition;
-        if (definition.DetailTable is null)
+        if (WorkbenchCommandHandler.EffectiveDetailTables(definition).Count == 0)
         {
             throw new InvalidOperationException("该模块没有明细表，无法计算用料。");
         }

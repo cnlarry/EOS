@@ -113,8 +113,8 @@ public sealed class DocumentActionExecutorLiveTests : IAsyncLifetime
     }
 
     private static WorkbenchDefinition Definition(JsonElement? actions, string execTag = "Z") =>
-        new(ModuleId: ModuleId, Title: "仓库资料", MasterTable: MasterTable, DetailTable: null,
-            MasterFields: [], DetailFields: [], DefaultSort: null, HasAdd: true, HasEdit: true, DetailNoSave: false,
+        new(ModuleId: ModuleId, Title: "仓库资料", MasterTable: MasterTable,
+            MasterFields: [], DefaultSort: null, HasAdd: true, HasEdit: true, DetailNoSave: false,
             MasterPkOrder: ["DEPOT_ID"], DetailNoFields: "", HasWorkflow: false,
             UserId: TestUserId,
             ExecTag: execTag,
@@ -122,7 +122,7 @@ public sealed class DocumentActionExecutorLiveTests : IAsyncLifetime
             BusinessActions: actions);
 
     private static FormDefinition Form() =>
-        new(ModuleId, "仓库资料", MasterTable, null, true, true, "view", [], [], ["DEPOT_ID"], string.Empty, string.Empty);
+        new(ModuleId, "仓库资料", MasterTable, true, true, "view", [], [], ["DEPOT_ID"], string.Empty, string.Empty);
 
     private static JsonElement Actions(params object[] rows) => JsonSerializer.SerializeToElement(rows);
 

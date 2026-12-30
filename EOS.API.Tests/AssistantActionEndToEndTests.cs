@@ -243,8 +243,8 @@ public sealed class AssistantActionEndToEndTests : IAsyncLifetime
     }
 
     private static WorkbenchDefinition Definition() => new(
-        ModuleId: ModuleId, Title: "客户询价单", MasterTable: MasterTable, DetailTable: null,
-        MasterFields: [], DetailFields: [], DefaultSort: null,
+        ModuleId: ModuleId, Title: "客户询价单", MasterTable: MasterTable,
+        MasterFields: [], DefaultSort: null,
         HasAdd: true, HasEdit: true, DetailNoSave: false,
         MasterPkOrder: ["CHAFFER_TYPE", "CHAFFER_NO"], DetailNoFields: "", HasWorkflow: false,
         UserId: TestUser, ExecTag: "A",
@@ -253,7 +253,7 @@ public sealed class AssistantActionEndToEndTests : IAsyncLifetime
         BusinessRule: new ModuleBusinessRule(ModuleId, true, "CHAFFER_NO", "CHAFFER_TYPE"));
 
     private static FormDefinition Form() => new(
-        ModuleId, "客户询价单", MasterTable, null, true, true, "new",
+        ModuleId, "客户询价单", MasterTable, true, true, "new",
         [
             Field("CHAFFER_TYPE", "询价单别", "nchar", primaryKey: true),
             Field("CHAFFER_NO", "询价单号", "nchar", primaryKey: true),

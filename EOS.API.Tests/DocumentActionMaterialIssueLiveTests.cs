@@ -177,10 +177,11 @@ public sealed class DocumentActionMaterialIssueLiveTests : IAsyncLifetime
     }
 
     private static WorkbenchDefinition Definition() =>
-        new(ModuleId: ModuleId, Title: "领料单", MasterTable: MasterTable, DetailTable: DetailTable,
-            MasterFields: [], DetailFields: [], DefaultSort: null, HasAdd: true, HasEdit: true, DetailNoSave: false,
+        new(ModuleId: ModuleId, Title: "领料单", MasterTable: MasterTable,
+            MasterFields: [], DefaultSort: null, HasAdd: true, HasEdit: true, DetailNoSave: false,
             MasterPkOrder: ["GET_TYPE", "GET_NO"], DetailNoFields: string.Empty, HasWorkflow: false,
             UserId: TestUser, ExecTag: "Z",
+            DetailTables: [TestWorkbenchDefinitions.Detail(ModuleId, DetailTable)],
             FilterFieldKeys: new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "GET_TYPE" },
             BusinessActions: JsonSerializer.SerializeToElement(new object[]
             {
@@ -197,7 +198,7 @@ public sealed class DocumentActionMaterialIssueLiveTests : IAsyncLifetime
             }));
 
     private static FormDefinition Form() =>
-        new(ModuleId, "领料单", MasterTable, DetailTable, true, true, "view", [], [],
+        new(ModuleId, "领料单", MasterTable, true, true, "view", [], [],
             ["GET_TYPE", "GET_NO"], string.Empty, string.Empty);
 
     private Task<DocumentActionExecution> RunAsync(bool confirm = true) =>

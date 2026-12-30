@@ -52,7 +52,6 @@ function form(overrides: Partial<FormDefinition> = {}): FormDefinition {
     moduleId: 1606,
     title: '采购单',
     masterTable: 'PUR_PURCHASE_M',
-    detailTable: null,
     hasAdd: true,
     hasEdit: true,
     mode: 'view',

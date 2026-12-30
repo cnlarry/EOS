@@ -232,8 +232,8 @@ public sealed class InventoryFreezeActionLiveTests : IAsyncLifetime
             user ?? TestUser, "测试经办人", null, Guid.NewGuid().ToString("N"), CancellationToken.None);
 
     private static WorkbenchDefinition Definition() =>
-        new(ModuleId: ModuleId, Title: "料件库存资料", MasterTable: MasterTable, DetailTable: null,
-            MasterFields: [], DetailFields: [], DefaultSort: null, HasAdd: false, HasEdit: true, DetailNoSave: false,
+        new(ModuleId: ModuleId, Title: "料件库存资料", MasterTable: MasterTable,
+            MasterFields: [], DefaultSort: null, HasAdd: false, HasEdit: true, DetailNoSave: false,
             MasterPkOrder: [InventoryQueryService.ProductColumn, InventoryQueryService.DepotColumn,
                 InventoryQueryService.LocationColumn, InventoryQueryService.BatchColumn],
             DetailNoFields: "", HasWorkflow: false, UserId: TestUser, ExecTag: "Z",
@@ -267,7 +267,7 @@ public sealed class InventoryFreezeActionLiveTests : IAsyncLifetime
             }));
 
     private static FormDefinition Form() =>
-        new(ModuleId, "料件库存资料", MasterTable, null, false, true, "view",
+        new(ModuleId, "料件库存资料", MasterTable, false, true, "view",
             [
                 new FormFieldDefinition("PRO_NO", "料号", "nchar", 30, null, false, null, null, null, false, true,
                     false, false, null, [], true, false, false, false, false, false, 30),

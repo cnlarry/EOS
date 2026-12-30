@@ -85,10 +85,6 @@ public sealed class DocumentWorkbenchController(DocumentWorkbenchRepository repo
         {
             tables.AddRange(detailTables.Select(table => table.TableId));
         }
-        else if (definition.DetailTable is not null)
-        {
-            tables.Add(definition.DetailTable);
-        }
         var context = await numericContext.ReadAsync(tables, token);
         return Ok(new
         {
@@ -306,12 +302,12 @@ private async Task<IActionResult> RunWorkflow(int moduleId,bool approve,ApproveW
         if(!access.Allowed)access=await policy.AuthorizeFormAsync(UserId,moduleId,"edit",token);
         if(!access.Allowed)return NotFound();
         var (definition,form,rights)=(access.Value!.Definition,access.Value.Form,access.Value.Rights);
-        var detailTableIds = definition.DetailTables is { Count: > 0 } configuredDetailTables
-            ? configuredDetailTables.Select(table => table.TableId).ToArray()
-            : definition.DetailTable is { Length: > 0 } legacyDetailTable ? [legacyDetailTable] : [];
+        var detailTableIds = WorkbenchCommandHandler.EffectiveDetailTables(definition)
+            .Select(table => table.TableId)
+            .ToArray();
         var formDetailFields = form.DetailTables is { Count: > 0 } formDetailTables
             ? formDetailTables.SelectMany(table => table.Fields)
-            : form.DetailFields;
+            : [];
         var field=form.MasterFields.Concat(formDetailFields).FirstOrDefault(item=>item.Key.Equals(fieldKey,StringComparison.OrdinalIgnoreCase));
         if(field is null)return NotFound();
         // When a field has multiple chooser sources, the front end picks by serialNo; default to the first active source

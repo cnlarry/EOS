@@ -398,9 +398,7 @@ public sealed class EndcaseEffectLiveTests : IAsyncLifetime
         new(ModuleId: SourceModule,
             Title: "制令单",
             MasterTable: MasterTable,
-            DetailTable: DetailTable,
             MasterFields: [],
-            DetailFields: [],
             DefaultSort: null,
             HasAdd: true,
             HasEdit: true,
@@ -411,7 +409,8 @@ public sealed class EndcaseEffectLiveTests : IAsyncLifetime
             UserId: TestUser,
             ExecTag: "Z",
             FilterFieldKeys: new HashSet<string>(StringComparer.OrdinalIgnoreCase),
-            BusinessActions: JsonSerializer.SerializeToElement(actions));
+            BusinessActions: JsonSerializer.SerializeToElement(actions),
+            DetailTables: [TestWorkbenchDefinitions.Detail(SourceModule, DetailTable)]);
 
     // ===== 夹具与直查 =====
 
@@ -465,9 +464,7 @@ public sealed class EndcaseEffectLiveTests : IAsyncLifetime
         new(ModuleId: StockModule,
             Title: "料件库存资料",
             MasterTable: "INV_PRO_DEPOT",
-            DetailTable: null,
             MasterFields: [],
-            DetailFields: [],
             DefaultSort: null,
             HasAdd: false,
             HasEdit: true,
@@ -478,7 +475,7 @@ public sealed class EndcaseEffectLiveTests : IAsyncLifetime
             HasWorkflow: false);
 
     private static FormDefinition StockForm() =>
-        new(StockModule, "料件库存资料", "INV_PRO_DEPOT", null, false, true, "view", [], [],
+        new(StockModule, "料件库存资料", "INV_PRO_DEPOT", false, true, "view", [], [],
             [InventoryQueryService.ProductColumn, InventoryQueryService.DepotColumn,
                 InventoryQueryService.LocationColumn, InventoryQueryService.BatchColumn],
             string.Empty, string.Empty);

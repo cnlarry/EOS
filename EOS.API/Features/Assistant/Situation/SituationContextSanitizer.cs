@@ -165,7 +165,9 @@ public sealed class SituationContextSanitizer(
 
         // 成本位/保密位/禁止字段已在定义构建时剔除，故这里的键集合即"当前用户可见可写的字段"。
         var allowed = definition.MasterFields.Select(field => field.Key)
-            .Concat(definition.DetailFields.Select(field => field.Key))
+            .Concat(WorkbenchCommandHandler.EffectiveDetailTables(definition)
+                .SelectMany(table => table.Fields ?? [])
+                .Select(field => field.Key))
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
         var kept = new List<SituationDirtyField>();
         var denied = 0;

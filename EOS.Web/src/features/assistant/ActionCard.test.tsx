@@ -22,7 +22,6 @@ function formDefinition(overrides: Partial<FormDefinition> = {}): FormDefinition
     moduleId: 1403,
     title: '客户询价单',
     masterTable: 'COP_CHAFFER_M',
-    detailTable: null,
     hasAdd: true,
     hasEdit: true,
     mode: 'new',

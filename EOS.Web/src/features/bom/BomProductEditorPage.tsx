@@ -233,7 +233,7 @@ export function BomProductEditorPage() {
         for (const field of editableDetailFields) detail[field.key] = row[field.key] ?? ''
         return detail
       })
-      const detailTableId = form.detailTables?.[0]?.tableId ?? form.detailTable
+      const detailTableId = form.detailTables?.[0]?.tableId ?? ''
       const body: SaveRecordRequest = { values, idempotencyKey: newIdempotencyKey() }
       if (record) {
         // `original` 是并发快照，服务端按 `Dictionary<string,string>` 收。

@@ -83,8 +83,8 @@ public sealed class WorkbenchDefinitionPublishRebuildTests
 
         // 造一个「快照带着幽灵过滤条件」的旧基线，塞进 provider 缓存（模拟未重发布的脏快照）。
         var staleBaseline = new WorkbenchDefinition(
-            ModuleId: 180206, Title: "员工申请单", MasterTable: "HR_APPLY_M", DetailTable: "HR_APPLY_D",
-            MasterFields: [], DetailFields: [], DefaultSort: null, HasAdd: true, HasEdit: true,
+            ModuleId: 180206, Title: "员工申请单", MasterTable: "HR_APPLY_M",
+            MasterFields: [], DefaultSort: null, HasAdd: true, HasEdit: true,
             DetailNoSave: false, MasterPkOrder: ["APPLY_TYPE", "APPLY_NO"], DetailNoFields: "", HasWorkflow: false,
             ModuleFilter: "GHOST_FIELD='1'",
             UserId: "", ExecTag: "Z",

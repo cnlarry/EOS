@@ -218,10 +218,11 @@ public sealed class DocumentActionProduceGenSubLiveTests : IAsyncLifetime
     }
 
     private static WorkbenchDefinition Definition() =>
-        new(ModuleId: ModuleId, Title: "制令单", MasterTable: MasterTable, DetailTable: DetailTable,
-            MasterFields: [], DetailFields: [], DefaultSort: null, HasAdd: true, HasEdit: true, DetailNoSave: false,
+        new(ModuleId: ModuleId, Title: "制令单", MasterTable: MasterTable,
+            MasterFields: [], DefaultSort: null, HasAdd: true, HasEdit: true, DetailNoSave: false,
             MasterPkOrder: ["PRODUCE_TYPE", "PRODUCE_NO"], DetailNoFields: string.Empty, HasWorkflow: false,
             UserId: TestUser, ExecTag: "Z",
+            DetailTables: [TestWorkbenchDefinitions.Detail(ModuleId, DetailTable)],
             FilterFieldKeys: new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "PRODUCE_TYPE" },
             BusinessActions: JsonSerializer.SerializeToElement(new object[]
             {
@@ -238,7 +239,7 @@ public sealed class DocumentActionProduceGenSubLiveTests : IAsyncLifetime
             }));
 
     private static FormDefinition Form() =>
-        new(ModuleId, "制令单", MasterTable, DetailTable, true, true, "view", [], [],
+        new(ModuleId, "制令单", MasterTable, true, true, "view", [], [],
             ["PRODUCE_TYPE", "PRODUCE_NO"], string.Empty, string.Empty);
 
     private Task<DocumentActionExecution> RunAsync(bool confirm = true) =>

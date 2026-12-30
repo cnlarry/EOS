@@ -266,8 +266,8 @@ public sealed class InventoryReserveActionLiveTests : IAsyncLifetime
             NullLogger<DocumentActionExecutor>.Instance);
 
     private static WorkbenchDefinition Definition() =>
-        new(ModuleId: StockModule, Title: "料件库存资料", MasterTable: MasterTable, DetailTable: null,
-            MasterFields: [], DetailFields: [], DefaultSort: null, HasAdd: false, HasEdit: true, DetailNoSave: false,
+        new(ModuleId: StockModule, Title: "料件库存资料", MasterTable: MasterTable,
+            MasterFields: [], DefaultSort: null, HasAdd: false, HasEdit: true, DetailNoSave: false,
             MasterPkOrder: [InventoryQueryService.ProductColumn, InventoryQueryService.DepotColumn,
                 InventoryQueryService.LocationColumn, InventoryQueryService.BatchColumn],
             DetailNoFields: "", HasWorkflow: false, UserId: TestUser, ExecTag: "Z",
@@ -301,7 +301,7 @@ public sealed class InventoryReserveActionLiveTests : IAsyncLifetime
             }));
 
     private static FormDefinition Form() =>
-        new(StockModule, "料件库存资料", MasterTable, null, false, true, "view", [],
+        new(StockModule, "料件库存资料", MasterTable, false, true, "view", [],
             [], [InventoryQueryService.ProductColumn, InventoryQueryService.DepotColumn,
                 InventoryQueryService.LocationColumn, InventoryQueryService.BatchColumn],
             string.Empty, string.Empty);

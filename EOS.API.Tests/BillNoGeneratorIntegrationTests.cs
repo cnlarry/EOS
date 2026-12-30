@@ -124,7 +124,7 @@ public sealed class BillNoGeneratorIntegrationTests
             .Build();
         var connections = new DbConnectionFactory(configuration);
         var definition = new WorkbenchDefinition(
-            SyntheticModuleId, "预约测试", "T", null, [], [], null, false, false, false, [], "",
+            SyntheticModuleId, "预约测试", "T", [], null, false, false, false, [], "",
             false, BusinessRule: new ModuleBusinessRule(SyntheticModuleId, true, "BILL_NO", "BILL_TYPE"));
         try
         {

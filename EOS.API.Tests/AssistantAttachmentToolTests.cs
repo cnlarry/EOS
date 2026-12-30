@@ -34,7 +34,7 @@ public sealed class AssistantAttachmentToolTests
         DataFilter: "", ExecuteTag: "A");
 
     private static WorkbenchDefinition Definition() => new(
-        ModuleId, "送货单", "COP_SEND_M", null, [], [], null,
+        ModuleId, "送货单", "COP_SEND_M", [], null,
         HasAdd: false, HasEdit: false, DetailNoSave: false,
         MasterPkOrder: [Key], DetailNoFields: string.Empty, HasWorkflow: false);
 

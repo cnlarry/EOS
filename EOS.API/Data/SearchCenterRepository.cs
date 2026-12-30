@@ -85,8 +85,9 @@ public sealed class SearchCenterRepository(
             search2=reader.GetInt32(1)==1;
         }
         var isMaster=table.Equals(workbench.MasterTable,StringComparison.OrdinalIgnoreCase);
-        var isDetail=workbench.DetailTable is { Length: > 0 } detailTable
-            && table.Equals(detailTable,StringComparison.OrdinalIgnoreCase);
+        var detailMeta = WorkbenchCommandHandler.EffectiveDetailTables(workbench)
+            .FirstOrDefault(item => item.TableId.Equals(table, StringComparison.OrdinalIgnoreCase));
+        var isDetail=detailMeta is not null;
         if(!isMaster&&!isDetail)return null;
         if(isMaster&&!search1)return null;
         if(isDetail&&!search2)return null;
@@ -95,7 +96,8 @@ public sealed class SearchCenterRepository(
         // 可搜字段仍用 FIELDS 全集（含被隐藏的列），否则「结果列」里没法把它们加回来。
         var metas=(await ReadFieldsAsync(connection,table,canViewCost,canViewSecrecy,deniedFields,token))
             .ToDictionary(field=>field.Key,StringComparer.OrdinalIgnoreCase);
-        var display=(isMaster?workbench.MasterFields:workbench.DetailFields)
+        var displayFields = isMaster ? workbench.MasterFields : detailMeta!.Fields ?? [];
+        var display=displayFields
             .Where(field=>!field.IsVirtual&&metas.ContainsKey(field.Key))
             .Select(field=>new SearchField(field.Key,field.Label,field.DataType,
                 field.Width,field.Align,field.HeaderAlign,field.Format,
@@ -129,7 +131,11 @@ public sealed class SearchCenterRepository(
         // 先加范围再加用户条件，保证范围谓词不会被调用方参数名或空条件挤掉。
         var isDetail=!string.Equals(definition.Table,workbench.MasterTable,StringComparison.OrdinalIgnoreCase);
         // 条件/关键字/排序的字段白名单与统一工作台同一份：明细查明细字段，主表查主表字段。
-        var tableFields=isDetail?workbench.DetailFields:workbench.MasterFields;
+        var tableFields=isDetail
+            ? WorkbenchCommandHandler.EffectiveDetailTables(workbench)
+                .FirstOrDefault(item => item.TableId.Equals(definition.Table, StringComparison.OrdinalIgnoreCase))
+                ?.Fields ?? []
+            : workbench.MasterFields;
         if(isDetail)
         {
             var keyColumns=await WorkbenchSql.ResolveDetailKeyColumnsAsync(connection,workbench,definition.Table,token);

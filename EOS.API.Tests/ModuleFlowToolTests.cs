@@ -101,8 +101,8 @@ public sealed class ModuleFlowToolTests
     }
 
     private static WorkbenchDefinition Definition() => new(
-        1405, "客户订单", "COP_ORDER_M", null,
-        MasterFields: [], DetailFields: [], DefaultSort: null, HasAdd: true, HasEdit: true,
+        1405, "客户订单", "COP_ORDER_M",
+        MasterFields: [], DefaultSort: null, HasAdd: true, HasEdit: true,
         DetailNoSave: false, MasterPkOrder: ["ORDER_TYPE", "ORDER_NO"], DetailNoFields: string.Empty,
         HasWorkflow: true);
 
@@ -168,8 +168,8 @@ public sealed class ModuleFlowToolTests
     public async Task Edges_ToUnbrowsableTarget_AreHidden()
     {
         var gateway = new FakeSearchGateway(new(
-            1604, "厂商报价单", "PUR_QUOTE_M", null,
-            MasterFields: [], DetailFields: [], DefaultSort: null, HasAdd: true, HasEdit: true,
+            1604, "厂商报价单", "PUR_QUOTE_M",
+            MasterFields: [], DefaultSort: null, HasAdd: true, HasEdit: true,
             DetailNoSave: false, MasterPkOrder: ["QUOTE_TYPE", "QUOTE_NO"], DetailNoFields: string.Empty,
             HasWorkflow: true));
         var tool = new GetModuleFlowTool(gateway,
@@ -189,8 +189,8 @@ public sealed class ModuleFlowToolTests
     public async Task Edges_ToBrowsableTarget_AreShown_WithApprovalConfirm()
     {
         var gateway = new FakeSearchGateway(new(
-            1604, "厂商报价单", "PUR_QUOTE_M", null,
-            MasterFields: [], DetailFields: [], DefaultSort: null, HasAdd: true, HasEdit: true,
+            1604, "厂商报价单", "PUR_QUOTE_M",
+            MasterFields: [], DefaultSort: null, HasAdd: true, HasEdit: true,
             DetailNoSave: false, MasterPkOrder: ["QUOTE_TYPE", "QUOTE_NO"], DetailNoFields: string.Empty,
             HasWorkflow: true));
         var tool = new GetModuleFlowTool(gateway,

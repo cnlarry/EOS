@@ -46,14 +46,11 @@ internal sealed class RecalcAccountHandler : IDocumentUserAction, IDocumentActio
     public async Task<DocumentActionResult> ExecuteAsync(DocumentActionContext context, CancellationToken token)
     {
         var definition = context.Definition;
-        if (definition.DetailTable is null)
-        {
-            throw new InvalidOperationException("该模块没有明细表，无法重算账面数量。");
-        }
+        var detailTable = WorkbenchCommandHandler.EffectiveDetailTables(definition).FirstOrDefault()?.TableId
+            ?? throw new InvalidOperationException("该模块没有明细表，无法重算账面数量。");
 
         var q = ServiceEffectSql.Q;
         var columns = await new EffectPhysicalColumns().LoadAsync(context.Connection, token, context.Transaction);
-        var detailTable = definition.DetailTable;
         foreach (var (table, column) in new[]
                  {
                      (definition.MasterTable, DepotField),
@@ -128,7 +125,7 @@ internal sealed class RecalcAccountHandler : IDocumentUserAction, IDocumentActio
         CancellationToken token)
     {
         var q = ServiceEffectSql.Q;
-        var detailTable = context.Definition.DetailTable!;
+        var detailTable = ResolveDetailTable(context.Definition);
         var keyFilter = string.Join(" AND ", context.MasterPkOrder.Select((column, index) => $"d.{q(column)}=@k{index}"));
         var detailColumns = string.Join(", ", detailKeys.Select(column => $"d.{q(column)}"));
         await using var command = new SqlCommand(
@@ -203,6 +200,10 @@ internal sealed class RecalcAccountHandler : IDocumentUserAction, IDocumentActio
         string Location,
         string Batch);
 
+    private static string ResolveDetailTable(WorkbenchDefinition definition) =>
+        WorkbenchCommandHandler.EffectiveDetailTables(definition).FirstOrDefault()?.TableId
+        ?? throw new InvalidOperationException("该模块没有明细表，无法重算账面数量。");
+
     /// <summary>逐行写回账面数：每行一条语句，只碰 ACCOUNT_QTY 一列。</summary>
     private static async Task UpdateAccountQtyAsync(
         DocumentActionContext context, IReadOnlyList<string> detailKeys, DetailRow row, CancellationToken token)
@@ -210,7 +211,7 @@ internal sealed class RecalcAccountHandler : IDocumentUserAction, IDocumentActio
         var q = ServiceEffectSql.Q;
         var where = string.Join(" AND ", detailKeys.Select((column, index) => $"{q(column)}=@r{index}"));
         await using var command = new SqlCommand(
-            $"UPDATE dbo.{q(context.Definition.DetailTable!)} SET {q(AccountQtyField)}=@qty WHERE {where};",
+            $"UPDATE dbo.{q(ResolveDetailTable(context.Definition))} SET {q(AccountQtyField)}=@qty WHERE {where};",
             context.Connection, context.Transaction);
         // 库存里没有这一行 ⇒ 账面数归零（该位置已经没有货了），而不是保留一个过期的数。
         command.Parameters.Add("@qty", SqlDbType.Float).Value = (object?)row.StockQty ?? 0d;

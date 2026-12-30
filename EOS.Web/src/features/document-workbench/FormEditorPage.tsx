@@ -236,28 +236,18 @@ interface DetailTableMeta {
 }
 
 /**
- * 明细表清单：优先 detailTables（多明细表模型）；旧服务端或测试桩只有单明细旧字段时按首表合成一份，
- * 让单明细模块与多明细模块走同一套按表状态与提交分区。
+ * 明细表清单：唯一来源是 detailTables（多明细表模型，无明细为空数组）。
+ * 单明细模块也由服务端按同一结构下发一张表，不再从首表投影合成。
  */
 function resolveDetailTables(form: FormDefinition | undefined | null): DetailTableMeta[] {
-  if (!form) return []
-  if (form.detailTables && form.detailTables.length > 0) {
-    return form.detailTables.map(table => ({
-      tableId: table.tableId,
-      displayTitle: table.displayTitle || table.title || table.tableId,
-      fields: table.fields,
-      detailNoFields: table.detailNoFields ?? '',
-      detailImportEnabled: table.detailImportEnabled,
-    }))
-  }
-  if (!form.detailTable) return []
-  return [{
-    tableId: form.detailTable,
-    displayTitle: form.detailTable,
-    fields: form.detailFields,
-    detailNoFields: form.detailNoFields ?? '',
-    detailImportEnabled: form.detailImportEnabled ?? false,
-  }]
+  if (!form || !form.detailTables || form.detailTables.length === 0) return []
+  return form.detailTables.map(table => ({
+    tableId: table.tableId,
+    displayTitle: table.displayTitle || table.title || table.tableId,
+    fields: table.fields,
+    detailNoFields: table.detailNoFields ?? '',
+    detailImportEnabled: table.detailImportEnabled,
+  }))
 }
 
 interface MasterFieldProps {
@@ -1067,10 +1057,9 @@ export function FormEditorPage() {
   const activeForm = useMemo<FormDefinition | null>(() => {
     const base = formWithRoles ?? formQuery.data ?? null
     if (!base) return null
-    if (!activeDetail) return detailTables.length === 0 ? base : { ...base, detailTable: null, detailFields: [], detailNoFields: '' }
+    if (!activeDetail) return detailTables.length === 0 ? base : { ...base, detailFields: [], detailNoFields: '' }
     return {
       ...base,
-      detailTable: activeDetail.tableId,
       detailFields: activeDetail.fields,
       detailNoFields: activeDetail.detailNoFields,
       detailImportEnabled: activeDetail.detailImportEnabled,

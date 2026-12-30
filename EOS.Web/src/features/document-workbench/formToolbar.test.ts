@@ -7,7 +7,6 @@ function form(overrides: Partial<FormDefinition> = {}): FormDefinition {
     moduleId: 1209,
     title: '测试',
     masterTable: 'T',
-    detailTable: null,
     hasAdd: true,
     hasEdit: true,
     mode: 'edit',

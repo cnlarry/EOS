@@ -242,8 +242,8 @@ public sealed class DocumentActionAuthorizationLiveTests
     private static readonly string[] FilterKeys = ["DEPOT_ID", "DEPOT_NAME"];
 
     private static WorkbenchDefinition Definition() =>
-        new(ModuleId: ModuleId, Title: "仓库资料", MasterTable: MasterTable, DetailTable: null,
-            MasterFields: [], DetailFields: [], DefaultSort: null, HasAdd: true, HasEdit: true, DetailNoSave: false,
+        new(ModuleId: ModuleId, Title: "仓库资料", MasterTable: MasterTable,
+            MasterFields: [], DefaultSort: null, HasAdd: true, HasEdit: true, DetailNoSave: false,
             MasterPkOrder: ["DEPOT_ID"], DetailNoFields: "", HasWorkflow: false,
             UserId: "codex-live-test", ExecTag: "Z",
             FilterFieldKeys: FilterKeys.ToHashSet(StringComparer.OrdinalIgnoreCase),
@@ -253,7 +253,7 @@ public sealed class DocumentActionAuthorizationLiveTests
             }));
 
     private static FormDefinition Form() =>
-        new(ModuleId, "仓库资料", MasterTable, null, true, true, "view", [], [], ["DEPOT_ID"], string.Empty, string.Empty);
+        new(ModuleId, "仓库资料", MasterTable, true, true, "view", [], [], ["DEPOT_ID"], string.Empty, string.Empty);
 
     private static DocumentActionExecutor Executor()
     {
