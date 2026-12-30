@@ -1,6 +1,12 @@
-import { fireEvent, render, screen } from '@testing-library/react'
+import { fireEvent, render as rtlRender, screen, within } from '@testing-library/react'
+import type { ReactElement } from 'react'
 import { describe, expect, it, vi } from 'vitest'
+import { ToastProvider } from '../ui/Toast'
 import { ErpColumnSelector, type ColumnSelectorGroup } from './ErpColumnSelector'
+
+function render(ui: ReactElement) {
+  return rtlRender(<ToastProvider>{ui}</ToastProvider>)
+}
 
 const groups: ColumnSelectorGroup[] = [
   {
@@ -16,51 +22,99 @@ const groups: ColumnSelectorGroup[] = [
   },
 ]
 
-function optionsOf(select: HTMLSelectElement): string[] {
-  return Array.from(select.options).map((option) => option.value)
+function selectedKeys(listName = '主表字段已选字段'): string[] {
+  return within(screen.getByRole('listbox', { name: listName }))
+    .queryAllByRole('option')
+    .map((option) => option.getAttribute('data-column-key') ?? '')
 }
 
-function selectOption(select: HTMLSelectElement, value: string) {
-  const option = Array.from(select.options).find((item) => item.value === value)
-  expect(option).toBeDefined()
-  option!.selected = true
-  fireEvent.change(select)
+function availableRow(label: string, groupLabel = '主表字段'): HTMLElement {
+  const list = screen.getByLabelText(`${groupLabel}可选字段`)
+  return within(list).getByText(label).closest('li') as HTMLElement
+}
+
+function rightRow(label: string, listName = '主表字段已选字段'): HTMLElement {
+  const list = screen.getByRole('listbox', { name: listName })
+  return within(list).getByText(label).closest('li') as HTMLElement
 }
 
 describe('ErpColumnSelector', () => {
-  it('按已选配置初始化可选/已选字段', () => {
+  it('左侧只列出未加入右侧的字段（无复选框），右侧只列已选字段', () => {
     render(<ErpColumnSelector open groups={groups} onClose={vi.fn()} onSave={vi.fn()} />)
-    expect(optionsOf(screen.getByLabelText('主表字段可选字段'))).toEqual(['C'])
-    expect(optionsOf(screen.getByLabelText('主表字段已选字段'))).toEqual(['A', 'B'])
+    expect(screen.getByText('主表字段可选字段')).toBeInTheDocument()
+    expect(screen.queryAllByRole('checkbox')).toHaveLength(0)
+    const list = screen.getByLabelText('主表字段可选字段')
+    expect(within(list).queryByText('字段A')).toBeNull()
+    expect(within(list).queryByText('字段B')).toBeNull()
+    const rowC = availableRow('字段C')
+    expect(rowC).toBeInTheDocument()
+    expect(rowC.querySelector('.erp-column-drag-grip')).not.toBeNull()
+    expect(selectedKeys()).toEqual(['A', 'B'])
   })
 
-  it('加入选中字段到已选列表', () => {
+  it('双击左侧字段加入右侧并从左侧消失，双击右侧已选字段移除后回到左侧', () => {
     render(<ErpColumnSelector open groups={groups} onClose={vi.fn()} onSave={vi.fn()} />)
-    selectOption(screen.getByLabelText('主表字段可选字段'), 'C')
-    fireEvent.click(screen.getByTitle('加入选中字段'))
-    expect(optionsOf(screen.getByLabelText('主表字段已选字段'))).toEqual(['A', 'B', 'C'])
-    expect(optionsOf(screen.getByLabelText('主表字段可选字段'))).toEqual([])
+    fireEvent.doubleClick(availableRow('字段C'))
+    expect(selectedKeys()).toEqual(['A', 'B', 'C'])
+    expect(within(screen.getByLabelText('主表字段可选字段')).queryByText('字段C')).toBeNull()
+    expect(screen.getByText('暂无待选字段')).toBeInTheDocument()
+
+    fireEvent.doubleClick(rightRow('字段B'))
+    expect(selectedKeys()).toEqual(['A', 'C'])
+    expect(availableRow('字段B')).toBeInTheDocument()
   })
 
-  it('移除选中字段', () => {
+  it('左侧字段可选中高亮，按 → 键加入右侧；右侧按 ← 键移除后回到左侧', () => {
     render(<ErpColumnSelector open groups={groups} onClose={vi.fn()} onSave={vi.fn()} />)
-    selectOption(screen.getByLabelText('主表字段已选字段'), 'B')
-    fireEvent.click(screen.getByTitle('移除选中字段'))
-    expect(optionsOf(screen.getByLabelText('主表字段已选字段'))).toEqual(['A'])
-    expect(optionsOf(screen.getByLabelText('主表字段可选字段'))).toContain('B')
+    fireEvent.click(availableRow('字段C'))
+    expect(availableRow('字段C')).toHaveClass('is-active')
+    fireEvent.keyDown(availableRow('字段C'), { key: 'ArrowRight' })
+    expect(selectedKeys()).toEqual(['A', 'B', 'C'])
+    expect(within(screen.getByLabelText('主表字段可选字段')).queryByText('字段C')).toBeNull()
+
+    const selectedC = rightRow('字段C')
+    fireEvent.click(selectedC)
+    fireEvent.keyDown(selectedC, { key: 'ArrowLeft' })
+    expect(selectedKeys()).toEqual(['A', 'B'])
+    expect(availableRow('字段C')).not.toHaveClass('is-active')
   })
 
-  it('上移调整已选字段顺序', () => {
+  it('选中已选字段后按 ↑/↓ 调整顺序，边界不越界', () => {
     render(<ErpColumnSelector open groups={groups} onClose={vi.fn()} onSave={vi.fn()} />)
-    selectOption(screen.getByLabelText('主表字段已选字段'), 'B')
-    fireEvent.click(screen.getByTitle('上移'))
-    expect(optionsOf(screen.getByLabelText('主表字段已选字段'))).toEqual(['B', 'A'])
+    const rowB = screen.getByRole('option', { name: /字段B/ })
+    fireEvent.click(rowB)
+    expect(rowB).toHaveAttribute('aria-selected', 'true')
+    fireEvent.keyDown(rowB, { key: 'ArrowUp' })
+    expect(selectedKeys()).toEqual(['B', 'A'])
+
+    const rowBAfter = screen.getByRole('option', { name: /字段B/ })
+    fireEvent.keyDown(rowBAfter, { key: 'ArrowDown' })
+    expect(selectedKeys()).toEqual(['A', 'B'])
+
+    const rowA = screen.getByRole('option', { name: /字段A/ })
+    fireEvent.keyDown(rowA, { key: 'ArrowUp' })
+    expect(selectedKeys()).toEqual(['A', 'B'])
+  })
+
+  it('拖拽已选行调整顺序', () => {
+    render(<ErpColumnSelector open groups={groups} onClose={vi.fn()} onSave={vi.fn()} />)
+    fireEvent.doubleClick(availableRow('字段C'))
+    expect(selectedKeys()).toEqual(['A', 'B', 'C'])
+    const dataTransfer = { effectAllowed: '', dropEffect: '', setData: vi.fn(), getData: vi.fn() }
+    const rowA = screen.getByRole('option', { name: /字段A/ })
+    const rowC = screen.getByRole('option', { name: /字段C/ })
+    fireEvent.dragStart(rowA, { dataTransfer })
+    fireEvent.dragOver(rowC, { dataTransfer })
+    fireEvent.drop(rowC, { dataTransfer })
+    expect(selectedKeys()).toEqual(['B', 'C', 'A'])
   })
 
   it('取默认字段恢复该组默认配置', () => {
     render(<ErpColumnSelector open groups={groups} onClose={vi.fn()} onSave={vi.fn()} />)
     fireEvent.click(screen.getByRole('button', { name: '取默认字段' }))
-    expect(optionsOf(screen.getByLabelText('主表字段已选字段'))).toEqual(['A', 'C'])
+    expect(selectedKeys()).toEqual(['A', 'C'])
+    expect(availableRow('字段B')).toBeInTheDocument()
+    expect(within(screen.getByLabelText('主表字段可选字段')).queryByText('字段A')).toBeNull()
   })
 
   it('保存时把组配置交给 onSave', () => {
@@ -68,6 +122,33 @@ describe('ErpColumnSelector', () => {
     render(<ErpColumnSelector open groups={groups} onClose={vi.fn()} onSave={onSave} />)
     fireEvent.click(screen.getByRole('button', { name: '保存' }))
     expect(onSave).toHaveBeenCalledWith({ master: ['A', 'B'] })
+  })
+
+
+  it('多组按页签切换（主表 + 子表），各页签独立保留选择', () => {
+    const multi: ColumnSelectorGroup[] = [
+      { ...groups[0] },
+      {
+        id: 'detail',
+        label: '子表字段',
+        fields: [{ key: 'D1', label: '明细字段1' }, { key: 'D2', label: '明细字段2' }],
+        visibleKeys: ['D1'],
+        defaultKeys: ['D1'],
+      },
+    ]
+    const onSave = vi.fn()
+    render(<ErpColumnSelector open groups={multi} onClose={vi.fn()} onSave={onSave} />)
+    expect(screen.getByRole('tab', { name: '主表' })).toHaveAttribute('aria-selected', 'true')
+    expect(screen.getByRole('tab', { name: '子表字段' })).toBeInTheDocument()
+    expect(selectedKeys()).toEqual(['A', 'B'])
+
+    fireEvent.click(screen.getByRole('tab', { name: '子表字段' }))
+    expect(selectedKeys('子表字段已选字段')).toEqual(['D1'])
+    fireEvent.doubleClick(availableRow('明细字段2', '子表字段'))
+    expect(selectedKeys('子表字段已选字段')).toEqual(['D1', 'D2'])
+
+    fireEvent.click(screen.getByRole('button', { name: '保存' }))
+    expect(onSave).toHaveBeenCalledWith({ master: ['A', 'B'], detail: ['D1', 'D2'] })
   })
 
   it('canSave 为空时禁用保存', () => {

@@ -1,6 +1,6 @@
-import { IconAdjustmentsHorizontal, IconColumns } from '@tabler/icons-react'
+import { IconAdjustmentsHorizontal, IconColumns, IconSearch } from '@tabler/icons-react'
 import type { ColumnDef, RowSelectionState, SortingState } from '../../lib/tanstackTable'
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react'
 import { formatFieldValue } from '../../features/document-workbench/fieldFormat'
 import { Button } from '../ui/Button'
 import { Modal } from '../ui/Modal'
@@ -16,6 +16,11 @@ export interface UnifiedChooserProps<T extends UnifiedChooserRow = UnifiedChoose
   open: boolean
   title: string
   source: UnifiedChooserSource
+  /**
+   * 单选 / 多选：多选首列复选框（含表头全选），单选首列单选框。
+   * 统一表单明细字段由字段元数据 `FIELDS.CHOOSE_MULTI`（form-definition 的 `chooseMultiple`）决定；
+   * 主表字段只能承载单值，始终单选；定制页面按业务语义直接传 `single` 或 `multi`。
+   */
   mode: 'single' | 'multi'
   onPick: (rows: T[]) => void
   onClose: () => void
@@ -57,6 +62,12 @@ export interface UnifiedChooserProps<T extends UnifiedChooserRow = UnifiedChoose
    * 上次的筛选字段与查询值，下次打开自动预填。不传则不记忆。
    */
   memoryTable?: string
+  /**
+   * 允许没有任何勾选时确认（如“清空格子内全部菜品”）。默认按统一选择器口径禁用确认。
+   */
+  allowEmptySelection?: boolean
+  /** 行是否可勾选；不传表示全部可选。 */
+  canSelect?: (row: T) => boolean
 }
 
 const PAGE_SIZE = 50
@@ -95,6 +106,8 @@ export function UnifiedChooser<T extends UnifiedChooserRow = UnifiedChooserRow>(
   onSelectedKeysChange,
   onColumnsLoaded,
   memoryTable,
+  allowEmptySelection = false,
+  canSelect,
 }: UnifiedChooserProps<T>) {
   const controlledSelection = Boolean(onSelectedKeysChange)
   const [internalSelected, setInternalSelected] = useState<RowSelectionState>({})
@@ -128,6 +141,7 @@ export function UnifiedChooser<T extends UnifiedChooserRow = UnifiedChooserRow>(
   const wasOpen = useRef(false)
   const appliedDefaultsRef = useRef(false)
   const memorySeq = useRef(0)
+  const radioGroupName = useId()
 
   const load = (query: UnifiedChooserQuery): Promise<UnifiedChooserData> => loadChooserSource(source, query)
 
@@ -261,8 +275,21 @@ export function UnifiedChooser<T extends UnifiedChooserRow = UnifiedChooserRow>(
     void fetchPage(page, sorting, keyword, filterField, conditions, page === 1 && !keyword.trim() && !filterField)
   }
 
+  const isSelectable = (row: T) => canSelect?.(row) ?? true
+
   const toggleRowSelection = (id: string) => {
-    commitSelection(mode === 'single' ? { [id]: true } : { ...selected, [id]: !selected[id] })
+    const index = rows.findIndex((row, rowIndex) => getRowId(row, rowIndex) === id)
+    if (index >= 0 && !isSelectable(rows[index])) return
+    if (mode === 'single') {
+      commitSelection({ [id]: true })
+      return
+    }
+    // 取消勾选就删掉这个键：行选择状态只记被选中的行（v9 口径）。
+    // 留成 false 会让"已选 N 项"与确认回填把已取消的行也算进去。
+    const next: RowSelectionState = { ...selected }
+    if (next[id]) delete next[id]
+    else next[id] = true
+    commitSelection(next)
   }
 
   const rowById = useMemo(
@@ -274,7 +301,7 @@ export function UnifiedChooser<T extends UnifiedChooserRow = UnifiedChooserRow>(
     const picked = Object.keys(selected)
       .map(id => rowById.get(id))
       .filter((row): row is T => Boolean(row))
-    if (picked.length > 0) onPick(picked)
+    if (picked.length > 0 || allowEmptySelection) onPick(picked)
   }
 
   const applyAdvanced = (next: QueryCondition[]) => {
@@ -294,31 +321,49 @@ export function UnifiedChooser<T extends UnifiedChooserRow = UnifiedChooserRow>(
     id: 'select',
     enableSorting: false,
     enableHiding: false,
-    meta: { className: 'erp-select-column', resizable: false, frozenLeft: true, truncate: false },
-    header: mode === 'multi' ? ({ table }) => (
-      <input
-        className="form-check-input"
-        type="checkbox"
-        aria-label="全选"
-        checked={table.getIsAllPageRowsSelected()}
-        ref={input => { if (input) input.indeterminate = table.getIsSomePageRowsSelected() }}
-        onChange={table.getToggleAllPageRowsSelectedHandler()}
-      />
-    ) : () => null,
-    cell: ({ row }) => (
-      <input
-        className="form-check-input"
-        type={mode === 'multi' ? 'checkbox' : 'radio'}
-        name={mode === 'multi' ? undefined : 'unified-chooser'}
-        aria-label="选择此行"
-        checked={row.getIsSelected()}
-        onChange={event => {
-          // 单选组点击时浏览器可能对“失去选中”的 radio 也触发 change，只认勾选事件
-          if (mode === 'multi' || event.target.checked) toggleRowSelection(row.id)
-        }}
-        onClick={event => event.stopPropagation()}
-      />
-    ),
+    meta: { className: 'erp-select-column', resizable: false, frozenLeft: true, truncate: false, selectCell: true },
+    header: mode === 'multi' ? ({ table }) => {
+      const selectableRows = table.getRowModel().rows.filter((row) => isSelectable(row.original))
+      const allSelected = selectableRows.length > 0
+        && selectableRows.every((row) => row.getIsSelected())
+      const someSelected = selectableRows.some((row) => row.getIsSelected())
+      return (
+        <input
+          className="form-check-input"
+          type="checkbox"
+          aria-label="全选"
+          checked={allSelected}
+          ref={input => { if (input) input.indeterminate = !allSelected && someSelected }}
+          onChange={() => {
+            const next = !allSelected
+            const merged: RowSelectionState = { ...selected }
+            selectableRows.forEach((row) => {
+              if (next) merged[row.id] = true
+              else delete merged[row.id]
+            })
+            commitSelection(merged)
+          }}
+        />
+      )
+    } : () => null,
+    cell: ({ row }) => {
+      const selectable = isSelectable(row.original)
+      return (
+        <input
+          className="form-check-input"
+          type={mode === 'multi' ? 'checkbox' : 'radio'}
+          name={mode === 'multi' ? undefined : `unified-chooser-${radioGroupName}`}
+          aria-label="选择此行"
+          disabled={!selectable}
+          checked={row.getIsSelected()}
+          onChange={event => {
+            // 单选组点击时浏览器可能对“失去选中”的 radio 也触发 change，只认勾选事件
+            if (mode === 'multi' || event.target.checked) toggleRowSelection(row.id)
+          }}
+          onClick={event => event.stopPropagation()}
+        />
+      )
+    },
   }
 
   // 显示列以「选择列」保存的顺序为准：按 visibleColumnKeys 取序（未配置时用服务端字段顺序），
@@ -360,7 +405,7 @@ export function UnifiedChooser<T extends UnifiedChooserRow = UnifiedChooserRow>(
         dialogClassName={`erp-chooser-dialog ${dialogSize === 'lg' ? 'erp-dialog-lg' : 'erp-dialog-md'}`}
         footer={<div className="d-flex gap-2 ms-auto">
           <Button onClick={onClose}>取消</Button>
-          <Button variant="primary" disabled={selectedCount === 0} onClick={confirm}>确认</Button>
+          <Button variant="primary" disabled={!allowEmptySelection && selectedCount === 0} onClick={confirm}>确认</Button>
         </div>}
       >
         {/* 工具行在列表卡之外：卡片只包表格与统计 */}
@@ -375,14 +420,24 @@ export function UnifiedChooser<T extends UnifiedChooserRow = UnifiedChooserRow>(
                 className="form-control"
                 value={keyword}
                 placeholder={searchPlaceholder}
+                // 选择器是高频操作：打开即聚焦搜索框，键盘用户可以直接输入并回车
+                autoFocus
                 onChange={event => setKeyword(event.target.value)}
-                onKeyDown={event => { if (event.key === 'Enter') runSearch() }}
+                onKeyDown={event => {
+                  if (event.key === 'Enter') { runSearch(); return }
+                  // 下拉式键盘流：↓ 从搜索框进入结果表，再按 ↓/Enter 定位并确认
+                  if (event.key === 'ArrowDown') {
+                    const shell = event.currentTarget.closest('.modal-content')?.querySelector<HTMLElement>('.erp-table-shell')
+                    if (shell) { event.preventDefault(); shell.focus() }
+                  }
+                }}
               />
-              <Button variant="primary" loading={loading} onClick={runSearch}>查询</Button>
+              <Button size="md" variant="primary" icon={<IconSearch size={16} />} loading={loading} onClick={runSearch}>查询</Button>
             </div>
           ) : null}
           <Button
-            className="erp-chooser-icon-btn"
+            size="md"
+            iconOnly
             icon={<IconAdjustmentsHorizontal size={16} />}
             title={conditions.length > 0 ? `高级查询（${conditions.length}）` : '高级查询'}
             aria-label="高级查询"
@@ -393,7 +448,8 @@ export function UnifiedChooser<T extends UnifiedChooserRow = UnifiedChooserRow>(
             }}
           />
           <Button
-            className="erp-chooser-icon-btn"
+            size="md"
+            iconOnly
             icon={<IconColumns size={16} />}
             title="选择列"
             aria-label="选择列"
@@ -413,6 +469,11 @@ export function UnifiedChooser<T extends UnifiedChooserRow = UnifiedChooserRow>(
           empty={<div className="text-secondary py-4 text-center">{emptyText}</div>}
           selection={{ value: selected, onChange: commitSelection }}
           onRowClick={row => toggleRowSelection(getRowId(row, rows.indexOf(row)))}
+          onRowDoubleClick={row => {
+            // 双击是"选中并确认"的快捷方式；多选下等价于切换勾选，最终仍由确认按钮回填
+            if (mode === 'single') onPick([row])
+            else toggleRowSelection(getRowId(row, rows.indexOf(row)))
+          }}
           regionClassName="erp-chooser-body-table"
           footer={(
             <span className="text-secondary small">
@@ -422,7 +483,12 @@ export function UnifiedChooser<T extends UnifiedChooserRow = UnifiedChooserRow>(
           tableProps={{
             resizable,
             responsive: false,
-            keyboardNavigation: false,
+            // 键盘流：方向键定位活动行；Enter 单选直接回填、多选切换勾选
+            keyboardNavigation: true,
+            onRowEnter: row => {
+              if (mode === 'single') onPick([row])
+              else toggleRowSelection(getRowId(row, rows.indexOf(row)))
+            },
             // 点行选择只走下面的 onRowClick，避免表格内部再改一次选择态
             rowClickSingleSelect: false,
             clientSideSorting: clientSorting,

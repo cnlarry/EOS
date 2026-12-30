@@ -212,11 +212,11 @@ describe('SearchCenterPage', () => {
     renderPage('/search-center/1505')
     await screen.findByText('INV001')
     fireEvent.click(screen.getByRole('button', { name: '选择列' }))
-    const visible = screen.getByLabelText('结果列已选字段') as HTMLSelectElement
-    const orderOption = Array.from(visible.options).find(option => option.value === 'INV_NO')!
-    orderOption.selected = true
-    fireEvent.change(visible, { target: visible })
-    fireEvent.click(screen.getByTitle('上移'))
+    const visible = screen.getByRole('listbox', { name: '结果列已选字段' })
+    const orderOption = Array.from(visible.querySelectorAll<HTMLElement>('[role="option"]'))
+      .find((option) => option.getAttribute('data-column-key') === 'INV_NO')!
+    fireEvent.click(orderOption)
+    fireEvent.keyDown(orderOption, { key: 'ArrowUp' })
     fireEvent.click(screen.getByRole('button', { name: '保存' }))
     await waitFor(() => {
       const headers = screen.getAllByRole('columnheader').map(th => th.textContent ?? '')

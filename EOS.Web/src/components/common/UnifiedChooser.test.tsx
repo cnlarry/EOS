@@ -1,5 +1,5 @@
 import { apiClientMock } from '../../test/apiMock'
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { UnifiedChooser, type UnifiedChooserSource } from './UnifiedChooser'
 
@@ -228,9 +228,9 @@ describe('UnifiedChooser', () => {
     await waitFor(() => expect(screen.getByText('客户甲')).toBeInTheDocument())
     fireEvent.click(screen.getByRole('button', { name: '选择列' }))
     await waitFor(() => expect(screen.getByRole('heading', { name: '选择列' })).toBeInTheDocument())
-    const visibleSelect = screen.getByLabelText('选择器列已选字段') as HTMLSelectElement
-    fireEvent.change(visibleSelect, { target: { value: 'CLIENT_ID' } })
-    fireEvent.click(screen.getByTitle('移除选中字段'))
+    const list = screen.getByRole('listbox', { name: '选择器列已选字段' })
+    const option = within(list).getAllByRole('option').find(item => item.getAttribute('data-column-key') === 'CLIENT_ID')!
+    fireEvent.doubleClick(option)
     fireEvent.click(screen.getByRole('button', { name: '保存' }))
     await waitFor(() => expect(screen.queryByText('C0')).not.toBeInTheDocument())
     expect(screen.getByText('客户甲')).toBeInTheDocument()
@@ -241,9 +241,10 @@ describe('UnifiedChooser', () => {
     await waitFor(() => expect(screen.getByText('客户甲')).toBeInTheDocument())
     fireEvent.click(screen.getByRole('button', { name: '选择列' }))
     await waitFor(() => expect(screen.getByRole('heading', { name: '选择列' })).toBeInTheDocument())
-    const visibleSelect = screen.getByLabelText('选择器列已选字段') as HTMLSelectElement
-    fireEvent.change(visibleSelect, { target: { value: 'CLIENT_NAME' } })
-    fireEvent.click(screen.getByTitle('上移'))
+    const list = screen.getByRole('listbox', { name: '选择器列已选字段' })
+    const option = within(list).getAllByRole('option').find(item => item.getAttribute('data-column-key') === 'CLIENT_NAME')!
+    fireEvent.click(option)
+    fireEvent.keyDown(option, { key: 'ArrowUp' })
     fireEvent.click(screen.getByRole('button', { name: '保存' }))
     await waitFor(() => expect(screen.queryByRole('heading', { name: '选择列' })).not.toBeInTheDocument())
     const headers = screen.getAllByRole('columnheader').map(cell => (cell.textContent ?? '').trim())

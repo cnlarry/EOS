@@ -210,6 +210,8 @@ export interface ErpTableProps<TData extends RowData> {
   rowClassName?: (row: TData) => string | undefined
   /** 行双击回调（如选择器双击确认） */
   onRowDoubleClick?: (row: TData) => void
+  /** 活动行按 Enter 的回调（选择器回车确认）；不传则回落到 onRowClick */
+  onRowEnter?: (row: TData) => void
   /** 是否外包 .table-responsive（默认 true；选择器等需要自定义滚动容器时传 false） */
   responsive?: boolean
   /** 滚动到底自动加载更多：滚动容器（shell 最近的 overflow 祖先）接近底部时触发；配合 hasMore/loadingMore 使用 */
@@ -362,6 +364,9 @@ function BodyRowInner<TData extends CoreRowData>({
           && cellMeta?.cellSelectable !== false
           && cell.column.id !== 'select'
           && !cell.column.id.startsWith('__')
+        // 选择列整格可点：14px 的复选框很难一次点准，偏一点就落到 td 上，
+        // 行点击又会把之前勾选的行清掉。整格点击等价于点复选框，且不再触发行点击。
+        const selectCell = cell.column.id === 'select' || cellMeta?.selectCell === true
         const inRange = rangeBounds != null && colIndex >= rangeBounds.left && colIndex <= rangeBounds.right
         const cellClassName = [
           cellMeta?.cellClassName ?? cellMeta?.className ?? defaultNumericAlign(cellMeta?.dataType),
@@ -377,6 +382,17 @@ function BodyRowInner<TData extends CoreRowData>({
             data-col-id={cell.column.id}
             onMouseDown={selectable
               ? (event) => onCellPointerDown(row.id, colIndex, event.shiftKey, event)
+              : undefined}
+            onClick={selectCell
+              ? (event) => {
+                // 点在复选框/单选框自己身上时交给控件处理（其 change 已切换状态）
+                const input = event.currentTarget.querySelector<HTMLInputElement>('input[type="checkbox"], input[type="radio"]')
+                if (!input || event.target === input) return
+                // 与点复选框同语义：不要顺带激活整行（否则多选会被行点击清成单选）
+                event.stopPropagation()
+                if (input.disabled) return
+                input.click()
+              }
               : undefined}
             onMouseEnter={(event) => {
               // 区域拖选：鼠标跨格移动时扩展选区
@@ -463,6 +479,7 @@ export function ErpTable<TData>({
   clientSideSorting = false,
   rowClassName,
   onRowDoubleClick,
+  onRowEnter,
   responsive = true,
   onEndReached,
   hasMore = false,
@@ -1201,13 +1218,17 @@ export function ErpTable<TData>({
       return
     }
     if (keyboardNavigation && rowsModel.length > 0) {
+      // 方向键锚点：键盘活动行优先；鼠标刚点过行（活动行已清空）时回落到当前选中行。
+      // 只认 focusRowId 会让"先点选一行、再按方向键"永远从第一行重新开始。
+      const anchorId = focusRowId ?? activeRowId ?? null
+      const anchorIndex = anchorId ? rowIndexById.get(anchorId) : undefined
       switch (event.key) {
-        case 'ArrowDown': moveFocus((focusRowId ? rowIndexById.get(focusRowId) ?? -1 : -1) + 1); event.preventDefault(); return
-        case 'ArrowUp': moveFocus((focusRowId ? rowIndexById.get(focusRowId) ?? rowsModel.length : rowsModel.length) - 1); event.preventDefault(); return
+        case 'ArrowDown': moveFocus((anchorIndex ?? -1) + 1); event.preventDefault(); return
+        case 'ArrowUp': moveFocus((anchorIndex ?? rowsModel.length) - 1); event.preventDefault(); return
         case 'Home': moveFocus(0); event.preventDefault(); return
         case 'End': moveFocus(rowsModel.length - 1); event.preventDefault(); return
-        case 'PageDown': moveFocus((focusRowId ? rowIndexById.get(focusRowId) ?? 0 : 0) + 10); event.preventDefault(); return
-        case 'PageUp': moveFocus((focusRowId ? rowIndexById.get(focusRowId) ?? 0 : 0) - 10); event.preventDefault(); return
+        case 'PageDown': moveFocus((anchorIndex ?? 0) + 10); event.preventDefault(); return
+        case 'PageUp': moveFocus((anchorIndex ?? 0) - 10); event.preventDefault(); return
         case 'Enter':
           if (focusRowId) {
             const index = rowIndexById.get(focusRowId)
@@ -1218,7 +1239,8 @@ export function ErpTable<TData>({
                 const onlySelected = isSelected && Object.keys(rowSelection).length === 1
                 table.setRowSelection(onlySelected ? {} : { [focusRow.id]: true })
               }
-              onRowClick?.(focusRow.original)
+              if (onRowEnter) onRowEnter(focusRow.original)
+              else onRowClick?.(focusRow.original)
               event.preventDefault()
             }
           }
@@ -2074,5 +2096,10 @@ declare module '@tanstack/react-table' {
     copyText?: (info: { value: TValue; row: TData }) => string | undefined
     /** 该列是否参与单元格区域选择（默认参与；行号/勾选/操作列设为 false，避免选区落在不可编辑的格子上） */
     cellSelectable?: boolean
+    /**
+     * 该列是行选择列（复选框/单选框）：整格点击等价于点那个控件，且不再触发行点击。
+     * 首列 `select` 默认就是选择列；列键不是 `select` 的明细选择列（如统一表单的 `__check`）显式标记。
+     */
+    selectCell?: boolean
   }
 }

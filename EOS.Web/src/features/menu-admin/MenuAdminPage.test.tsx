@@ -386,7 +386,7 @@ describe('MenuAdminPage', () => {
     // 等弹窗把默认勾选字段同步进“已选字段”后再保存，避免时序抖动导致空选择提交
     await waitFor(() => {
       const selectedBox = screen.getByRole('listbox', { name: '主表字段已选字段' })
-      expect(within(selectedBox).getAllByRole('option').map((option) => option.getAttribute('value')))
+      expect(within(selectedBox).getAllByRole('option').map((option) => option.getAttribute('data-column-key')))
         .toEqual(expect.arrayContaining(['C_ID', 'ADDR']))
     })
     fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: '保存' }))

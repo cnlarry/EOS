@@ -573,8 +573,9 @@ export function DocumentWorkbenchPage({ underlay = false }: { underlay?: boolean
   }
   const handleExport=async(format:'csv'|'xls')=>{if(!definition.data)return;setExporting(true);try{const selectedIds=Object.keys(rowSelection).filter(id=>rowSelection[id]);const exportColumns=master.map(field=>field.key).join(',');const commonQuery={format,columns:exportColumns};const blob=selectedIds.length>0?await apiClient.postFile(`/document-workbench/${moduleId}/export-selected`,{keys:selectedIds.map(id=>{const row=selected[id];return definition.data!.masterPkOrder.map(column=>String(row?.[column]??''))})},{query:{...groupQuery,...commonQuery}}):await apiClient.postFile(`/document-workbench/${moduleId}/export`,{conditions:safeConditions},{query:{keyword:keyword||undefined,...sortQuery(safeSort),...groupQuery,...commonQuery}});const url=URL.createObjectURL(blob);const anchor=document.createElement('a');anchor.href=url;anchor.download=`${definition.data.title}.${format==='xls'?'xls':'csv'}`;document.body.appendChild(anchor);anchor.click();anchor.remove();URL.revokeObjectURL(url)}catch(error){window.alert(error instanceof Error?`导出失败：${error.message}`:'导出失败。')}finally{setExporting(false)}}
   const exportLabel=Object.keys(rowSelection).filter(id=>rowSelection[id]).length
-  const exportDisabled=exportLabel===0
-  const exportButton=<Button size="sm" className="erp-command-icon-btn" icon={<IconFileExport size={16}/>} loading={exporting} disabled={exportDisabled} title={exportLabel?`导出所选 (${exportLabel})`:'导出（请先选择要导出的行）'} aria-label={exportLabel?`导出所选 (${exportLabel})`:'导出'} onClick={()=>void handleExport('csv')}/>
+  const exportDisabled=!definition.data
+  const exportText=exportLabel?`导出所选 (${exportLabel})`:'导出当前查询'
+  const exportButton=<Button size="sm" icon={<IconFileExport size={16}/>} loading={exporting} disabled={exportDisabled} title={exportText} aria-label={exportText} onClick={()=>void handleExport('csv')}>{exportText}</Button>
   const recordsError=records.error instanceof ApiError?records.error.body.message:'发生未知错误，请稍后重试。'
 
   return <div className={`erp-base-page erp-page-fill erp-workbench-page${detailTables.length>0?'':' erp-workbench-single'}`}>
@@ -598,12 +599,12 @@ export function DocumentWorkbenchPage({ underlay = false }: { underlay?: boolean
       empty={keyword?<EmptyState title="未找到匹配记录" description={`没有找到与“${keyword}”匹配的${definition.data.title}记录，可尝试其它关键词或清除搜索。`}/>:null}
       search={<ErpSearchBox value={keyword} onChange={changeKeyword} debounceMs={400} placeholder="搜索单据、供应商或商品" ariaLabel="搜索" />}
       actions={<>
-        <ErpCommandBar iconOnly items={[
+        <ErpCommandBar items={[
           {action:'query',onClick:openQueryBuilder,title:safeConditions.length?`高级查询 (${safeConditions.length})`:'高级查询',badge:safeConditions.length},
           {action:'columns',onClick:()=>{queryClient.removeQueries({queryKey:['workbench',moduleId,'column-editor']});setColumnsOpen(true)}},
           ...(groupDefs&&groupDefs.length>0?[{action:'group',render:()=>(
             <div className="dropdown erp-group-dropdown">
-              <Button size="sm" className={`erp-command-icon-btn${groupMenuOpen?' show':''}`} icon={<IconZoomScan size={16}/>} aria-expanded={groupMenuOpen} title="分组" aria-label="分组" onClick={()=>setGroupMenuOpen(open=>!open)} />
+              <Button size="sm" className={groupMenuOpen?'show':''} icon={<IconZoomScan size={16}/>} aria-expanded={groupMenuOpen} title="分组" aria-label="分组" onClick={()=>setGroupMenuOpen(open=>!open)}>分组</Button>
               {groupMenuOpen&&(
                 <div className="dropdown-menu dropdown-menu-end show" role="menu">
                   {activeGroup===null?groupDefs.map(group=>(

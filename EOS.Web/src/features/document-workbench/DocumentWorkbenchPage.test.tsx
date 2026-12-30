@@ -292,13 +292,17 @@ describe('DocumentWorkbenchPage', () => {
     })
   })
 
-  it('未选中行时导出按钮禁用，不触发导出', async () => {
+  it('未选中行时导出当前查询（按钮文案随选中变化）', async () => {
     renderPage()
     await loaded()
-    const exportBtn = screen.getByRole('button', { name: '导出' })
-    expect(exportBtn).toBeDisabled()
+    const exportBtn = screen.getByRole('button', { name: '导出当前查询' })
+    expect(exportBtn).not.toBeDisabled()
     fireEvent.click(exportBtn)
-    expect(apiClientMock.postFile).not.toHaveBeenCalled()
+    await waitFor(() => expect(apiClientMock.postFile).toHaveBeenCalledWith(
+      '/document-workbench/1209/export',
+      { conditions: [] },
+      expect.anything(),
+    ))
   })
 
   it('hasAdd 控制新增按钮（主操作样式、工具栏最右），点击后跳转新增页', async () => {
@@ -311,7 +315,7 @@ describe('DocumentWorkbenchPage', () => {
     renderPage()
     await loaded()
     const addNew = screen.getByRole('button', { name: '新增' })
-    expect(addNew).toHaveClass('btn-primary')
+    expect(addNew).toHaveClass('erp-btn-primary')
     const toolbar = addNew.closest('[role="toolbar"]')!
     expect(toolbar.children[toolbar.children.length - 1]).toContainElement(addNew)
     fireEvent.click(addNew)
@@ -717,20 +721,18 @@ describe('DocumentWorkbenchPage', () => {
     await waitFor(() => expect(apiClientMock.get.mock.calls.length).toBeGreaterThan(before))
   })
 
-  it('列表工具栏一律纯图标：动作名只作悬停提示，新增靠主色区分', async () => {
+  it('列表工具栏统一为图标 + 文字（统一按钮契约），新增靠主色区分', async () => {
     renderPage()
     await loaded()
-    // 纯图标 = 按钮内没有可见文字（动作名只在 title / aria-label 上）
     for (const name of ['刷新', '选择列', '自适应列宽', '高级查询']) {
       const button = screen.getByRole('button', { name })
-      expect(button).toHaveClass('erp-command-icon-btn')
+      expect(button).toHaveClass('erp-btn', 'erp-btn-sm')
       expect(button).toHaveAttribute('title', name)
-      expect(button.textContent).toBe('')
+      expect(button.textContent?.trim()).toBe(name)
     }
     const addNew = screen.getByRole('button', { name: '新增' })
-    expect(addNew).toHaveClass('erp-command-icon-btn')
-    expect(addNew).toHaveClass('btn-primary')
-    expect(addNew.textContent).toBe('')
+    expect(addNew).toHaveClass('erp-btn', 'erp-btn-primary', 'erp-btn-sm')
+    expect(addNew.textContent?.trim()).toBe('新增')
   })
 
   it('单表模块（无子表）列表区使用全高自适应修饰类', async () => {
@@ -839,7 +841,10 @@ describe('DocumentWorkbenchPage', () => {
     renderPage()
     await loaded()
     fireEvent.click(screen.getByRole('button', { name: '选择列' }))
-    await waitFor(() => expect(screen.getByLabelText('子表字段（DETAIL_A）已选字段')).toBeInTheDocument())
+    await waitFor(() => expect(screen.getByRole('tab', { name: '子表字段（DETAIL_A）' })).toBeInTheDocument())
+    fireEvent.click(screen.getByRole('tab', { name: '子表字段（DETAIL_A）' }))
+    expect(screen.getByLabelText('子表字段（DETAIL_A）已选字段')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('tab', { name: '子表字段（DETAIL_B）' }))
     expect(screen.getByLabelText('子表字段（DETAIL_B）已选字段')).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: '保存' }))
     await waitFor(() => expect(apiClientMock.put).toHaveBeenCalledWith(
