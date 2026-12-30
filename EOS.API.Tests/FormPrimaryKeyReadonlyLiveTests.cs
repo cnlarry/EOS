@@ -14,7 +14,7 @@ namespace EOS.API.Tests;
 /// <para>
 /// 三件事逐项成立：① 编辑态的表单定义把主键标只读、新增态保持可填（手填编号的主档要靠新增建档）；
 /// ② 绕过界面直接提交"改过的编号"仍被写路径拒（<c>PRIMARY_KEY_IMMUTABLE</c>，字段级错误）——
-/// 只读是体验，边界在服务端；③ 只挡编号本身，改名称照常保存。
+/// 只读是体验，边界在服务端；③ 只挡编号本身，改名称照常保存；④ 新建主档时主键指向自身表的选择器属记录身份，不按外键引用校验（不因"记录尚不存在"自拦）。
 /// </para>
 ///
 /// <para>
@@ -132,9 +132,36 @@ public sealed class FormPrimaryKeyReadonlyLiveTests : IAsyncLifetime
             TestEmployee, "ADMIN", null, CancellationToken.None, dryRun: true);
 
         Assert.True(renamed.Status == RecordAccessStatus.Ok,
-            $"只改名称也存不进去：{renamed.Status} {renamed.ErrorCode}");
+            $"只改名称也存不进去：{renamed.Status} {renamed.ErrorCode} {renamed.ErrorMessage} {string.Join("; ", (renamed.FieldErrors ?? []).Select(error => $"{error.Field}:{error.Code}:{error.Message}"))}");
         // 预演零落库：名称仍是种子值
         Assert.Equal(TestDepotName, await DepotNameAsync(connection));
+    }
+
+    // ===== ④ 自身主键选择器不按外键校验（新建主档不被"只能引用已审核的数据"自拦） =====
+
+    [Fact]
+    public async Task 新增主档_自身主键选择器不按外键引用校验()
+    {
+        var builder = Builder();
+        var definition = Definition();
+        var form = await builder.GetFormDefinitionAsync(definition, "ADMIN", "new", true, true,
+            Empty, Empty, Empty, Empty, Empty, Empty, CancellationToken.None);
+        Assert.NotNull(form);
+        var handler = AssistantActionTestHarness.CommandHandler(
+            _connections, ConnectionString, AssistantActionTestHarness.AuditWriter(_connections));
+
+        var created = await handler.CreateRecordAsync(definition, form!, new SaveRecordRequest(new Dictionary<string, string?>
+        {
+            ["DEPOT_ID"] = TestDepot,
+            ["DEPOT_NAME"] = TestDepotName,
+            ["MRP"] = "1",
+        }), TestEmployee, "ADMIN", null, CancellationToken.None, dryRun: true);
+
+        Assert.True(created.Status == RecordAccessStatus.Ok,
+            $"新建主档被自身主键选择器拦住：{created.Status} {created.ErrorCode} {created.ErrorMessage} {string.Join("; ", (created.FieldErrors ?? []).Select(error => $"{error.Field}:{error.Code}:{error.Message}"))}");
+        await using var connection = new SqlConnection(ConnectionString);
+        await connection.OpenAsync();
+        Assert.Equal(0, await ScalarAsync<int>(connection, "SELECT COUNT(*) FROM dbo.DEPOT WHERE DEPOT_ID = @id;", ("@id", TestDepot)));
     }
 
     // ===== 装配（与 Program.cs 同源：真实定义构建 + 真实写管线 + 真库） =====

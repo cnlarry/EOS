@@ -284,7 +284,7 @@ public sealed class WorkbenchCommandHandler(
         {
             return RecordSaveResult.Failed(RecordAccessStatus.ValidationFailed, "VALIDATION_FAILED", "数据校验未通过。", areaResult.Errors);
         }
-        var referenceErrors = await ReferenceGuardService.ValidateAsync(connection, transaction, form.MasterFields, values, token);
+        var referenceErrors = await ReferenceGuardService.ValidateAsync(connection, transaction, form.MasterFields, values, token, definition.MasterTable);
         if (referenceErrors.Count > 0)
         {
             return RecordSaveResult.Failed(RecordAccessStatus.ValidationFailed, "VALIDATION_FAILED", "数据校验未通过。", referenceErrors);
@@ -593,7 +593,7 @@ public sealed class WorkbenchCommandHandler(
         {
             return RecordSaveResult.Failed(RecordAccessStatus.ValidationFailed, "VALIDATION_FAILED", "数据校验未通过。", areaResult.Errors);
         }
-        var referenceErrors = await ReferenceGuardService.ValidateAsync(connection, transaction, form.MasterFields, merged, token);
+        var referenceErrors = await ReferenceGuardService.ValidateAsync(connection, transaction, form.MasterFields, merged, token, definition.MasterTable);
         if (referenceErrors.Count > 0)
         {
             return RecordSaveResult.Failed(RecordAccessStatus.ValidationFailed, "VALIDATION_FAILED", "数据校验未通过。", referenceErrors);
@@ -1193,7 +1193,7 @@ public sealed class WorkbenchCommandHandler(
         }
         if (errors.Count == 0)
         {
-            errors.AddRange((await ReferenceGuardService.ValidateRowsAsync(connection, transaction, detailFields, rows, token))
+            errors.AddRange((await ReferenceGuardService.ValidateRowsAsync(connection, transaction, detailFields, rows, token, tableId))
                 .Select(error => error.Table is null ? error with { Table = tableId } : error));
         }
         if (errors.Count > 0)

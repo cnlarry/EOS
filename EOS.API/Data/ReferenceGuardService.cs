@@ -27,6 +27,7 @@ internal static class ReferenceGuardService
         IReadOnlyList<FormFieldDefinition> fields,
         IReadOnlyDictionary<string, object?> values,
         CancellationToken token,
+        string? sourceTable = null,
         int? rowIndex = null)
     {
         var checks = new List<Check>();
@@ -38,7 +39,7 @@ internal static class ReferenceGuardService
             if (string.IsNullOrEmpty(text)) continue;
             checks.Add(new Check(field.Key, text, rowIndex));
         }
-        return RunAsync(connection, transaction, fields, checks, token);
+        return RunAsync(connection, transaction, fields, checks, token, sourceTable);
     }
 
     public static Task<IReadOnlyList<FieldError>> ValidateRowsAsync(
@@ -46,7 +47,8 @@ internal static class ReferenceGuardService
         SqlTransaction? transaction,
         IReadOnlyList<FormFieldDefinition> fields,
         IReadOnlyList<IReadOnlyDictionary<string, object?>> rows,
-        CancellationToken token)
+        CancellationToken token,
+        string? sourceTable = null)
     {
         var onlyChoose = fields.Where(field => field.OnlyChoose).ToList();
         if (onlyChoose.Count == 0 || rows.Count == 0)
@@ -62,7 +64,7 @@ internal static class ReferenceGuardService
                 checks.Add(new Check(field.Key, text, index));
             }
         }
-        return RunAsync(connection, transaction, onlyChoose, checks, token);
+        return RunAsync(connection, transaction, onlyChoose, checks, token, sourceTable);
     }
 
     private static async Task<IReadOnlyList<FieldError>> RunAsync(
@@ -70,7 +72,8 @@ internal static class ReferenceGuardService
         SqlTransaction? transaction,
         IReadOnlyList<FormFieldDefinition> fields,
         List<Check> checks,
-        CancellationToken token)
+        CancellationToken token,
+        string? sourceTable = null)
     {
         var errors = new List<FieldError>();
         if (checks.Count == 0) return errors;
@@ -82,6 +85,14 @@ internal static class ReferenceGuardService
             {
                 var field = fieldByKey.GetValueOrDefault(fieldGroup.Key);
                 targets = field is null ? [] : await ResolveTargetsAsync(connection, transaction, field, token);
+                // 主键字段指向自身表的选择器描述的是记录身份（如主档编号自选择），不是外键引用：
+                // 新建记录尚不存在批核行、编辑未批核记录更不该被"只能引用已审核的数据"拦住。
+                if (field is { IsPrimaryKey: true } && !string.IsNullOrWhiteSpace(sourceTable))
+                {
+                    targets = targets
+                        .Where(target => !string.Equals(target.Table, sourceTable, StringComparison.OrdinalIgnoreCase))
+                        .ToList();
+                }
                 targetsCache[fieldGroup.Key] = targets;
             }
             if (targets.Count == 0) continue;

@@ -114,7 +114,7 @@ public sealed class DetailImportController(
             var finalErrors = RecordPayloadValidator.CheckRequiredAndRegex(detailFields, values).ToList();
             if (finalErrors.Count == 0)
             {
-                var referenceErrors = await ReferenceGuardService.ValidateAsync(connection, null, detailFields, values, token);
+                var referenceErrors = await ReferenceGuardService.ValidateAsync(connection, null, detailFields, values, token, table.TableId);
                 finalErrors.AddRange(referenceErrors);
             }
             if (finalErrors.Count > 0)
