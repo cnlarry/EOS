@@ -804,7 +804,11 @@ const DetailFormGrid = memo(function DetailFormGrid({ form, detailRows, detailEr
           meta: {
             minWidth: field.displayLength + (companion ? companion.displayLength : 0),
             dataType: field.dataType,
-            cellClassName: [isBit ? 'text-center' : alignClass(undefined, field.dataType), viewing ? '' : 'erp-detail-readonly-cell'].filter(Boolean).join(' '),
+            cellClassName: [
+              viewing ? '' : 'erp-detail-edit-cell',
+              isBit ? 'text-center' : alignClass(undefined, field.dataType),
+              viewing ? '' : 'erp-detail-readonly-cell',
+            ].filter(Boolean).join(' '),
             truncate: isBit ? false : undefined,
             cellSelectable: false,
             title: ({ value }) => formatted(value) || undefined,
@@ -838,7 +842,7 @@ const DetailFormGrid = memo(function DetailFormGrid({ form, detailRows, detailEr
         accessorKey: field.key,
         header: field.label,
         enableSorting: true,
-        meta: { minWidth: Math.max(field.displayLength, detailControlMinWidth(field)) + (companion ? Math.min(companion.displayLength, 140) : 0), dataType: field.dataType, minWidthFloor: true, truncate: false },
+        meta: { minWidth: Math.max(field.displayLength, detailControlMinWidth(field)) + (companion ? Math.min(companion.displayLength, 140) : 0), dataType: field.dataType, minWidthFloor: true, truncate: false, cellClassName: `erp-detail-edit-cell ${alignClass(undefined, field.dataType)}`.trim() },
         cell: companion ? DetailPairCell : DetailEditCell,
       }
     }),
