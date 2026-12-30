@@ -514,7 +514,9 @@ public sealed class WorkbenchDefinitionBuilder(
         // 判据同源；不是当前用户的 `ENDCASE_TAG` 权限位（权限只决定按钮显不显示，能力决定状态/分组显不显示）。
         var hasFinishCapability = await WorkbenchSql.ColumnExistsAsync(
             connection, null, definition.MasterTable, "FINISHED", token);
-        var detailImportEnabled = await ReadModuleFlagAsync(connection, definition.ModuleId, "DETAIL_IMPORT_ENABLED", token);
+        // 明细导入开关已下沉到明细表级（MODULE_DETAIL_TABLES.DETAIL_IMPORT_ENABLED）：
+        // 模块级旧字段只作旧前端/旧快照的汇总投影——任一明细表启用即为 true。
+        var detailImportEnabled = formDetailTables.Any(table => table.DetailImportEnabled);
         return new FormDefinition(definition.ModuleId,definition.Title,definition.MasterTable,definition.DetailTable,
             definition.HasAdd,definition.HasEdit,mode,masterFields,detailFields,pkColumns,definition.DetailNoFields,detailDfVerify,
             tabs,defaultValues,definition.HasWorkflow,
@@ -536,16 +538,6 @@ public sealed class WorkbenchDefinitionBuilder(
     /// **不进快照**：它随模块行现读——与 `GroupExpressions` 同类（那条是保存即生效的配置，
     /// 这条是"要不要批核入口"的声明），故不会因为新增它而让已发布快照"内容变了"。
     /// </summary>
-    private static async Task<bool> ReadModuleFlagAsync(SqlConnection connection, int moduleId, string column, CancellationToken token)
-    {
-        if (column is not ("APPROVE_ENABLED" or "DETAIL_IMPORT_ENABLED")) return false;
-        var sql = $"SELECT ISNULL({column},0) FROM dbo.MODULES WITH (NOLOCK) WHERE M_IDX=@ModuleId;";
-        await using var command = new SqlCommand(sql, connection);
-        command.Parameters.Add("@ModuleId", SqlDbType.Int).Value = moduleId;
-        var value = await command.ExecuteScalarAsync(token);
-        return value is not null && Convert.ToInt32(value) == 1;
-    }
-
     private static async Task<bool> ReadApproveEnabledAsync(
         SqlConnection connection,
         int moduleId,
