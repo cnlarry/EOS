@@ -47,6 +47,14 @@ public interface IWorkbenchSearchGateway
         string? keyword = null, string? sortField = null, string? sortDirection = null,
         int? groupId = null, string? groupValue = null, string? dataFilter = null);
 
+    /// <summary>
+    /// 按指定明细表取明细行（多明细表）；默认实现退化为 <see cref="GetRowsAsync"/>（测试替身不必为此改造）。
+    /// </summary>
+    Task<WorkbenchData> GetDetailRowsAsync(
+        WorkbenchDefinition definition, string detailTableId, IReadOnlyDictionary<string, string> keys,
+        int page, int pageSize, CancellationToken token, string? dataFilter = null)
+        => GetRowsAsync(definition, true, keys, page, pageSize, token, dataFilter: dataFilter);
+
     /// <summary>按主键值数组集合精确取行（「导出所选」同一路径，列遵循用户选择列与字段过滤）。</summary>
     Task<IReadOnlyList<Dictionary<string, object?>>> GetExportRowsByKeysAsync(
         WorkbenchDefinition definition, IReadOnlyList<IReadOnlyList<string>> keys, CancellationToken token,

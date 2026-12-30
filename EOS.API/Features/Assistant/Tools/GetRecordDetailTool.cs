@@ -94,8 +94,11 @@ public sealed class GetRecordDetailTool(
         }
 
         // 明细行与主表同一条读路径：主键映射按模块主键顺序，数据范围仍由 DATA_FILTER 强制。
+        // 多明细表：按表逐张读取并在输出里分节列出（单明细保持旧输出形状）。
+        var detailTables = EOS.API.Data.WorkbenchCommandHandler.EffectiveDetailTables(definition);
         WorkbenchData? details = null;
-        if (!string.IsNullOrWhiteSpace(definition.DetailTable) && definition.DetailFields.Count > 0)
+        var detailSections = new List<DetailTableRows>();
+        if (detailTables.Count > 0)
         {
             var keyValues = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             for (var index = 0; index < definition.MasterPkOrder.Count; index++)
@@ -103,20 +106,46 @@ public sealed class GetRecordDetailTool(
                 keyValues[definition.MasterPkOrder[index]] = keys[index];
             }
 
-            details = await gateway.GetRowsAsync(
-                definition, detail: true, keyValues, page: 1, pageSize: Limits.DetailMaxRows, token,
-                dataFilter: permission.Rights.DataFilter);
+            if (detailTables.Count == 1)
+            {
+                var fields = detailTables[0].Fields ?? definition.DetailFields;
+                if (fields.Count > 0)
+                {
+                    details = await gateway.GetDetailRowsAsync(
+                        definition, detailTables[0].TableId, keyValues, 1, Limits.DetailMaxRows, token,
+                        permission.Rights.DataFilter);
+                }
+            }
+            else
+            {
+                foreach (var table in detailTables)
+                {
+                    var fields = table.Fields ?? [];
+                    if (fields.Count == 0) continue;
+                    var data = await gateway.GetDetailRowsAsync(
+                        definition, table.TableId, keyValues, 1, Limits.DetailMaxRows, token,
+                        permission.Rights.DataFilter);
+                    detailSections.Add(new DetailTableRows(table.TableId, table.DisplayTitle, fields, data));
+                }
+            }
         }
 
-        return ToolExecutionResult.Success(Compress(definition, row, details, Limits));
+        return ToolExecutionResult.Success(Compress(
+            definition, row, details, Limits, detailSections.Count > 0 ? detailSections : null));
     }
+
+    /// <summary>多明细表输出的一节：表名 + 显示标题 + 字段集（按权限过滤）+ 行数据。</summary>
+    internal sealed record DetailTableRows(
+        string TableId, string Title, IReadOnlyList<WorkbenchField> Fields, WorkbenchData Data);
 
     /// <summary>输出全部可见主表列（限列数与值长），含字段标签；空值跳过。</summary>
     /// <param name="limits">输出上限；为 null 时用参数默认值（单测直接调用时不必造参数对象）。</param>
-    /// <param name="details">明细行；为 null 表示模块没有明细或明细字段不可见。</param>
+    /// <param name="details">单明细行；为 null 表示模块没有明细或明细字段不可见。</param>
+    /// <param name="detailTables">多明细表的分节行数据（与单明细的 details 二选一）。</param>
     internal static string Compress(
         WorkbenchDefinition definition, Dictionary<string, object?> row,
-        WorkbenchData? details = null, AssistantToolLimitsOptions? limits = null)
+        WorkbenchData? details = null, AssistantToolLimitsOptions? limits = null,
+        IReadOnlyList<DetailTableRows>? detailTables = null)
     {
         limits ??= new AssistantToolLimitsOptions();
         var sb = new StringBuilder($"module={definition.ModuleId}({definition.Title}) detail:");
@@ -143,67 +172,17 @@ public sealed class GetRecordDetailTool(
 
         if (details is not null)
         {
-            sb.AppendLine();
-            sb.Append("明细（共 ").Append(details.Total).Append(" 行，显示前 ")
-                .Append(details.Items.Count).Append(" 行）：");
-            sb.AppendLine();
-            foreach (var detail in details.Items)
+            AppendDetailBlock(sb, definition.DetailFields, details, limits, "明细");
+        }
+
+        if (detailTables is { Count: > 0 })
+        {
+            foreach (var table in detailTables)
             {
-                sb.Append("- ");
-                if (detail.TryGetValue("SERIAL_NO", out var serial) && serial is not null)
-                {
-                    // 修改既有明细行要靠 SERIAL_NO 对齐（detail_serials）；它可能不在可见明细列里，
-                    // 所以单独补在最前面，避免模型"看得到行、改不了行"。
-                    sb.Append("项次=").Append(serial).Append("；");
-                }
-
-                int rowTaken = 0;
-                foreach (var field in definition.DetailFields)
-                {
-                    if (rowTaken >= limits.DetailRowMaxColumns) break;
-                    if (field.Key.Equals("SERIAL_NO", StringComparison.OrdinalIgnoreCase)) continue;
-                    if (!detail.TryGetValue(field.Key, out var value)) continue;
-                    var text = value?.ToString();
-                    if (string.IsNullOrEmpty(text)) continue;
-                    sb.Append(field.Label).Append('=')
-                        .Append(text.Length > limits.DetailRowMaxValueLength
-                            ? text[..limits.DetailRowMaxValueLength] + "…"
-                            : text)
-                        .Append("；");
-                    rowTaken++;
-                }
-
-                if (rowTaken == 0) sb.Append("(空行)");
-                sb.AppendLine();
-            }
-
-            // 每行列数有上限：把**被截掉的列名**说出来，否则模型会把"只看到 8 列"
-            // 当成"这行就这些字段"，然后告诉用户"明细里没有料号/数量"。
-            var firstRow = details.Items.FirstOrDefault();
-            if (firstRow is not null)
-            {
-                var omitted = definition.DetailFields
-                    .Where(field => !field.Key.Equals("SERIAL_NO", StringComparison.OrdinalIgnoreCase))
-                    .Where(field => firstRow.TryGetValue(field.Key, out var value)
-                                    && !string.IsNullOrEmpty(value?.ToString()))
-                    .Skip(limits.DetailRowMaxColumns)
-                    .Select(field => field.Label)
-                    .ToList();
-                if (omitted.Count > 0)
-                {
-                    var shown = omitted.Take(6).ToArray();
-                    sb.Append("（每行还有 ").Append(omitted.Count).Append(" 列未展示：")
-                        .Append(string.Join("、", shown))
-                        .Append(omitted.Count > shown.Length ? "…" : string.Empty)
-                        .Append("；完整字段见单据页）");
-                    sb.AppendLine();
-                }
-            }
-
-            if (details.Total > details.Items.Count)
-            {
-                sb.Append("（其余 ").Append(details.Total - details.Items.Count).Append(" 行未展示）");
-                sb.AppendLine();
+                var title = string.IsNullOrWhiteSpace(table.Title) || table.Title.Equals(table.TableId, StringComparison.OrdinalIgnoreCase)
+                    ? table.TableId
+                    : $"{table.Title}（{table.TableId}）";
+                AppendDetailBlock(sb, table.Fields, table.Data, limits, $"明细表 {title}");
             }
         }
 
@@ -223,5 +202,74 @@ public sealed class GetRecordDetailTool(
         }
 
         return sb.ToString().TrimEnd();
+    }
+
+    /// <summary>渲染一节明细：表头（总行数/显示行数）、逐行字段、列截断与行截断提示。</summary>
+    private static void AppendDetailBlock(
+        StringBuilder sb, IReadOnlyList<WorkbenchField> fields, WorkbenchData data,
+        AssistantToolLimitsOptions limits, string header)
+    {
+        sb.AppendLine();
+        sb.Append(header).Append("（共 ").Append(data.Total).Append(" 行，显示前 ")
+            .Append(data.Items.Count).Append(" 行）：");
+        sb.AppendLine();
+        foreach (var detail in data.Items)
+        {
+            sb.Append("- ");
+            if (detail.TryGetValue("SERIAL_NO", out var serial) && serial is not null)
+            {
+                // 修改既有明细行要靠 SERIAL_NO 对齐（detail_serials）；它可能不在可见明细列里，
+                // 所以单独补在最前面，避免模型"看得到行、改不了行"。
+                sb.Append("项次=").Append(serial).Append("；");
+            }
+
+            int rowTaken = 0;
+            foreach (var field in fields)
+            {
+                if (rowTaken >= limits.DetailRowMaxColumns) break;
+                if (field.Key.Equals("SERIAL_NO", StringComparison.OrdinalIgnoreCase)) continue;
+                if (!detail.TryGetValue(field.Key, out var value)) continue;
+                var text = value?.ToString();
+                if (string.IsNullOrEmpty(text)) continue;
+                sb.Append(field.Label).Append('=')
+                    .Append(text.Length > limits.DetailRowMaxValueLength
+                        ? text[..limits.DetailRowMaxValueLength] + "…"
+                        : text)
+                    .Append("；");
+                rowTaken++;
+            }
+
+            if (rowTaken == 0) sb.Append("(空行)");
+            sb.AppendLine();
+        }
+
+        // 每行列数有上限：把**被截掉的列名**说出来，否则模型会把"只看到 8 列"
+        // 当成"这行就这些字段"，然后告诉用户"明细里没有料号/数量"。
+        var firstRow = data.Items.FirstOrDefault();
+        if (firstRow is not null)
+        {
+            var omitted = fields
+                .Where(field => !field.Key.Equals("SERIAL_NO", StringComparison.OrdinalIgnoreCase))
+                .Where(field => firstRow.TryGetValue(field.Key, out var value)
+                                && !string.IsNullOrEmpty(value?.ToString()))
+                .Skip(limits.DetailRowMaxColumns)
+                .Select(field => field.Label)
+                .ToList();
+            if (omitted.Count > 0)
+            {
+                var shown = omitted.Take(6).ToArray();
+                sb.Append("（每行还有 ").Append(omitted.Count).Append(" 列未展示：")
+                    .Append(string.Join("、", shown))
+                    .Append(omitted.Count > shown.Length ? "…" : string.Empty)
+                    .Append("；完整字段见单据页）");
+                sb.AppendLine();
+            }
+        }
+
+        if (data.Total > data.Items.Count)
+        {
+            sb.Append("（其余 ").Append(data.Total - data.Items.Count).Append(" 行未展示）");
+            sb.AppendLine();
+        }
     }
 }

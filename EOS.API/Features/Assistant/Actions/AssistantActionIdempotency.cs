@@ -81,6 +81,27 @@ public static class AssistantActionIdempotency
         {
             builder.Append('\u001a').Append(string.Join('\u001e', row.DetailSerials.Select(Normalize)));
         }
+        if (row.DetailTables is { Count: > 0 })
+        {
+            builder.Append('\u0019')
+                .Append(string.Join('\u0018', row.DetailTables
+                    .OrderBy(table => table.TableId, StringComparer.OrdinalIgnoreCase)
+                    .Select(table =>
+                    {
+                        var text = new StringBuilder(Normalize(table.TableId));
+                        if (table.Rows is { Count: > 0 })
+                        {
+                            text.Append('\u001d').Append(string.Join('\u001b', table.Rows.Select(detail => string.Join('\u001e', detail
+                                .OrderBy(item => item.Key, StringComparer.OrdinalIgnoreCase)
+                                .Select(item => $"{Normalize(item.Key)}={Normalize(item.Value)}")))));
+                        }
+                        if (table.Serials is { Count: > 0 })
+                        {
+                            text.Append('\u0017').Append(string.Join('\u001e', table.Serials.Select(Normalize)));
+                        }
+                        return text.ToString();
+                    })));
+        }
         return builder.ToString();
     }
 

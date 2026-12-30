@@ -46,12 +46,20 @@ public static class AssistantRecordActionNames
     }
 }
 
+/// <summary>多明细表提交：按 table_id 对应 MODULE_DETAIL_TABLES 中的一张明细表。</summary>
+public sealed record AssistantActionDetailTable(
+    string TableId,
+    IReadOnlyList<IReadOnlyDictionary<string, string?>>? Rows = null,
+    IReadOnlyList<string?>? Serials = null);
+
 /// <summary>请求里的一行：新增/修改带字段值，修改/删除带主键。</summary>
 public sealed record AssistantActionRow(
     IReadOnlyList<string> Keys,
     IReadOnlyDictionary<string, string?>? Values = null,
     IReadOnlyList<IReadOnlyDictionary<string, string?>>? Details = null,
-    IReadOnlyList<string?>? DetailSerials = null);
+    IReadOnlyList<string?>? DetailSerials = null,
+    /// <summary>多明细表按表提交（与 Details 二选一；单明细仍用 Details 写首张明细表）。</summary>
+    IReadOnlyList<AssistantActionDetailTable>? DetailTables = null);
 
 /// <summary>一次动作请求：目标模块 + 动作 + 逐行数据。</summary>
 public sealed record AssistantActionRequest(

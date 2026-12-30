@@ -34,8 +34,21 @@ public static class AssistantRecordActionArguments
                 "properties": {
                   "keys": { "type": "array", "items": { "type": "string" }, "description": "单据主键值，顺序与模块主键一致；缺省时按当前页面处境推断" },
                   "values": { "type": "object", "description": "主表字段名 → 值（字符串）" },
-                  "details": { "type": "array", "items": { "type": "object" }, "description": "明细行，每行是字段名 → 值" },
-                  "detail_serials": { "type": "array", "items": { "type": "string" }, "description": "明细各行原有项次，按行对齐；新行给空" }
+                  "details": { "type": "array", "items": { "type": "object" }, "description": "明细行（单明细表：字段名 → 值；多明细表请改用 detail_tables）" },
+                  "detail_serials": { "type": "array", "items": { "type": "string" }, "description": "明细各行原有项次，按行对齐；新行给空" },
+                  "detail_tables": {
+                    "type": "array",
+                    "description": "多明细表按表提交：每项对应模块的一张明细表（与 details/detail_serials 二选一）",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "table_id": { "type": "string", "description": "明细表名（如 COP_ORDER_D）" },
+                        "rows": { "type": "array", "items": { "type": "object" }, "description": "该表明细行，每行是字段名 → 值" },
+                        "serials": { "type": "array", "items": { "type": "string" }, "description": "该表明细各行原有项次，按行对齐；新行给空" }
+                      },
+                      "required": ["table_id"]
+                    }
+                  }
                 }
               }
             }
@@ -68,11 +81,29 @@ public static class AssistantRecordActionArguments
                 error = "rows 的每一项都必须是对象。";
                 return null;
             }
+            var detailTables = ReadDetailTables(item, out var detailError);
+            if (detailError.Length > 0)
+            {
+                error = detailError;
+                return null;
+            }
+            var legacyDetails = ReadDetailRows(item, "details");
+            if (detailTables is { Count: > 0 } && legacyDetails is { Count: > 0 })
+            {
+                error = "同一行不能同时提交 details 与 detail_tables，请二选一。";
+                return null;
+            }
+            if (detailTables is { Count: > 0 } && ReadStringList(item, "detail_serials") is { Count: > 0 })
+            {
+                error = "使用 detail_tables 时，项次请写在各自的 serials 里，不要再提交 detail_serials。";
+                return null;
+            }
             rows.Add(new AssistantActionRow(
                 ReadKeys(item),
                 ReadValues(item, "values"),
-                ReadDetailRows(item),
-                ReadStringList(item, "detail_serials")));
+                legacyDetails,
+                ReadStringList(item, "detail_serials"),
+                detailTables));
         }
 
         if (rows.Count == 0)
@@ -92,9 +123,9 @@ public static class AssistantRecordActionArguments
     private static IReadOnlyList<string> ReadKeys(JsonElement row)
         => ReadStringList(row, "keys") ?? [];
 
-    private static IReadOnlyList<IReadOnlyDictionary<string, string?>>? ReadDetailRows(JsonElement row)
+    private static IReadOnlyList<IReadOnlyDictionary<string, string?>>? ReadDetailRows(JsonElement row, string property = "details")
     {
-        if (!row.TryGetProperty("details", out var details) || details.ValueKind != JsonValueKind.Array)
+        if (!row.TryGetProperty(property, out var details) || details.ValueKind != JsonValueKind.Array)
         {
             return null;
         }
@@ -104,6 +135,44 @@ public static class AssistantRecordActionArguments
             rows.Add(item.ValueKind == JsonValueKind.Object ? ReadValues(item) : new Dictionary<string, string?>());
         }
         return rows.Count == 0 ? null : rows;
+    }
+
+    /// <summary>多明细表按表提交：表名非空、同一行内不得重复；空 rows 与旧 details 同口径（不触碰该表）。</summary>
+    private static IReadOnlyList<AssistantActionDetailTable>? ReadDetailTables(JsonElement row, out string error)
+    {
+        error = string.Empty;
+        if (!row.TryGetProperty("detail_tables", out var tables) || tables.ValueKind != JsonValueKind.Array)
+        {
+            return null;
+        }
+        var result = new List<AssistantActionDetailTable>();
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var item in tables.EnumerateArray())
+        {
+            if (item.ValueKind != JsonValueKind.Object)
+            {
+                error = "detail_tables 的每一项都必须是对象（table_id + rows + serials）。";
+                return null;
+            }
+            var tableId = item.TryGetProperty("table_id", out var tableValue) && tableValue.ValueKind == JsonValueKind.String
+                ? tableValue.GetString()?.Trim() ?? string.Empty
+                : string.Empty;
+            if (tableId.Length == 0)
+            {
+                error = "detail_tables 的每一项都必须给出非空的 table_id。";
+                return null;
+            }
+            if (!seen.Add(tableId))
+            {
+                error = $"detail_tables 中明细表 {tableId} 重复出现。";
+                return null;
+            }
+            result.Add(new AssistantActionDetailTable(
+                tableId,
+                ReadDetailRows(item, "rows"),
+                ReadStringList(item, "serials") ?? ReadStringList(item, "detail_serials")));
+        }
+        return result.Count == 0 ? null : result;
     }
 
     private static IReadOnlyDictionary<string, string?>? ReadValues(JsonElement element, string name)

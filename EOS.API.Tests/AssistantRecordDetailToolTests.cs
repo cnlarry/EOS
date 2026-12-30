@@ -68,6 +68,38 @@ public sealed class AssistantRecordDetailToolTests
     }
 
     [Fact]
+    public void Compress_Lists_Multiple_Detail_Tables()
+    {
+        var feeFields = new[]
+        {
+            new WorkbenchField("FEE_NO", "费用号", "nvarchar", 100, "left", IsPrimaryKey: false),
+            new WorkbenchField("FEE_AMT", "费用金额", "decimal", 100, "right", IsPrimaryKey: false),
+        };
+        var detailTables = new[]
+        {
+            new GetRecordDetailTool.DetailTableRows(
+                "COP_ORDER_D", "订单明细", Definition().DetailFields,
+                new WorkbenchData(
+                    [new Dictionary<string, object?> { ["SERIAL_NO"] = "1", ["PRO_NO"] = "P001", ["QTY"] = 2m }],
+                    Total: 1, Page: 1, PageSize: 50)),
+            new GetRecordDetailTool.DetailTableRows(
+                "COP_ORDER_FEE", "费用明细", feeFields,
+                new WorkbenchData(
+                    [new Dictionary<string, object?> { ["SERIAL_NO"] = "1", ["FEE_NO"] = "F01", ["FEE_AMT"] = 9m }],
+                    Total: 2, Page: 1, PageSize: 50)),
+        };
+
+        var text = GetRecordDetailTool.Compress(
+            Definition(), new Dictionary<string, object?> { ["ORDER_NO"] = "DD004" }, null, null, detailTables);
+
+        Assert.Contains("明细表 订单明细（COP_ORDER_D）（共 1 行，显示前 1 行）", text);
+        Assert.Contains("料号=P001", text);
+        Assert.Contains("明细表 费用明细（COP_ORDER_FEE）（共 2 行，显示前 1 行）", text);
+        Assert.Contains("费用号=F01", text);
+        Assert.Contains("其余 1 行未展示", text);
+    }
+
+    [Fact]
     public void Compress_Truncates_Detail_Rows_By_Limit()
     {
         var details = new WorkbenchData(

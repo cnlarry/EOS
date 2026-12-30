@@ -101,7 +101,7 @@ public sealed class ActionIdempotencyTests : IAsyncLifetime
                 .GetProperty("items").GetProperty("properties").EnumerateObject()
                 .Select(property => property.Name).ToList();
             Assert.DoesNotContain(rowProperties, name => name.Contains("idempot", StringComparison.OrdinalIgnoreCase));
-            Assert.Equal(new[] { "keys", "values", "details", "detail_serials" }, rowProperties);
+            Assert.Equal(new[] { "keys", "values", "details", "detail_serials", "detail_tables" }, rowProperties);
         }
     }
 

@@ -61,15 +61,37 @@ public sealed class ReferenceLookupGateway(
         }
 
         var (definition, form, rights) = (access.Value.Definition, access.Value.Form, access.Value.Rights);
-        var field = form.MasterFields.Concat(form.DetailFields)
-            .FirstOrDefault(item => item.Key.Equals(fieldKey, StringComparison.OrdinalIgnoreCase));
+        // 字段归属表：主表优先；多明细表按表找字段（旧单明细回落首表投影），选择器来源按该表查询
+        var field = form.MasterFields.FirstOrDefault(item => item.Key.Equals(fieldKey, StringComparison.OrdinalIgnoreCase));
+        var targetTable = definition.MasterTable;
+        if (field is null)
+        {
+            if (form.DetailTables is { Count: > 0 } detailTables)
+            {
+                foreach (var table in detailTables)
+                {
+                    var detailField = table.Fields.FirstOrDefault(item =>
+                        item.Key.Equals(fieldKey, StringComparison.OrdinalIgnoreCase));
+                    if (detailField is null) continue;
+                    field = detailField;
+                    targetTable = table.TableId;
+                    break;
+                }
+            }
+            else
+            {
+                field = form.DetailFields.FirstOrDefault(item =>
+                    item.Key.Equals(fieldKey, StringComparison.OrdinalIgnoreCase));
+                if (field is not null) targetTable = definition.DetailTable ?? definition.MasterTable;
+            }
+        }
         if (field is null)
         {
             return Deny(definition.Title, fieldKey, "FIELD_NOT_FOUND", $"模块 #{moduleId} 的表单里没有字段 {fieldKey}。");
         }
 
         var source = await chooser.GetChooserSourceAsync(
-            definition.MasterTable, definition.DetailTable, fieldKey, serialNo, token);
+            definition.MasterTable, targetTable, fieldKey, serialNo, token);
         if (source is null || !source.Active || string.IsNullOrWhiteSpace(source.Table))
         {
             return Deny(definition.Title, field.Label, "CHOOSER_SOURCE_NOT_FOUND",

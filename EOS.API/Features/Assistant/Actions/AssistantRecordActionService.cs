@@ -204,10 +204,7 @@ public sealed class AssistantRecordActionService(
         var definition = access.Definition;
         var form = access.Form;
         var dataFilter = access.Rights.DataFilter;
-        var detailTableId = definition.DetailTables?.FirstOrDefault()?.TableId ?? definition.DetailTable;
-        IReadOnlyList<DetailTableSaveRequest>? detailTables = row.Details is not null && detailTableId is not null
-            ? [new DetailTableSaveRequest(detailTableId, row.Details, row.DetailSerials)]
-            : null;
+        var detailTables = BuildDetailTables(definition, row);
         return kind switch
         {
             AssistantRecordActionKind.Insert => repository.CreateRecordAsync(
@@ -228,6 +225,24 @@ public sealed class AssistantRecordActionService(
                 definition, form, row.Keys, userId, dataFilter, token, idempotencyKey, dryRun),
             _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, "未知的记录动作。"),
         };
+    }
+
+    /// <summary>
+    /// 组装按明细表分区的保存载荷：多明细优先用 detail_tables（按 table_id 逐表落库，
+    /// 表归属由既有保存管线校验）；旧契约 details/detail_serials 仍写首张明细表（兼容模型旧写法）。
+    /// </summary>
+    internal static IReadOnlyList<DetailTableSaveRequest>? BuildDetailTables(WorkbenchDefinition definition, AssistantActionRow row)
+    {
+        if (row.DetailTables is { Count: > 0 } tables)
+        {
+            return tables
+                .Select(table => new DetailTableSaveRequest(table.TableId, table.Rows, table.Serials))
+                .ToList();
+        }
+        var detailTableId = definition.DetailTables?.FirstOrDefault()?.TableId ?? definition.DetailTable;
+        return row.Details is not null && detailTableId is not null
+            ? [new DetailTableSaveRequest(detailTableId, row.Details, row.DetailSerials)]
+            : null;
     }
 
     /// <summary>结论里的键：写入成功取业务生成的主键，其余（含新增被拒）取请求给出的键。</summary>

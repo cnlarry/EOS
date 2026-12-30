@@ -127,6 +127,10 @@ public sealed class DocumentWorkbenchRepository(
     public async Task<WorkbenchData> GetDetailRowsAsync(WorkbenchDefinition definition,string? detailTableId,IReadOnlyDictionary<string,string> keys,string? sortField,string? sortDirection,string? dataFilter,CancellationToken token)
         => await queryComposer.GetRowsAsync(definition,true,keys,1,500,token,null,null,sortField,sortDirection,dataFilter:dataFilter,detailTableId:detailTableId);
 
+    /// <summary>助手网关的同口径明细读取：按指定明细表取本单明细行。</summary>
+    public async Task<WorkbenchData> GetDetailRowsAsync(WorkbenchDefinition definition,string detailTableId,IReadOnlyDictionary<string,string> keys,int page,int pageSize,CancellationToken token,string? dataFilter=null)
+        => await queryComposer.GetRowsAsync(definition,true,keys,page,pageSize,token,null,null,null,null,dataFilter:dataFilter,detailTableId:detailTableId);
+
     public async Task<IReadOnlyList<Dictionary<string,object?>>> GetExportRowsAsync(
         WorkbenchDefinition definition,WorkbenchQuery? query,string? keyword,CancellationToken token,
         string? sortField=null,string? sortDirection=null,int? groupId=null,string? groupValue=null,
