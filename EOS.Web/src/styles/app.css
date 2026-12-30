@@ -3989,7 +3989,6 @@ button.erp-catalog-group-title:hover { background: var(--tblr-primary-lt); }
 .erp-form-grid.is-viewing .erp-form-label { padding-top: 0; }
 .erp-form-grid.is-viewing .erp-form-label-row { padding-top: 0; }
 .erp-form-grid.is-viewing .erp-form-label-row > .erp-form-label { padding-top: 0; }
-.erp-form-static-badge {
 /* 字段标签行：标签 + 备注提示（FIELDS.F_REMARK）自成一行；标签只按内容取宽、吃不下才收缩，
    让「?」紧跟标签末尾并与标签文字上下居中（不再被推到行的最右侧） */
 .erp-form-label-row { display: flex; align-items: center; gap: 2px; min-width: 0; }
