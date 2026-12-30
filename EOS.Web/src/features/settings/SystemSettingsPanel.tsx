@@ -106,8 +106,7 @@ export function SystemSettingsPanel({
         </span>
       </div>}
       actions={
-        <Button size="sm" variant="primary" className="erp-command-btn"
-          icon={<IconDeviceFloppy size={16} />} accessKey="o" loading={saving}
+        <Button size="sm" variant="primary"          icon={<IconDeviceFloppy size={16} />} accessKey="o" loading={saving}
           title="保存全部参数" onClick={onSave}>确定(O)</Button>
       }
     >

@@ -7,13 +7,20 @@ export interface TabbedPanelTab<T extends string = string> {
   disabled?: boolean
   /** 禁用原因，作为标签的 title 提示。 */
   disabledReason?: string
+  /** 悬停标题（如周页签的日期范围）；禁用时未提供则回退 disabledReason。 */
+  title?: string
+  /** 可关闭：在页签右侧显示关闭按钮，配合 onTabClose 使用。 */
+  closable?: boolean
+  /** 页签文字后的附加内容（如未保存标记），不参与页签选中逻辑。 */
+  suffix?: ReactNode
 }
 
 /**
  * 系统级页签面板（设计语言）：
- * - 标签行 + 带边框圆角内容面板，激活标签与面板融为一体；
+ * - 标签行 + 带边框圆角内容面板，激活标签与面板融为一体（页签 -1px 覆盖面板上边框）；
  * - 完整 ARIA tabs 模式（tablist/tab/tabpanel、roving tabindex）；
- * - 支持方向键切换（←/→、Home/End），与 Tabler 页签交互一致，禁用的页签会被跳过。
+ * - 支持方向键切换（←/→、Home/End），与 Tabler 页签交互一致，禁用的页签会被跳过；
+ * - 可选尾部动作（如“+”新增页签、单据状态），固定在页签行右侧；可关闭页签在标签右侧显示关闭按钮。
  *
  * 内容面板由调用方根据 activeKey 自行渲染（children 即当前页签内容）。
  */
@@ -24,6 +31,8 @@ export function TabbedPanel<T extends string>({
   children,
   className = '',
   label,
+  trailing,
+  onTabClose,
 }: {
   tabs: TabbedPanelTab<T>[]
   activeKey: T
@@ -33,9 +42,13 @@ export function TabbedPanel<T extends string>({
   className?: string
   /** tablist 的无障碍名称（默认「页签」）。 */
   label?: string
+  /** 页签行尾部的附加动作（如“+”按钮），不参与页签选中逻辑。 */
+  trailing?: ReactNode
+  /** 关闭页签回调；与 tab.closable 配合。 */
+  onTabClose?: (key: T) => void
 }) {
   const baseId = useId()
-  const tabRefs = useRef(new Map<string, HTMLButtonElement>())
+  const tabRefs = useRef(new Map<string, HTMLElement>())
   const resolved = tabs.find((tab) => tab.key === activeKey) ?? tabs[0]
   const activeIndex = resolved ? tabs.indexOf(resolved) : -1
   // 键盘导航只在可选页签之间移动。
@@ -78,7 +91,11 @@ export function TabbedPanel<T extends string>({
         {tabs.map((tab) => {
           const selected = tab.key === resolved?.key
           return (
-            <li className="nav-item" role="presentation" key={tab.key}>
+            <li
+              className={`nav-item${tab.closable ? ' erp-tabbed-panel-closable' : ''}`}
+              role="presentation"
+              key={tab.key}
+            >
               <button
                 type="button"
                 role="tab"
@@ -88,7 +105,7 @@ export function TabbedPanel<T extends string>({
                 aria-controls={`${baseId}-panel`}
                 aria-disabled={tab.disabled === true}
                 disabled={tab.disabled === true}
-                title={tab.disabled ? tab.disabledReason : undefined}
+                title={tab.title ?? (tab.disabled ? tab.disabledReason : undefined)}
                 tabIndex={selected && !tab.disabled ? 0 : -1}
                 ref={(node) => {
                   if (node) tabRefs.current.set(tab.key, node)
@@ -100,10 +117,21 @@ export function TabbedPanel<T extends string>({
                 }}
               >
                 {tab.label}
+                {tab.suffix}
               </button>
+              {tab.closable && onTabClose ? (
+                <button
+                  type="button"
+                  className="btn-close erp-tabbed-panel-close"
+                  aria-label={`关闭 ${tab.label}`}
+                  title={`关闭 ${tab.label}`}
+                  onClick={() => onTabClose(tab.key)}
+                />
+              ) : null}
             </li>
           )
         })}
+        {trailing ? <li className="nav-item erp-tabbed-panel-trailing" role="presentation">{trailing}</li> : null}
       </ul>
       {resolved && (
         <div

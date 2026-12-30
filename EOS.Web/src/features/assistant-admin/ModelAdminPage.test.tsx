@@ -827,13 +827,13 @@ describe('ModelAdminPage', () => {
     expect(screen.queryByText('未配置')).toBeNull()
   })
 
-  it('配置面动作与标题同处一行：图标 + 文字（.erp-command-btn），不再另起一条只有「刷新」的命令栏', async () => {
+  it('配置面动作与标题同处一行：图标 + 文字（统一按钮契约），不再另起一条只有「刷新」的命令栏', async () => {
     const { container } = renderPage()
 
-    // `.erp-command-btn` 是"图标 + 文字"的共享尺寸档：类名丢了不会有任何报错，
-    // 只会让按钮变成一排看不懂的图标
+    // 动作按钮走统一按钮契约（图标 + 文字、sm 尺寸）：类名丢了只会让按钮变成一排看不懂的图标
     const add = await screen.findByRole('button', { name: '添加供应商' })
-    expect(add).toHaveClass('erp-command-btn')
+    expect(add).toHaveClass('erp-btn')
+    expect(add).toHaveClass('erp-btn-sm')
     expect(add.querySelector('svg')).not.toBeNull()
     expect(add.textContent).toBe('添加供应商')
 

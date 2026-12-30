@@ -499,7 +499,7 @@ export function ReportViewerPage({
             </div>
           </div>
           <div className="d-flex align-items-center gap-2 mt-3">
-            <Button size="sm" variant="primary" className="erp-command-btn" icon={<IconPrinter size={16} />} loading={printing} onClick={() => void handlePrint()}>
+            <Button size="sm" variant="primary" icon={<IconPrinter size={16} />} loading={printing} onClick={() => void handlePrint()}>
               生成 PDF
             </Button>
             <span className="text-secondary small">按当前查询条件输出整份报表</span>

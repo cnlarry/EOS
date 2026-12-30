@@ -647,8 +647,8 @@ export function ReportAdminPage() {
         search={<ErpSearchBox value={keyword} onChange={setKeyword} debounceMs={300} placeholder="搜索报表编号/名称/所属模块" ariaLabel="搜索报表" />}
         actions={<div className="d-flex gap-2 align-items-center">
           {canWrite ? null : <span className="badge text-bg-secondary" title={readOnlyReason}>只读</span>}
-          <Button size="sm" className="erp-command-btn" icon={<IconRefresh size={16} />} onClick={() => void reports.refetch()}>刷新</Button>
-          <Button size="sm" variant="primary" className="erp-command-btn" icon={<IconPlus size={16} />} disabled={!canWrite} title={canWrite ? undefined : readOnlyReason} onClick={() => setReportEditor({ mode: 'new' })}>新增报表</Button>
+          <Button size="sm" icon={<IconRefresh size={16} />} onClick={() => void reports.refetch()}>刷新</Button>
+          <Button size="sm" variant="primary" icon={<IconPlus size={16} />} disabled={!canWrite} title={canWrite ? undefined : readOnlyReason} onClick={() => setReportEditor({ mode: 'new' })}>新增报表</Button>
         </div>}
         header={reports.data ? <div className="erp-list-header">共 {rows.length} 个报表{keyword.trim() ? `，筛选后 ${filteredRows.length} 个` : ''}；点击行选中报表，下方显示其排序/分组方案。</div> : undefined}
       />
@@ -656,7 +656,7 @@ export function ReportAdminPage() {
         <div className="card-header erp-card-toolbar">
           <span className="small fw-semibold">{selectedReport ? `排序/分组方案（REPORT_SORT）——报表：${selectedReport}` : '排序/分组方案（REPORT_SORT）'}</span>
           <div className="ms-auto">
-            <Button size="sm" variant="primary" className="erp-command-btn" icon={<IconPlus size={16} />} disabled={!selectedReport || !canWrite} title={canWrite ? undefined : readOnlyReason} onClick={() => setSortEditor({ mode: 'new' })}>新增方案</Button>
+            <Button size="sm" variant="primary" icon={<IconPlus size={16} />} disabled={!selectedReport || !canWrite} title={canWrite ? undefined : readOnlyReason} onClick={() => setSortEditor({ mode: 'new' })}>新增方案</Button>
           </div>
         </div>
         {selectedReport && sorts.isPending ? <LoadingState label="正在加载排序方案…" /> : sorts.isError ? (

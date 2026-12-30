@@ -61,6 +61,191 @@ html, body, #root { width: 100%; min-height: 100%; margin: 0 !important; }
 html { margin-left: 0 !important; }
 body { background: var(--tblr-bg-surface-secondary); }
 button, input, select { font: inherit; }
+
+/* ===== 按钮系统（唯一真源，ADR-072）=====
+   所有动作按钮由 @shan-food/ui/components/ui/Button 渲染，类名固定为
+   `.btn.erp-btn` + `.erp-btn-<variant>` + `.erp-btn-<size>`（纯图标再加 `.erp-btn-icon`）。
+   变体只表达语义（primary/secondary/danger/warning/ghost/ghostDanger/link），
+   尺寸只表达密度（xs=24 / sm=30 / md=32）；页面不得再按上下文覆写按钮高度、圆角、
+   字号或配色，也不得新增 `.erp-*-btn` 按钮样式类（门禁：scripts/check-button-contract.ps1）。
+   选择器触发器（.erp-chooser-btn）、字段备注（.erp-field-remark-btn）、状态开关
+   （.erp-status-toggle）以及页签/菜单项/日历格等属于专用控件，不套用动作按钮契约。 */
+:root {
+  --erp-btn-height-xs: 24px;
+  --erp-btn-height-sm: 30px;
+  --erp-btn-height-md: 32px;
+  --erp-btn-pad-x-xs: 8px;
+  --erp-btn-pad-x-sm: 10px;
+  --erp-btn-pad-x-md: 12px;
+  --erp-btn-icon-xs: 14px;
+  --erp-btn-icon-sm: 16px;
+  --erp-btn-icon-md: 16px;
+  --erp-btn-font-xs: var(--erp-font-sm);
+  --erp-btn-font-sm: var(--erp-font-md);
+  --erp-btn-font-md: var(--erp-font-md);
+  --erp-btn-radius: var(--erp-radius-md);
+  --erp-btn-gap: 4px;
+  --erp-btn-disabled-opacity: .45;
+}
+
+/* 基座只定几何与排版；颜色、悬停、按下、禁用全部通过 Tabler 的 --tblr-btn-* 变量由变体赋值，
+   避免再写一套 :hover/:active/:disabled 覆盖。保留 .btn 类用于 Tabler 的 .btn-group 拼接。 */
+.btn.erp-btn {
+  --tblr-btn-border-width: 1px;
+  --tblr-btn-border-radius: var(--erp-btn-radius);
+  --tblr-btn-font-size: var(--erp-btn-font-size, var(--erp-btn-font-md));
+  --tblr-btn-font-weight: 500;
+  --tblr-btn-line-height: 1;
+  --tblr-btn-box-shadow: none;
+  --tblr-btn-active-shadow: 0 0 0 #000;
+  --tblr-btn-disabled-opacity: var(--erp-btn-disabled-opacity);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--erp-btn-gap);
+  width: auto;
+  height: var(--erp-btn-height, var(--erp-btn-height-md));
+  min-width: 0;
+  min-height: 0;
+  padding: 0 var(--erp-btn-pad-x, var(--erp-btn-pad-x-md));
+  font-family: inherit;
+  font-size: var(--erp-btn-font-size, var(--erp-btn-font-md));
+  font-weight: 500;
+  line-height: 1;
+  white-space: nowrap;
+  vertical-align: middle;
+  border-radius: var(--erp-btn-radius);
+  box-shadow: none;
+  text-decoration: none;
+  cursor: pointer;
+  user-select: none;
+  transition: color .15s ease, background-color .15s ease, border-color .15s ease;
+}
+.btn.erp-btn > svg {
+  width: var(--erp-btn-icon-size, var(--erp-btn-icon-md));
+  height: var(--erp-btn-icon-size, var(--erp-btn-icon-md));
+  flex: 0 0 auto;
+}
+.btn.erp-btn > .spinner-border {
+  width: var(--erp-btn-icon-size, var(--erp-btn-icon-md));
+  height: var(--erp-btn-icon-size, var(--erp-btn-icon-md));
+  border-width: 2px;
+}
+.btn.erp-btn-icon {
+  width: var(--erp-btn-height, var(--erp-btn-height-md));
+  flex: 0 0 auto;
+  padding: 0;
+}
+
+/* 尺寸档 */
+.btn.erp-btn-xs { --erp-btn-height: var(--erp-btn-height-xs); --erp-btn-pad-x: var(--erp-btn-pad-x-xs); --erp-btn-icon-size: var(--erp-btn-icon-xs); --erp-btn-font-size: var(--erp-btn-font-xs); }
+.btn.erp-btn-sm { --erp-btn-height: var(--erp-btn-height-sm); --erp-btn-pad-x: var(--erp-btn-pad-x-sm); --erp-btn-icon-size: var(--erp-btn-icon-sm); --erp-btn-font-size: var(--erp-btn-font-sm); }
+.btn.erp-btn-md { --erp-btn-height: var(--erp-btn-height-md); --erp-btn-pad-x: var(--erp-btn-pad-x-md); --erp-btn-icon-size: var(--erp-btn-icon-md); --erp-btn-font-size: var(--erp-btn-font-md); }
+
+/* 语义变体 */
+.btn.erp-btn-primary {
+  --tblr-btn-color: var(--tblr-primary-fg);
+  --tblr-btn-bg: var(--tblr-primary);
+  --tblr-btn-border-color: var(--tblr-primary);
+  --tblr-btn-hover-color: var(--tblr-primary-fg);
+  --tblr-btn-hover-bg: var(--tblr-primary-darken);
+  --tblr-btn-hover-border-color: var(--tblr-primary-darken);
+  --tblr-btn-active-color: var(--tblr-primary-fg);
+  --tblr-btn-active-bg: var(--tblr-primary-darken);
+  --tblr-btn-active-border-color: var(--tblr-primary-darken);
+  --tblr-btn-disabled-color: var(--tblr-primary-fg);
+  --tblr-btn-disabled-bg: var(--tblr-primary);
+  --tblr-btn-disabled-border-color: var(--tblr-primary);
+}
+.btn.erp-btn-secondary {
+  --tblr-btn-color: var(--tblr-body-color);
+  --tblr-btn-bg: var(--tblr-bg-surface);
+  --tblr-btn-border-color: var(--tblr-border-color);
+  --tblr-btn-hover-color: var(--tblr-body-color);
+  --tblr-btn-hover-bg: var(--tblr-bg-surface-secondary);
+  --tblr-btn-hover-border-color: var(--tblr-border-active-color);
+  --tblr-btn-active-color: var(--tblr-body-color);
+  --tblr-btn-active-bg: var(--tblr-bg-surface-secondary);
+  --tblr-btn-active-border-color: var(--tblr-border-active-color);
+  --tblr-btn-disabled-color: var(--tblr-body-color);
+  --tblr-btn-disabled-bg: var(--tblr-bg-surface);
+  --tblr-btn-disabled-border-color: var(--tblr-border-color);
+}
+.btn.erp-btn-danger {
+  --tblr-btn-color: var(--tblr-danger-fg);
+  --tblr-btn-bg: var(--tblr-danger);
+  --tblr-btn-border-color: var(--tblr-danger);
+  --tblr-btn-hover-color: var(--tblr-danger-fg);
+  --tblr-btn-hover-bg: var(--tblr-danger-darken);
+  --tblr-btn-hover-border-color: var(--tblr-danger-darken);
+  --tblr-btn-active-color: var(--tblr-danger-fg);
+  --tblr-btn-active-bg: var(--tblr-danger-darken);
+  --tblr-btn-active-border-color: var(--tblr-danger-darken);
+  --tblr-btn-disabled-color: var(--tblr-danger-fg);
+  --tblr-btn-disabled-bg: var(--tblr-danger);
+  --tblr-btn-disabled-border-color: var(--tblr-danger);
+}
+.btn.erp-btn-warning {
+  --tblr-btn-color: var(--tblr-warning-fg);
+  --tblr-btn-bg: var(--tblr-warning);
+  --tblr-btn-border-color: var(--tblr-warning);
+  --tblr-btn-hover-color: var(--tblr-warning-fg);
+  --tblr-btn-hover-bg: var(--tblr-warning-darken);
+  --tblr-btn-hover-border-color: var(--tblr-warning-darken);
+  --tblr-btn-active-color: var(--tblr-warning-fg);
+  --tblr-btn-active-bg: var(--tblr-warning-darken);
+  --tblr-btn-active-border-color: var(--tblr-warning-darken);
+  --tblr-btn-disabled-color: var(--tblr-warning-fg);
+  --tblr-btn-disabled-bg: var(--tblr-warning);
+  --tblr-btn-disabled-border-color: var(--tblr-warning);
+}
+.btn.erp-btn-ghost {
+  --tblr-btn-color: var(--tblr-secondary);
+  --tblr-btn-bg: transparent;
+  --tblr-btn-border-color: transparent;
+  --tblr-btn-hover-color: var(--tblr-body-color);
+  --tblr-btn-hover-bg: var(--tblr-bg-surface-secondary);
+  --tblr-btn-hover-border-color: transparent;
+  --tblr-btn-active-color: var(--tblr-body-color);
+  --tblr-btn-active-bg: var(--tblr-bg-surface-secondary);
+  --tblr-btn-active-border-color: transparent;
+  --tblr-btn-disabled-color: var(--tblr-secondary);
+  --tblr-btn-disabled-bg: transparent;
+  --tblr-btn-disabled-border-color: transparent;
+}
+.btn.erp-btn-ghostDanger {
+  --tblr-btn-color: var(--tblr-danger);
+  --tblr-btn-bg: transparent;
+  --tblr-btn-border-color: transparent;
+  --tblr-btn-hover-color: var(--tblr-danger);
+  --tblr-btn-hover-bg: var(--tblr-danger-lt);
+  --tblr-btn-hover-border-color: transparent;
+  --tblr-btn-active-color: var(--tblr-danger);
+  --tblr-btn-active-bg: var(--tblr-danger-lt);
+  --tblr-btn-active-border-color: transparent;
+  --tblr-btn-disabled-color: var(--tblr-danger);
+  --tblr-btn-disabled-bg: transparent;
+  --tblr-btn-disabled-border-color: transparent;
+}
+.btn.erp-btn-link {
+  --tblr-btn-color: var(--tblr-primary);
+  --tblr-btn-bg: transparent;
+  --tblr-btn-border-color: transparent;
+  --tblr-btn-hover-color: var(--tblr-link-hover-color);
+  --tblr-btn-hover-bg: transparent;
+  --tblr-btn-hover-border-color: transparent;
+  --tblr-btn-active-color: var(--tblr-link-hover-color);
+  --tblr-btn-active-bg: transparent;
+  --tblr-btn-active-border-color: transparent;
+  --tblr-btn-disabled-color: var(--tblr-secondary);
+  --tblr-btn-disabled-bg: transparent;
+  --tblr-btn-disabled-border-color: transparent;
+  height: auto;
+  padding: 0;
+}
+.btn.erp-btn-link:hover,
+.btn.erp-btn-link:focus-visible { text-decoration: underline; }
+
 .erp-columns-dialog { max-width: calc(100vw - 24px); }
 .erp-columns-dialog .modal-body { overflow-x: hidden; }
 .erp-columns-layout { display: flex; justify-content: center; gap: 18px; overflow-x: auto; }
@@ -1434,21 +1619,7 @@ button.erp-catalog-group-title:hover { background: var(--tblr-primary-lt); }
    （合并要改公共组件），而合并会打坏复制（按列索引取单元格）与排序（同模块的行一被重排，合并块就碎）。
    线由页面的 rowClassName 在"没按列排序"时挂上——一按列重排，同模块的行散开，线就该收起来 */
 .erp-module-block-start > td { border-top: 2px solid var(--tblr-border-color); }
-/* 工作台命令栏：纯图形按钮（正方形圆角，hover 由 title 显示按钮名称）；
-   ErpCommandBar 的 `iconOnly` 模式（列表工具栏与统一表单工具栏）与工具栏纯图标触发器
-   （.erp-command-icon-btn，分组/导出分割）都是 28×28，故该强制方块尺寸对它们无副作用；
-   定制页仍可按需使用 .erp-command-btn（图标+文字） */
-.erp-workbench-page .erp-list-command-bar .btn:not(.erp-command-btn):not(.erp-command-icon-btn) { width: 28px; height: 28px; flex: 0 0 28px; padding: 0; display: inline-flex; align-items: center; justify-content: center; border-radius: var(--erp-radius-md); }
-.erp-workbench-page .erp-list-command-bar .btn:not(.erp-command-btn):not(.erp-command-icon-btn) svg { width: 16px; height: 16px; }
-/* 图标+文字按钮（ErpCommandBar 默认模式，定制页按需使用）：图标 16px + 动作名（新增/编辑/批核/打印等），
-   统一 28px 高、左右 10px 内边距、宽度随内容自适应（不设固定宽度） */
-.erp-command-btn { display: inline-flex; align-items: center; gap: 4px; height: 28px; padding: 0 10px; border-radius: var(--erp-radius-md); white-space: nowrap; }
-.erp-command-btn svg { width: 16px; height: 16px; flex: 0 0 auto; }
-/* 工具栏纯图标按钮（统一工作台列表与统一表单工具栏的 ErpCommandBar `iconOnly`、分组/导出等触发器）：
-   28×28 方形圆角、图标 16px、动作名只作 hover 提示——动作名长短不再撑出不同宽度 */
-.erp-command-icon-btn { position: relative; width: 28px; height: 28px; flex: 0 0 28px; padding: 0; display: inline-flex; align-items: center; justify-content: center; border-radius: var(--erp-radius-md); }
-.erp-command-icon-btn svg { width: 16px; height: 16px; }
-/* 纯图标按钮的角标（如"高级查询已生效 N 条条件"）：挤在图标按钮右上角外沿，
+/* 工具栏按钮的角标（如"高级查询已生效 N 条条件"）：挤在图标按钮右上角外沿，
    不额外占工具栏宽度；按钮间 gap 5px，角标溢出 4px 不会压到相邻按钮 */
 .erp-command-badge { position: absolute; top: -4px; right: -4px; min-width: 13px; height: 13px; padding: 0 3px; border-radius: var(--erp-radius-pill); background: var(--tblr-primary); color: var(--tblr-white); font-size: 9px; font-weight: 600; line-height: 13px; text-align: center; pointer-events: none; }
 .erp-active-group-filter { display: flex; align-items: center; gap: 8px; padding: 6px 12px; border-bottom: 1px solid var(--tblr-border-color); background: var(--tblr-primary-lt); color: var(--tblr-primary); font-size: var(--erp-font-sm); }
@@ -1464,7 +1635,7 @@ button.erp-catalog-group-title:hover { background: var(--tblr-primary-lt); }
 .erp-search:focus-within { border-color: var(--tblr-primary); box-shadow: 0 0 0 3px rgba(32, 107, 196, .1); }
 .erp-search input { width: 100%; border: 0; outline: 0; background: transparent; color: var(--tblr-body-color); }
 .erp-search kbd { white-space: nowrap; color: var(--tblr-secondary); background: var(--tblr-bg-surface); border: 1px solid var(--tblr-border-color); box-shadow: none; }
-.erp-user { display: flex; gap: .65rem; align-items: center; padding: .3rem .4rem; border: 0; }
+.erp-user { display: flex; gap: .65rem; align-items: center; padding: .3rem .4rem; border: 0; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
 .erp-user:hover { background: var(--tblr-bg-surface-secondary); }
 .erp-user-menu { position: relative; }
 .erp-user-menu .dropdown-menu {
@@ -1474,22 +1645,51 @@ button.erp-catalog-group-title:hover { background: var(--tblr-primary-lt); }
   margin-top: .25rem;
   z-index: 1030;
   min-width: 10rem;
-  /* Tabler 的 .dropdown-menu 自带上下各 .25rem 内边距，而菜单项本身既无外边距也无圆角，
-     于是悬停高亮只覆盖菜单项、上下各缺 4px，看上去"没占满整个菜单块"。这里去掉这层内边距。
-     第一/最后一项补回菜单的圆角：菜单没有 overflow:hidden（折叠态气泡的小三角要露在外面），
-     不补的话高亮的直角会盖住菜单自身的圆角。 */
-  padding: 0;
+  /* 菜单块只留 4px 内边距：菜单项各自带圆角，悬停底色不再需要用"首/末项补圆角"去贴菜单边缘 */
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 4px;
+  animation: erp-user-menu-in .12s ease-out;
 }
 /* 菜单项随容器宽度走：Tabler 给 .dropdown-item 设了 min-width: 11rem（176px），
    而侧栏这一层的菜单块只有约 164px，菜单项因此比菜单块更宽、悬停底色右缘会探出卡片外 */
-.erp-user-menu .dropdown-menu .dropdown-item { min-width: 0; }
-.erp-user-menu .dropdown-menu > .dropdown-item:first-child {
-  border-start-start-radius: inherit;
-  border-start-end-radius: inherit;
+.erp-user-menu .dropdown-menu .dropdown-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  min-height: 34px;
+  padding: 0 10px;
+  border-radius: var(--erp-radius-sm);
+  font-size: var(--erp-font-sm);
+  transition: background-color .12s ease, color .12s ease;
 }
-.erp-user-menu .dropdown-menu > .dropdown-item:last-child {
-  border-end-start-radius: inherit;
-  border-end-end-radius: inherit;
+.erp-user-menu .erp-user-menu-icon {
+  flex: 0 0 auto;
+  color: var(--tblr-secondary);
+}
+.erp-user-menu .dropdown-item:hover .erp-user-menu-icon,
+.erp-user-menu .dropdown-item:focus-visible .erp-user-menu-icon { color: inherit; }
+/* 分割线只是一条 1px 线：不带 padding / margin，上下留白交给菜单的 2px 行间距 */
+.erp-user-menu .erp-user-menu-divider {
+  height: 1px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: var(--tblr-border-color);
+}
+/* 退出登录是唯一危险级动作：红字 + 红色图标 + 淡红悬停底，和上面两条常规项拉开层次 */
+.erp-user-menu .dropdown-item.erp-user-menu-danger { color: var(--tblr-danger); font-weight: 600; }
+.erp-user-menu .dropdown-item.erp-user-menu-danger .erp-user-menu-icon { color: inherit; }
+.erp-user-menu .dropdown-item.erp-user-menu-danger:hover,
+.erp-user-menu .dropdown-item.erp-user-menu-danger:focus-visible { background: var(--tblr-danger-lt); color: var(--tblr-danger); }
+@keyframes erp-user-menu-in {
+  from { opacity: 0; transform: translateY(4px); }
+  to { opacity: 1; transform: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .erp-user-menu .dropdown-menu { animation: none; }
 }
 /* 侧栏底部用户区：用户卡（头像 + 姓名/角色，点开向上弹出个人设置/退出登录）+ 显示模式切换。
    外边距沿用全站 10px 留白，卡内边距取 8px 让头像左缘落在 18px——与导航项图标同一竖线。 */
@@ -1512,10 +1712,10 @@ button.erp-catalog-group-title:hover { background: var(--tblr-primary-lt); }
 .erp-user-chevron { flex: 0 0 auto; color: var(--tblr-secondary); transition: transform .15s ease; }
 .erp-user-menu.is-open .erp-user-chevron { transform: rotate(180deg); }
 /* 菜单向上弹出：覆盖 .erp-user-menu .dropdown-menu 的向下定位 */
-.erp-sidebar-footer .erp-user-menu .dropdown-menu { top: auto; bottom: 100%; inset-inline-end: auto; inset-inline-start: 0; width: 100%; min-width: 9rem; margin: 0 0 .25rem; }
+.erp-sidebar-footer .erp-user-menu .dropdown-menu { top: auto; bottom: 100%; inset-inline-end: auto; inset-inline-start: 0; width: 100%; min-width: 11rem; margin: 0 0 .25rem; }
 /* 显示模式切换：单图标按钮，尺寸与悬停反馈对齐侧栏导航图标。
    最小尺寸同样要写死，否则 Tabler .btn 的最小宽高（40px）会把圆撑成椭圆 */
-.erp-theme-toggle { display: inline-flex; flex: 0 0 auto; align-items: center; justify-content: center; width: 32px; min-width: 32px; height: 32px; min-height: 32px; padding: 0; border: 0; border-radius: 50%; background: transparent; box-shadow: none; color: var(--tblr-secondary); }
+.erp-theme-toggle { display: inline-flex; flex: 0 0 auto; align-items: center; justify-content: center; width: 32px; min-width: 32px; height: 32px; min-height: 32px; padding: 0; border: 0; border-radius: 50%; background: transparent; box-shadow: none; color: var(--tblr-secondary); cursor: pointer; }
 .erp-theme-toggle:hover { background: var(--tblr-bg-surface-secondary); color: var(--tblr-primary); }
 /* 折叠态：头像与模式开关同尺寸、同一竖线居中排列 */
 .erp-sidebar-collapsed .erp-sidebar-footer { gap: 6px; }
@@ -2148,7 +2348,6 @@ button.erp-catalog-group-title:hover { background: var(--tblr-primary-lt); }
   .erp-context-bar,
   .erp-shell > .page-wrapper,
   .erp-master-table-region,
-  .erp-command-btn,
   .erp-assistant-cursor { animation: none; transition: none; }
   .erp-login-spotlight,
   .erp-col-resizer::after { transition: none; }
@@ -2509,10 +2708,8 @@ button.erp-catalog-group-title:hover { background: var(--tblr-primary-lt); }
    背景透明继承页面，按钮靠左；页签单独一行在表单网格上方，页签下边框归零，与网格顶边融为一体。
    整页方式的间距/分割线由上面的 .erp-form-page-full 覆盖 */
 .erp-form-toolbar { display: flex; align-items: center; gap: 12px; margin-bottom: 10px; padding-left: 0; background: transparent; flex-wrap: wrap; row-gap: 6px; }
-.erp-form-toolbar .btn { height: 28px; padding: 0 10px; display: inline-flex; align-items: center; justify-content: center; }
-/* 统一表单工具栏也用纯图标按钮：上面的 .erp-form-toolbar .btn 有更高的选择器权重，
-   会把 icon 按钮的左右 padding 覆盖成 10px；这里显式收回，保证 28×28 方块不被撑宽 */
-.erp-form-toolbar .btn.erp-command-icon-btn { width: 28px; flex: 0 0 28px; padding: 0; }
+
+
 .erp-form-toolbar-actions { margin-left: auto; }
 
 /* 浏览态单据状态徽标：批核/结案是"记录状态"，不是动作，放工具栏右侧；
@@ -3522,3 +3719,574 @@ button.erp-catalog-group-title:hover { background: var(--tblr-primary-lt); }
 .erp-detail-tabs-lead { display: flex; align-items: center; align-self: center; min-width: 0; }
 .erp-detail-tabs-single { align-self: center; display: inline-flex; align-items: center; height: 34px; padding-left: 2px; font-size: var(--erp-font-sm); font-weight: 600; white-space: nowrap; color: var(--tblr-secondary); }
 .erp-detail-tabs-content { display: flex; align-items: center; gap: 8px; flex: 1 1 auto; min-width: 0; min-height: 44px; }
+
+/* ===== 对齐 Shan.Food UI 公共样式（统一表单/弹窗/页签/选择列） ===== */
+:root {
+  --erp-z-table-sticky: 3;            /* 表头吸顶（表格内部堆叠上下文） */
+  --erp-z-table-frozen: 2;            /* 冻结单元格 / 列宽手柄（表头之下） */
+  --erp-z-table-frozen-header: 4;     /* 冻结列表头（压在普通表头之上） */
+  --erp-z-table-popover: 20;          /* 列头菜单 */
+  --erp-z-table-filter: 40;           /* 列筛选浮层 */
+  --erp-z-sidebar-menu: 1030;         /* 侧栏用户菜单 */
+  --erp-z-mobile-trigger: 1035;       /* 窄屏左上角菜单按钮 */
+  --erp-z-sidebar-backdrop: 1040;     /* 移动端侧栏遮罩 */
+  --erp-z-sidebar-hover: 1044;        /* 折叠态悬停展开的侧栏 */
+  --erp-z-sidebar: 1045;              /* 移动端侧栏 */
+  --erp-z-sidebar-resizer: 1047;      /* 侧栏宽度手柄 */
+  --erp-z-nav-float: 1050;            /* 菜单管理右键菜单 / 折叠侧栏逐级浮层 */
+  --erp-z-network: 1052;              /* 网络离线提示（在模态之下，避免压住弹窗按钮） */
+  --erp-z-overlay: 1080;              /* 助手悬浮球/抽屉、字段设置遮罩 */
+  --erp-z-overlay-menu-backdrop: 1081;/* 字段设置菜单 / 来源菜单的透明遮罩 */
+  --erp-z-overlay-menu: 1082;         /* 来源菜单 */
+  --erp-z-chooser-button: 1083;       /* 选择器按钮（压住菜单接缝） */
+  --erp-z-toast: 1090;                /* 全局轻提示 */
+  --erp-z-assistant-menu: 1090;       /* 助手设置菜单 */
+  --erp-z-header-menu: 1100;          /* 表格菜单（列头 / 单元格右键） */
+  --erp-z-drag-line: 1199;            /* 列拖拽插入线 */
+  --erp-z-drag-ghost: 1200;           /* 列拖拽浮起预览 */
+  --erp-z-tooltip: 2100;
+}
+
+/* 布尔控件：用 Tabler 的 form-switch 替代裸复选框，右侧带「是/否」状态文字。
+   开关轨道保持 Tabler 默认的 2rem × 1.25rem，控件行高度仍取统一表单 token。 */
+.erp-boolean-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: var(--erp-form-control-height);
+  margin: 0;
+  color: var(--tblr-body-color);
+  font-size: var(--erp-form-control-font);
+  vertical-align: middle;
+  cursor: pointer;
+}
+.erp-boolean-switch.is-disabled { cursor: default; }
+.erp-boolean-switch-input { cursor: pointer; }
+.erp-boolean-switch.is-disabled .erp-boolean-switch-input { cursor: not-allowed; }
+/* 电子表格/明细格里只保留开关：轨道缩到 26×16，不把整行撑高 */
+.erp-boolean-switch.is-compact {
+  --tblr-form-switch-width: 1.625rem;
+  --tblr-form-switch-height: 1rem;
+  --tblr-form-switch-padding-start: var(--tblr-form-switch-width);
+  gap: 0;
+  min-height: var(--tblr-form-switch-height);
+}
+.erp-boolean-switch.has-label { gap: 0.375rem; }
+.erp-boolean-switch.is-compact.has-label { gap: 0.375rem; }
+.erp-boolean-switch .erp-boolean-label {
+  color: var(--tblr-body-color);
+  line-height: 1;
+  white-space: nowrap;
+}
+.erp-boolean-group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  min-height: var(--erp-form-control-height);
+}
+.erp-boolean-group-option {
+  display: inline-flex;
+  align-items: center;
+  min-width: 0;
+}
+.erp-boolean-group .erp-boolean-switch { min-height: 0; }
+.erp-form-grid .erp-boolean-group .form-check-input {
+  width: var(--tblr-form-switch-width);
+  height: var(--tblr-form-switch-height);
+  min-width: var(--tblr-form-switch-width);
+  min-height: var(--tblr-form-switch-height);
+  border-radius: var(--tblr-form-switch-border-radius);
+  margin-top: 0;
+}
+.erp-boolean-switch .erp-boolean-state {
+  color: var(--tblr-secondary);
+  line-height: 1;
+  white-space: nowrap;
+}
+.erp-boolean-switch .form-check-input:checked ~ .erp-boolean-state {
+  color: var(--tblr-primary);
+  font-weight: 600;
+}
+.erp-boolean-switch .form-check-input.is-invalid ~ .erp-boolean-state {
+  color: var(--tblr-danger);
+}
+.erp-boolean-switch .form-check-input:disabled ~ .erp-boolean-state {
+  color: var(--tblr-secondary);
+  font-weight: normal;
+}
+/* 开关轨道不能被上面的 20px 复选框尺寸压回正方形；specificity 高于通用规则 */
+.erp-data-table .erp-boolean-switch .form-check-input,
+.erp-form-grid .erp-boolean-switch .form-check-input,
+.erp-detail-grid .erp-boolean-switch .form-check-input {
+  width: var(--tblr-form-switch-width);
+  height: var(--tblr-form-switch-height);
+  min-width: var(--tblr-form-switch-width);
+  min-height: var(--tblr-form-switch-height);
+  /* 列表的通用 .form-check-input 是 4px 圆角；开关必须恢复 Tabler 的胶囊半径 */
+  border-radius: var(--tblr-form-switch-border-radius);
+  margin-top: 0;
+}
+
+/* 电子表格里字段由表头说明，状态文字重复且占宽；只保留开关轨道 */
+.erp-data-table .erp-boolean-switch .erp-boolean-state { display: none; }
+/* 统一表单：视口撑满（与工作台一致），主表单占剩余位置、明细默认固定高度，各自内部滚动；
+   两张卡之间的 ErpSplitHandle 可上下拖动，拖过的比例以内联 flex-basis 写在明细卡上。
+   主表单卡与明细卡之间取 10px，与工作台、全站留白口径统一 */
+.erp-form-page { overflow: hidden; }
+
+/* 弹窗打开方式（MODULES.FORM_OPEN_MODE='DIALOG'）的**背景底图**：把该模块的工作台列表渲染在
+   窗体背后，弹窗才像"浮在工作台上"，而不是"先开一张空白页再弹窗"。底图由表单页渲染、
+   `inert` 冻结交互；高度链照抄 `.erp-tab-panel > .container-fluid` 那一层（flex 传下去），
+   否则工作台会退化成"按内容算高度"的普通块。 */
+.erp-form-dialog-underlay { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; }
+
+/* 弹窗打开方式（MODULES.FORM_OPEN_MODE='DIALOG'）：同一份表单内容装进**统一弹窗组件**
+   （components/ui/Modal，Bootstrap/Tabler 壳），地址与路由不变。宽高取模块配置的 px，
+   由 dialog 内联样式给出，这里只把"固定尺寸"落地，保证开窗后内容变化不再撑动窗体：
+   - modal-dialog-centered 默认 min-height 近整屏高，必须清零，否则固定高度形同虚设；
+     清零后它也不再提供垂直居中，所以改用 fixed + inset + auto margin 自己居中；
+   - modal-content 撑满 dialog，body 交出滚动，内容超出只在窗体内部滚；
+   - 明细卡在窗体内按窗体高度分配高度（不用 vh），窗口大小切换时主表单不被挤成一条缝。 */
+/* max-width 必须放开：modal-dialog 默认上限 500px 会把模块配的宽度吃掉 */
+.erp-form-dialog {
+  position: fixed;
+  inset: 0;
+  margin: auto;
+  max-width: calc(100vw - 32px);
+  min-height: 0;
+  max-height: calc(100vh - 32px);
+  max-height: calc(100dvh - 32px);
+}
+/* 只约束表单弹窗自己的壳，不要把嵌套选择器弹窗的 modal-content 一起改掉 */
+.erp-form-dialog > .modal-content { height: 100%; max-height: 100%; }
+/* 可调整大小弹窗的右下角手柄：只给显式开启 resizable 的弹窗（当前是统一表单）。
+   手柄落在 modal-content 的内边距区，不压表单控件；拖动时由 Modal 实时改宽高，
+   fixed + inset + auto margin 会按新尺寸重新居中。 */
+.erp-dialog-resize-handle { position: absolute; right: 2px; bottom: 2px; z-index: 3; width: 18px; height: 18px; cursor: nwse-resize; touch-action: none; }
+.erp-dialog-resize-handle::before { content: ''; position: absolute; right: 3px; bottom: 3px; width: 10px; height: 10px; border-right: 2px solid var(--tblr-secondary); border-bottom: 2px solid var(--tblr-secondary); border-bottom-right-radius: 2px; opacity: .55; }
+.erp-dialog-resize-handle:hover::before { opacity: 1; }
+/* body 内边距归零：窗体内容贴边，留白交给 .erp-form-page 与表单卡自己。
+   必须限定直接子级：选择器弹窗渲染在表单弹窗 DOM 内，若用后代选择器会把
+   .erp-chooser-dialog .modal-body 的 10px 内边距覆盖成 0。 */
+.erp-form-dialog > .modal-content > .modal-body {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  padding: 0;
+  overflow: hidden;
+}
+.erp-form-dialog > .modal-content > .modal-body > .erp-form-page {
+  flex: 1 1 auto;
+  min-height: 0;
+  padding: 10px 12px 12px;
+}
+/* 弹窗方式与整页统一表单共用同一张“表单卡”：工具栏、页签、字段区与生命周期固定区都在同一条边框内。
+   工具栏在页签行上方（与整页同一位置）；弹窗的窗体留白由 .modal-body > .erp-form-page 提供，
+   卡内网格不再重复描边——否则浏览态的生命周期固定区落在网格边框之外，看起来像表单外的一行。 */
+.erp-form-dialog .erp-form-page > .erp-form-card.card {
+  background: var(--tblr-bg-surface);
+  border: 1px solid var(--tblr-border-color);
+  border-radius: var(--erp-radius-md);
+}
+.erp-form-dialog .erp-form-page > .erp-form-card .erp-form-toolbar {
+  margin-bottom: 0;
+  padding: 8px 12px;
+  background: var(--tblr-bg-surface);
+  border-bottom: 1px solid var(--tblr-border-color);
+  flex-wrap: wrap;
+  row-gap: 6px;
+}
+.erp-form-dialog .erp-form-page > .erp-form-card .erp-form-toolbar > [role="toolbar"] { flex-wrap: wrap; row-gap: 6px; }
+/* 弹窗浏览态工具条：左侧动作区按实际宽度动态折叠，右侧状态区保持独立。
+   动作区自身不折行；测量条绝对定位、不可见，只用来拿按钮真实宽度。 */
+/* flex-basis 取 0：工具条折行判断时把剩余宽度让给动作区，右侧状态徽标才能留在同一行；
+   否则动作区按内容宽度参与折行，状态被挤到第二行，动作区反而拿到整行宽度不再折叠。 */
+.erp-form-dialog-actions { position: relative; display: flex; flex: 1 1 0; align-items: center; gap: 12px; min-width: 66px; flex-wrap: nowrap; }
+.erp-form-dialog-actions > [role="toolbar"] { flex: 0 0 auto; min-width: 0; flex-wrap: nowrap; row-gap: 0; }
+/* 极端窄窗体：动作区保底只留一个「更多」，返回等全部进菜单；按钮不参与收缩，文字和圆角不会被压扁。 */
+.erp-form-dialog-actions > [role="toolbar"] .erp-btn,
+.erp-form-dialog-actions > button { flex: 0 0 auto; white-space: nowrap; }
+/* 浏览态弹窗工具条固定单行：状态徽标不再换行；宽度不足时徽标自身裁剪，不把动作区挤到下一行。 */
+.erp-form-dialog .erp-form-page > .erp-form-card .erp-form-toolbar.erp-form-toolbar-dialog-view { flex-wrap: nowrap; }
+.erp-form-dialog .erp-form-page > .erp-form-card .erp-form-toolbar.erp-form-toolbar-dialog-view .erp-form-status-stack { flex: 0 1 auto; min-width: 0; white-space: nowrap; }
+.erp-form-dialog .erp-form-page > .erp-form-card .erp-form-toolbar.erp-form-toolbar-dialog-view .erp-doc-status { flex-wrap: nowrap; min-width: 0; overflow: hidden; }
+/* 测量条 fixed 到视口外：宽度仍是真实按钮宽度，但不会撑出动作区的 scrollWidth。 */
+.erp-form-toolbar-measure { position: fixed; top: -10000px; left: 0; display: flex; align-items: center; gap: 12px; visibility: hidden; pointer-events: none; white-space: nowrap; }
+.erp-form-toolbar-measure [role="toolbar"] { flex-wrap: nowrap; row-gap: 0; }
+.erp-form-dialog .erp-form-page > .erp-form-card .erp-form-tabs {
+  padding: 8px 12px 0;
+  border-bottom: 1px solid var(--tblr-border-color);
+}
+.erp-form-dialog .erp-form-page > .erp-form-card .erp-form-grid {
+  border: 0;
+  border-radius: 0;
+  padding: 10px 12px 12px;
+}
+.erp-form-dialog .erp-form-page > .card.erp-detail-card { height: clamp(160px, 34%, 420px); }
+/* 滚动不外溢：窗体内部滚到底再滚滚轮，不会把背后的列表一起带着动（那种"整页在动"的观感也是抖） */
+.erp-form-dialog,
+.erp-form-dialog .modal-body,
+.erp-form-dialog .erp-form-grid,
+.erp-form-dialog .table-responsive { overscroll-behavior: contain; }
+/* JSX 上曾挂着 Bootstrap 工具类 gap-2（0.5rem !important）压掉本规则的 10px，
+   已改为不在 JSX 上写间距类：主表单与明细网格的间距只由本规则一处定义 */
+.erp-form-page > .erp-form-card .card-body { display: flex; flex-direction: column; min-height: 0; }
+.erp-form-page > .erp-form-card .erp-form-toolbar { flex: 0 0 auto; }
+.erp-form-page > .erp-form-card .erp-form-grid { flex: 1 1 auto; min-height: 0; overflow-y: auto; }
+/* 明细卡片高度弹性化：min~max 区间随视口伸缩，代替固定 300px */
+.erp-form-page > .card.erp-detail-card { flex: 0 1 auto; height: clamp(220px, 38vh, 480px); display: flex; flex-direction: column; overflow: hidden; }
+/* 统一表单明细：横向与纵向滚动必须落在同一个容器（.table-responsive）上，
+   横向滚动条才会固定在可视区底部，而不是滚到最后一行下方才出现。
+   工作台明细的同名页面根规则（.erp-base-page > .erp-detail-card）会给内层
+   .erp-table-shell 设 overflow:auto，它高度随内容长高，横向滚动条就被推到表尾；
+   这里显式让出，把两轴都交回有高度上限的 .table-responsive。 */
+.erp-form-page > .card.erp-detail-card .table-responsive { flex: 1 1 auto; min-height: 0; max-height: none; overflow: auto; }
+.erp-form-page > .card.erp-detail-card .erp-table-shell { display: block; flex: 0 0 auto; min-height: 0; overflow: visible; }
+.erp-form-toolbar { display: flex; align-items: center; gap: 12px; margin-bottom: 10px; padding-left: 0; background: transparent; flex-wrap: wrap; row-gap: 6px; }
+.erp-form-toolbar-actions { margin-left: auto; }
+.erp-form-status-stack {
+  position: relative;
+  display: flex;
+  align-items: center;
+  min-height: 30px;
+  margin-left: auto;
+}
+.erp-form-status-stack > .erp-doc-status { margin-left: 0; }
+/* 只读文本渲染（浏览态 / serverFilled 无选择器）：纯文本 + bit 状态徽标，非禁用输入框 */
+.erp-form-static {
+  display: block;
+  max-width: 100%;
+  min-width: 0;
+  min-height: var(--erp-form-control-height);
+  padding: 4px 0;
+  overflow: hidden;
+  font-size: var(--erp-form-control-font);
+  color: var(--tblr-body-color);
+  line-height: calc(var(--erp-form-control-height) - 10px);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* 浏览态：值不再是一段"漂在格子里"的文本，而是与输入框同尺寸的只读盒面。
+   字段与字段之间因此有明确边界，同时仍保持"只渲染文本、不渲染禁用控件"的口径。
+   固定单行高度并省略溢出：长值不得把控件撑高/换行，完整值仍留在 DOM 里可选中复制，
+   悬停由 title 给出全文。 */
+.erp-form-control.is-static { min-width: 0; }
+.erp-form-control.is-static .erp-form-static {
+  flex: 1 1 auto;
+  width: 100%;
+  height: var(--erp-form-control-height);
+  padding: 4px 9px;
+  border: 1px solid var(--tblr-border-color);
+  border-radius: var(--tblr-border-radius);
+  background: var(--tblr-bg-surface-secondary);
+  line-height: calc(var(--erp-form-control-height) - 10px);
+}
+.erp-form-control.is-static .erp-form-static.is-empty { color: var(--tblr-secondary); }
+/* 统一表单标签与控件同一水平中线：编辑态与浏览态都按行盒垂直居中，不再给标签额外顶距 */
+.erp-form-grid.is-viewing .erp-form-field,
+.erp-form-grid.is-viewing .erp-form-cell { align-items: center; }
+.erp-form-grid.is-viewing .erp-form-label { padding-top: 0; }
+.erp-form-grid.is-viewing .erp-form-label-row { padding-top: 0; }
+.erp-form-grid.is-viewing .erp-form-label-row > .erp-form-label { padding-top: 0; }
+.erp-form-static-badge {
+/* 字段标签行：标签 + 备注提示（FIELDS.F_REMARK）自成一行；标签只按内容取宽、吃不下才收缩，
+   让「?」紧跟标签末尾并与标签文字上下居中（不再被推到行的最右侧） */
+.erp-form-label-row { display: flex; align-items: center; gap: 2px; min-width: 0; }
+.erp-form-label-row > .erp-form-label { flex: 0 1 auto; min-width: 0; }
+.erp-form-label {
+  min-width: 0;
+  /* 标签不换行：多出的内容省略隐藏，悬停由 title 给出全称 */
+  display: block;
+  overflow: hidden;
+  line-height: 1.35;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--tblr-secondary);
+  font-size: var(--erp-font-sm);
+  font-weight: 600;
+  text-align: left;
+}
+.erp-tabbed-panel-trailing > .nav-link { display: inline-flex; align-items: center; justify-content: center; min-height: calc(1lh + 11px); }
+.erp-tabbed-panel-closable { position: relative; }
+.erp-tabbed-panel-closable > .nav-link { padding-right: 30px; }
+.erp-tabbed-panel-close { position: absolute; top: 50%; right: 8px; transform: translateY(-50%); width: 10px; height: 10px; padding: 0; z-index: 2; }
+.modal-body.erp-modal-body { padding: 10px; }
+.erp-detail-card .erp-detail-empty-hint { padding: 18px 12px; }
+.erp-detail-card .erp-detail-empty-hint .erp-state { min-height: 0; padding: 0; }
+.erp-nav-active-highlight { position: absolute; z-index: 0; pointer-events: none; opacity: 0; border-radius: var(--erp-radius-md); background: color-mix(in srgb, var(--tblr-primary) 9%, transparent); }
+.erp-nav-active-highlight[data-motion="initial"] { transition: none; }
+.erp-nav-active-highlight[data-motion="slide"] { transition: top 150ms cubic-bezier(.22, .61, .36, 1), left 150ms cubic-bezier(.22, .61, .36, 1), width 150ms cubic-bezier(.22, .61, .36, 1), height 150ms cubic-bezier(.22, .61, .36, 1), opacity 120ms ease; }
+.erp-nav-active-highlight[data-motion="fade"] { transition: opacity 170ms ease; }
+@media (prefers-reduced-motion: reduce) {
+  .erp-nav-active-highlight,
+  .erp-tab-active-highlight { transition: none !important; }
+}
+
+/* ===== 对齐 Shan.Food 选择列与页内提示样式 ===== */
+.erp-columns-dialog { max-width: calc(100vw - 24px); height: 560px; max-height: calc(100vh - 24px); max-height: calc(100dvh - 24px); }
+.erp-columns-dialog .modal-content { height: 100%; max-height: 100%; }
+.erp-columns-dialog .modal-body { flex: 1 1 auto; display: flex; flex-direction: column; overflow: hidden; min-height: 0; min-width: 0; padding: 10px; }
+.erp-columns-layout { flex: 1 1 auto; min-height: 0; display: flex; flex-wrap: nowrap; justify-content: flex-start; align-items: stretch; gap: 18px; overflow: hidden; }
+.erp-columns-tabs { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; }
+.erp-columns-tabs .erp-tabbed-panel-body { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
+.erp-columns-tabs .erp-columns-group { flex: 1 1 auto; min-height: 0; min-width: 0; display: flex; flex-direction: column; }
+/* 权限矩阵（2306/2305）：模块树 + 权限位编辑 */
+.rights-matrix-layout { min-height: 420px; }
+.rights-tree-panel { width: 300px; display: flex; flex-direction: column; }
+.rights-tree-scroll { overflow: auto; max-height: 460px; flex: 1; }
+.rights-tree-row { border-radius: var(--erp-radius-xs); }
+.rights-tree-row:hover { background: var(--bs-tertiary-bg); }
+.rights-tree-label { max-width: 190px; line-height: 1.2; white-space: normal; }
+.rights-field-list, .rights-picker-list { max-height: 300px; overflow: auto; }
+.rights-picker-list-page { max-height: 60vh; }
+.rights-report-table .table { margin-bottom: 0; }
+.cursor-pointer { cursor: pointer; }
+.erp-columns-layout > .erp-columns-group { flex: 1 1 auto; min-height: 0; min-width: 0; display: flex; flex-direction: column; }
+.erp-columns-transfer { flex: 1 1 auto; min-height: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: auto minmax(0, 1fr) auto; align-items: stretch; column-gap: 12px; row-gap: 8px; }
+.erp-column-pane-label { margin-bottom: 0; min-width: 0; }
+.erp-column-pane-hint { min-width: 0; }
+.erp-column-default-link { padding: 0; border: 0; background: transparent; color: var(--tblr-primary); font: inherit; text-decoration: none; }
+.erp-column-default-link:hover { text-decoration: underline; }
+
+/* 左栏：待选字段（双击或 → 加入右侧）；右栏：已选字段（双击或 ← 移除，拖拽 / ↑↓ 排序）；两栏共用网格行确保等宽等高 */
+.erp-column-available-list,
+.erp-column-selected-list {
+  min-width: 0;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  height: auto;
+  overflow-y: auto;
+  border: 1px solid var(--tblr-border-color);
+  border-radius: 6px;
+  background: var(--tblr-bg-surface);
+}
+.erp-column-available-row {
+  border-bottom: 1px solid var(--tblr-border-color);
+  font-size: var(--erp-font-sm);
+}
+.erp-column-available-row:last-child { border-bottom: 0; }
+.erp-column-available-row:hover { background: var(--tblr-bg-surface-secondary); }
+.erp-column-available-row:focus-visible { outline: 2px solid var(--tblr-primary); outline-offset: -2px; }
+.erp-column-available-row.is-active {
+  background: var(--tblr-bg-surface-secondary);
+  box-shadow: inset 3px 0 0 0 var(--tblr-primary);
+}
+.erp-column-available-option {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 34px;
+  padding: 5px 10px;
+  margin: 0;
+  cursor: pointer;
+}
+.erp-column-available-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.erp-column-available-key {
+  margin-left: auto;
+  padding: 1px 6px;
+  font-size: 12px;
+  color: var(--tblr-secondary);
+  background: var(--tblr-bg-surface);
+  border-radius: 4px;
+}
+.erp-column-selected-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 34px;
+  padding: 5px 10px;
+  font-size: var(--erp-font-sm);
+  cursor: grab;
+  user-select: none;
+  border-bottom: 1px solid var(--tblr-border-color);
+}
+.erp-column-selected-row:last-child { border-bottom: 0; }
+.erp-column-selected-row:hover { background: var(--tblr-bg-surface-secondary); }
+.erp-column-selected-row.is-active {
+  background: var(--tblr-bg-surface-secondary);
+  box-shadow: inset 3px 0 0 0 var(--tblr-primary);
+}
+.erp-column-selected-row:focus-visible { outline: 2px solid var(--tblr-primary); outline-offset: -2px; }
+.erp-column-selected-row.is-dragging { opacity: 0.4; }
+.erp-column-selected-row.is-drop-target { box-shadow: inset 0 2px 0 0 var(--tblr-primary); }
+.erp-column-drag-grip {
+  flex: 0 0 auto;
+  width: 8px;
+  height: 14px;
+  color: var(--tblr-secondary);
+  opacity: 0.7;
+  background-image: radial-gradient(currentColor 1px, transparent 1.5px);
+  background-size: 4px 5px;
+}
+.erp-column-selected-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.erp-column-selected-key {
+  margin-left: auto;
+  padding: 1px 6px;
+  font-size: 12px;
+  color: var(--tblr-secondary);
+  background: var(--tblr-bg-surface-secondary);
+  border-radius: 4px;
+}
+.erp-column-available-empty,
+.erp-column-selected-empty {
+  padding: 14px 10px;
+  font-size: var(--erp-font-sm);
+  color: var(--tblr-secondary);
+  text-align: center;
+}
+.erp-inline-alert {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.erp-inline-alert-compact {
+  padding: 6px 8px;
+  font-size: var(--erp-font-sm);
+}
+
+.erp-inline-alert-icon { flex: 0 0 auto; margin-top: 1px; }
+
+.erp-inline-alert-content { flex: 1 1 auto; min-width: 0; }
+
+.erp-inline-alert-title { margin-bottom: 2px; font-weight: 600; }
+
+.erp-inline-alert-message { line-height: 1.55; overflow-wrap: anywhere; }
+
+.erp-inline-alert-message > :last-child { margin-bottom: 0; }
+
+.erp-inline-alert-close {
+  flex: 0 0 auto;
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--erp-radius-xs);
+  background: transparent;
+  color: inherit;
+  opacity: .7;
+}
+
+.erp-inline-alert-close:hover { background: color-mix(in srgb, currentColor 8%, transparent); opacity: 1; }
+
+.erp-confirm-dialog,
+.erp-input-dialog {
+  width: 420px;
+  max-width: calc(100vw - 24px);
+  --tblr-modal-width: 420px;
+}
+.erp-confirm-body {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+.erp-confirm-icon {
+  flex: 0 0 auto;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: var(--erp-radius-pill);
+}
+.erp-confirm-icon.is-danger { color: var(--tblr-red); background: var(--tblr-red-lt); }
+.erp-confirm-icon.is-warning { color: var(--tblr-orange); background: var(--tblr-orange-lt); }
+.erp-confirm-icon.is-primary { color: var(--tblr-primary); background: var(--tblr-primary-lt); }
+.erp-confirm-message {
+  flex: 1 1 auto;
+  min-width: 0;
+  color: var(--tblr-secondary);
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+.erp-confirm-message > :last-child { margin-bottom: 0; }
+
+/* ===== 对齐 Shan.Food 工作区页签样式 ===== */
+.erp-tabbar { position: relative; display: flex; flex: 0 0 auto; flex-wrap: nowrap; align-items: stretch; height: var(--erp-tabbar-height); padding: 0 10px; overflow-x: auto; overflow-y: hidden; background: var(--tblr-bg-surface); box-shadow: inset 0 -1px 0 var(--tblr-border-color); scrollbar-width: none; }
+/* 工作区标签的活动块：与侧栏同一套"当前项"语言，但只做水平位移（纵向滑动搬过来会违和）。
+   标签文字与关闭按钮压在活动块上方；切换时活动块从旧标签滑到新标签。 */
+.erp-tab-active-highlight {
+  position: absolute;
+  z-index: 0;
+  pointer-events: none;
+  opacity: 0;
+  border-radius: 6px 6px 0 0;
+  background: var(--tblr-bg-surface-secondary);
+}
+.erp-tab-active-highlight[data-motion="initial"] { transition: none; }
+.erp-tab-active-highlight[data-motion="slide"] { transition: left 180ms cubic-bezier(.22, .61, .36, 1), width 180ms cubic-bezier(.22, .61, .36, 1), top 180ms cubic-bezier(.22, .61, .36, 1), height 180ms cubic-bezier(.22, .61, .36, 1), opacity 120ms ease; }
+.erp-tab-active-highlight[data-motion="fade"] { transition: opacity 150ms ease; }
+.erp-tabbar::-webkit-scrollbar { display: none; }
+.erp-workspace-tabs { padding-left: 10px; }
+/* 标签项不参与 flex 收缩：数量超过可视宽度时由标签栏横向滚动承载，
+   否则窄屏下各标签会被压到 96px 以下互相重叠（文字也会被截成半截）。 */
+.erp-workspace-tabs .nav-item { position: relative; z-index: 1; display: flex; flex: 0 0 auto; min-width: 0; }
+.erp-workspace-tabs .nav-link { position: relative; z-index: 1; display: flex; flex: 0 0 auto; align-items: center; gap: 6px; min-width: 96px; max-width: 200px; padding: 0 10px; line-height: 1; white-space: nowrap; cursor: pointer; user-select: none; }
+/* 首页标签没有关闭按钮：别人的最小宽度是为 × 留位，它按内容收窄即可 */
+.erp-workspace-tabs .erp-tab-home { min-width: 64px; }
+.erp-workspace-tabs .nav-link:hover { position: relative; z-index: 1; }
+/* 激活标签：次级底色（白条上"按下"的观感）+ 去掉下边框。
+   底色与工作区底色同色，并盖住标签栏最底部那条线，于是它与下方工作区连成一体，
+   不再需要额外的强调线。下边框只改颜色不改宽度：宽度一变，居中文字会跟着抖动。 */
+.erp-workspace-tabs .nav-link.active { background-color: transparent; border-bottom-color: transparent; }
+.erp-workspace-tabs .nav-link:focus-visible { outline: 2px solid var(--tblr-primary); outline-offset: -2px; }
+/* 标签文字吃掉剩余宽度：关闭按钮因此贴右（与右边框留出 padding 的 10px），
+   长标题则在此处省略号截断 */
+.erp-workspace-tabs .erp-tab-label { flex: 1 1 auto; min-width: 0; }
+/* 标签文字两段式：模块锚点 + 当前位置。锚点永不收缩，被截断的永远是当前位置，
+   于是标签再窄也能看出「这是哪个模块」；没有锚点时回退为单段标题。 */
+.erp-tab-label { display: flex; align-items: center; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.erp-tab-anchor { flex: 0 0 auto; white-space: nowrap; }
+.erp-tab-sep { flex: 0 0 auto; margin: 0 4px; opacity: .45; }
+.erp-tab-detail { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--tblr-secondary-color); }
+.erp-tab-dirty { flex: 0 0 auto; width: 6px; height: 6px; border-radius: 50%; background: var(--tblr-primary); }
+.erp-tab-close { display: grid; flex: 0 0 auto; place-items: center; width: 18px; height: 18px; margin-left: auto; padding: 0; color: inherit; background: transparent; border: 0; border-radius: var(--erp-radius-xs); opacity: .6; }
+.erp-tab-close:hover { opacity: 1; background: var(--tblr-border-color); }
+/* 窄屏：标签栏左端给移动端菜单按钮（固定定位在左上角）留位 */
+@media (max-width: 991.98px) { .erp-tabbar { padding-left: 46px; } }
+
+/* 标签栏外壳：可滚动的标签区 + 右端固定的「全部标签」入口。
+   标签数量不设上限，溢出由横向滚动承载；总览入口始终可见，标签被挤出视野也能找到。
+   底部分隔线画在外壳上，标签区自身透明：活动块盖住这条线，与下方工作区连成一片。 */
+.erp-workspace-tabbar { position: relative; display: flex; flex: 0 0 auto; align-items: stretch; height: var(--erp-tabbar-height); background: var(--tblr-bg-surface); box-shadow: inset 0 -1px 0 var(--tblr-border-color); }
+.erp-workspace-tabbar > .erp-tabbar { flex: 1 1 auto; min-width: 0; height: 100%; background: transparent; box-shadow: none; }
+.erp-tabbar-tail { display: flex; flex: 0 0 auto; align-items: center; padding: 0 8px 0 4px; }
+/* 方形容器 + 右上角未读数徽标：数字不占按钮宽度，打开多少个标签都只显示一枚图标 */
+/* 顶部 10px 留白 + 34px 标签栏组成 top 区域：按钮整体上移留白的一半，
+   视觉中心落在整条 top 带的中点，而不是只居中在标签栏内部 */
+.erp-tab-switcher { position: relative; top: calc(var(--erp-workspace-gap) / -2); display: grid; place-items: center; width: 26px; height: 26px; padding: 0; border: 1px solid var(--tblr-border-color); border-radius: var(--erp-radius-xs); background: var(--tblr-bg-surface); color: var(--tblr-secondary); font-weight: 600; cursor: pointer; }
+.erp-tab-switcher:hover { background: var(--tblr-bg-surface-secondary); border-color: var(--tblr-primary); color: var(--tblr-primary); }
+.erp-tab-switcher:focus-visible { outline: 2px solid var(--tblr-primary); outline-offset: -2px; }
+.erp-tab-switcher-count { position: absolute; top: -5px; right: -5px; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 999px; background: var(--tblr-primary); color: #fff; font-size: var(--erp-font-2xs); font-weight: 700; line-height: 16px; text-align: center; font-variant-numeric: tabular-nums; box-shadow: 0 0 0 2px var(--tblr-bg-surface); }
+/* 拖拽排序：拖动中的标签变淡，落点标签左侧显一条主色指示线 */
+.erp-tab-dragging { opacity: .45; }
+.erp-tab-drop-target { box-shadow: inset 2px 0 0 var(--tblr-primary); }
+/* 首页固定首位：拖到首页上时实际落在它右侧，指示线也画在右边缘 */
+.erp-tab-drop-after { box-shadow: inset -2px 0 0 var(--tblr-primary); }
+/* 全部标签总览：搜索 + 列表 + 底部批量动作。与右键菜单共用浮层语言。 */
+.erp-tab-switcher-menu { position: fixed; z-index: var(--erp-z-nav-float); display: flex; flex-direction: column; max-height: min(60vh, 480px); padding: 6px; border: 1px solid var(--tblr-border-color); border-radius: var(--erp-radius-md); background: var(--tblr-bg-surface); box-shadow: 0 16px 24px 2px rgba(0, 0, 0, .07), 0 6px 30px 5px rgba(0, 0, 0, .06); }
+.erp-tab-switcher-search { display: flex; flex: 0 0 auto; align-items: center; gap: 6px; height: 30px; padding: 0 8px; margin-bottom: 4px; border: 1px solid var(--tblr-border-color); border-radius: var(--erp-radius-sm); background: var(--tblr-bg-surface); color: var(--tblr-secondary); }
+.erp-tab-switcher-search input { flex: 1 1 auto; min-width: 0; border: 0; outline: 0; background: transparent; color: var(--tblr-body-color); font-size: var(--erp-font-sm); }
+.erp-tab-switcher-total { flex: 0 0 auto; color: var(--tblr-secondary); font-size: var(--erp-font-2xs); font-variant-numeric: tabular-nums; }
+.erp-tab-switcher-list { flex: 1 1 auto; min-height: 0; padding: 2px; overflow-y: auto; overscroll-behavior: contain; }
+.erp-tab-switcher-item { display: flex; align-items: center; gap: 4px; border-radius: var(--erp-radius-sm); }
+.erp-tab-switcher-item:hover,
+.erp-tab-switcher-item.focus { background: var(--tblr-bg-surface-secondary); }
+.erp-tab-switcher-item.active .erp-tab-switcher-open { color: var(--tblr-primary); font-weight: 650; }
+.erp-tab-switcher-open { display: flex; flex: 1 1 auto; align-items: center; gap: 6px; min-width: 0; height: 30px; padding: 0 8px; border: 0; border-radius: var(--erp-radius-sm); background: transparent; color: inherit; font-size: var(--erp-font-sm); text-align: left; cursor: pointer; }
+.erp-tab-switcher-label { display: flex; align-items: center; flex: 1 1 auto; min-width: 0; overflow: hidden; }
+.erp-tab-switcher-close { display: grid; flex: 0 0 auto; place-items: center; width: 22px; height: 22px; margin-right: 4px; padding: 0; border: 0; border-radius: var(--erp-radius-xs); background: transparent; color: inherit; opacity: .55; cursor: pointer; }
+.erp-tab-switcher-close:hover { opacity: 1; background: var(--tblr-border-color); }
+.erp-tab-switcher-empty { padding: 18px 8px; color: var(--tblr-secondary); font-size: var(--erp-font-sm); text-align: center; }
+.erp-tab-switcher-footer { display: flex; flex: 0 0 auto; align-items: center; justify-content: space-between; gap: 8px; margin-top: 4px; padding: 6px 4px 0; border-top: 1px solid var(--tblr-border-color); color: var(--tblr-secondary); font-size: var(--erp-font-2xs); }
+.erp-tab-switcher-actions { display: flex; gap: 2px; }
+.erp-tab-switcher-actions button { height: 24px; padding: 0 8px; border: 0; border-radius: var(--erp-radius-sm); background: transparent; color: var(--tblr-secondary); font-size: var(--erp-font-2xs); cursor: pointer; }
+.erp-tab-switcher-actions button:hover:not(:disabled) { background: var(--tblr-bg-surface-secondary); color: var(--tblr-body-color); }
+.erp-tab-switcher-actions button:disabled { opacity: .45; cursor: default; }
+/* 右键菜单里不可用项（首页的关闭、边界上的左移/右移）统一弱化 */
+.erp-menu-context-menu button:disabled { opacity: .45; cursor: default; }
+.erp-menu-context-menu button:disabled:hover { background: transparent; }

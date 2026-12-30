@@ -3,6 +3,7 @@ import { MutationCache, QueryCache, QueryClient, QueryClientProvider } from '@ta
 import { RouterProvider } from 'react-router-dom'
 import { AppErrorBoundary } from './AppErrorBoundary'
 import { ToastProvider } from '../components/ui/Toast'
+import { ConfirmProvider } from '../components/ui/ConfirmDialog'
 import { useToast } from '../components/ui/toastContext'
 import { AuthProvider } from '../features/auth/AuthProvider'
 import { copyDiagnostics, currentAppInfo, reportIdOf } from '../lib/diagnostics'
@@ -62,9 +63,11 @@ export function AppProviders() {
     // 轻提示放在最外层：登录页与工作区都要能用，且它的浮层不该被路由切换卸载。
     // 错误边界放在轻提示之内：崩溃时界面仍能渲染诊断信息（不依赖路由是否可用）。
     <ToastProvider>
-      <AppErrorBoundary>
-        <AppShellProviders />
-      </AppErrorBoundary>
+      <ConfirmProvider>
+        <AppErrorBoundary>
+          <AppShellProviders />
+        </AppErrorBoundary>
+      </ConfirmProvider>
     </ToastProvider>
   )
 }

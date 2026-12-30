@@ -195,16 +195,15 @@ export function AssistantSettingsPage() {
           )}
         </div>}
         actions={<>
-          {/* 图标 + 文字 + `.erp-command-btn`：与管理面其余页（模型与用量、配置面）同一口径；
-              主操作靠主色区分。图标尺寸 16px 是该类的约定，不要在这里另给 size。 */}
-          <Button size="sm" variant="primary" className="erp-command-btn"
-            icon={<IconDeviceFloppy size={16} />}
+          {/* 图标 + 文字：与管理面其余页（模型与用量、配置面）同一口径；
+              主操作靠主色区分。 */}
+          <Button size="sm" variant="primary"            icon={<IconDeviceFloppy size={16} />}
             loading={save.isPending} disabled={pending.length === 0}
             title={pending.length === 0 ? '没有待保存的改动' : `保存 ${pending.length} 项改动，保存后立即生效`}
             onClick={() => save.mutate()}>
             {pending.length > 0 ? `保存（${pending.length}）` : '保存'}
           </Button>
-          <Button size="sm" className="erp-command-btn" icon={<IconRefresh size={16} />}
+          <Button size="sm" icon={<IconRefresh size={16} />}
             title="重新从服务端读取参数（本地未保存的改动会保留）" onClick={refresh}>刷新</Button>
         </>}
       >

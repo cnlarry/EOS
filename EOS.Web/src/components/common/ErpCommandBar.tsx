@@ -33,18 +33,17 @@ interface ErpCommandBarProps {
   ariaLabel?: string
   /**
    * 纯图标模式：每个动作只渲染 28×28 的方形圆角图标按钮，动作名退为悬停提示与可访问名。
-   * 统一工作台列表工具栏与统一表单的单据工具栏都用这个模式（动作多、名字长短不一）；
-   * 定制页若需要更容易读出的动作名，仍可用默认的图标+文字模式。
+   * 仅用于输入框内嵌触发器或明确只需纯图标的分段按钮；统一工作台与统一表单统一使用默认的图标+文字模式。
    */
   iconOnly?: boolean
 }
 
 /**
  * 统一命令栏：
- * - 图标+文字按钮（默认）：所有动作按钮统一为「图标 + 动作名」样式（定制页按需使用），
+ * - 图标+文字按钮（默认）：所有动作按钮统一为「图标 + 动作名」样式（统一工作台列表工具栏、统一表单与定制页），
  *   悬停 title 仍保留动作名说明；
- * - 纯图标按钮（`iconOnly`）：28×28 方形圆角，动作名只作悬停提示与可访问名
- *   （统一工作台列表与统一表单工具栏），动作名长短不再影响按钮宽度；
+ * - 纯图标按钮（`iconOnly`）：28×28 方形圆角，动作名只作悬停提示与可访问名，
+ *   仅用于空间受限的纯图标触发器；
  * - label 按钮：通过 label 提供自定义文字（如保存/取消），自动复用 COMMAND_ACTIONS 注册表图标，
  *   与图标+文字按钮样式一致；
  * - 每个动作由页面按权限/选中状态声明 visible，不在组件内写业务分支。
@@ -60,20 +59,20 @@ export function ErpCommandBar({ items, className = '', ariaLabel = '命令栏', 
         if (item.visible === false) return null
         if (iconOnly) {
           return (
-            <Button key={item.action} size="sm" className="erp-command-icon-btn" icon={icon} title={title} aria-label={title} variant={item.variant ?? 'secondary'} disabled={item.disabled} loading={item.loading} onClick={item.onClick}>
+            <Button key={item.action} size="sm" iconOnly icon={icon} title={title} aria-label={title} variant={item.variant ?? 'secondary'} disabled={item.disabled} loading={item.loading} onClick={item.onClick}>
               {item.badge ? <span className="erp-command-badge" aria-hidden="true">{item.badge}</span> : null}
             </Button>
           )
         }
         if (item.label) {
           return (
-            <Button key={item.action} size="sm" className="erp-command-btn" icon={icon} variant={item.variant ?? 'secondary'} disabled={item.disabled} loading={item.loading} onClick={item.onClick}>
+            <Button key={item.action} size="sm" icon={icon} title={item.title ?? action?.title} variant={item.variant ?? 'secondary'} disabled={item.disabled} loading={item.loading} onClick={item.onClick}>
               {item.label}
             </Button>
           )
         }
         return (
-          <Button key={item.action} size="sm" className="erp-command-btn" icon={icon} title={title} aria-label={title} variant={item.variant ?? 'secondary'} disabled={item.disabled} loading={item.loading} onClick={item.onClick}>
+          <Button key={item.action} size="sm" icon={icon} title={title} aria-label={title} variant={item.variant ?? 'secondary'} disabled={item.disabled} loading={item.loading} onClick={item.onClick}>
             {title}
           </Button>
         )

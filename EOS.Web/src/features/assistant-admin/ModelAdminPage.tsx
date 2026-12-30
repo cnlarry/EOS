@@ -499,21 +499,21 @@ export function ModelAdminPage() {
                     另起一条命令栏只为放一个「添加供应商」，等于给表格多加一条空行。 */}
                 <span className="ms-auto d-flex align-items-center gap-1">
                   {current && (
-                    <Button size="sm" variant="secondary" className="erp-command-btn" icon={<IconAlertTriangle size={16} />}
+                    <Button size="sm" variant="secondary" icon={<IconAlertTriangle size={16} />}
                       title="取消当前对话模型：助手回到未配置状态（供应商与模型都留着）"
                       disabled={clearActive.isPending} onClick={() => clearActive.mutate('CHAT')}>取消对话当前</Button>
                   )}
                   {currentEmbedding && (
-                    <Button size="sm" variant="secondary" className="erp-command-btn" icon={<IconAlertTriangle size={16} />}
+                    <Button size="sm" variant="secondary" icon={<IconAlertTriangle size={16} />}
                       title="取消当前嵌入模型：知识库回到未配置状态（供应商与模型都留着）"
                       disabled={clearActive.isPending} onClick={() => clearActive.mutate('EMBEDDING')}>取消嵌入当前</Button>
                   )}
                   {currentJudge && (
-                    <Button size="sm" variant="secondary" className="erp-command-btn" icon={<IconAlertTriangle size={16} />}
+                    <Button size="sm" variant="secondary" icon={<IconAlertTriangle size={16} />}
                       title="取消当前判官模型：判分回落到对话当前模型（供应商与模型都留着）"
                       disabled={clearActive.isPending} onClick={() => clearActive.mutate('JUDGE')}>取消判官当前</Button>
                   )}
-                  <Button size="sm" className="erp-command-btn" icon={<IconPlus size={16} />}
+                  <Button size="sm" icon={<IconPlus size={16} />}
                     onClick={() => setAdding(true)}>添加供应商</Button>
                 </span>
               </div>}
@@ -563,7 +563,7 @@ export function ModelAdminPage() {
                   {/* 只有一个入口：从目录里**选**这家支持的型号（选中的连同参考参数一起落库）。
                       目录里没有的型号从那个对话框里的次要出口手工填——不再摆一条并列的"拉取"，
                       那是让同一件事走两条路，还逼着人给每条型号手填用途与维度 */}
-                  <Button size="sm" variant="ghost" className="erp-command-btn" icon={<IconPlus size={16} />}
+                  <Button size="sm" variant="ghost" icon={<IconPlus size={16} />}
                     disabled={!selectedProvider}
                     title="从目录里选这家支持的模型（用途 / 维度 / 窗口 / 单价一并落库，落地即用）"
                     onClick={() => selectedProvider && setAddModelsProvider(selectedProvider)}>添加模型</Button>
