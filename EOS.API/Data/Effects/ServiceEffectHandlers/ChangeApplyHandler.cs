@@ -43,7 +43,7 @@ internal static class ChangeApplyExecutor
     {
         var root = context.Action.Params ?? throw new EffectConfigException("change-apply 缺少参数。");
         var plan = context.Plan;
-        if (plan.MasterTable is null || plan.DetailTable is null)
+        if (plan.MasterTable is null)
             throw new EffectConfigException("change-apply 需要主子表形态。");
         if (context.MasterKeyValues.Count < 2)
             throw new EffectConfigException("change-apply 缺少单据主键值。");
@@ -112,12 +112,12 @@ internal static class ChangeApplyExecutor
         }
         copy.AddRange(AmountAssignments(cfg.HasAmount, "T", "d"));
         var detailSql = $"UPDATE T SET {string.Join(", ", copy)} "
-            + $"FROM dbo.{ServiceEffectSql.Q(cfg.DetailTarget)} T JOIN dbo.{ServiceEffectSql.Q(plan.DetailTable!)} d "
+            + $"FROM dbo.{ServiceEffectSql.Q(cfg.DetailTarget)} T JOIN dbo.{ServiceEffectSql.Q(cfg.SourceDetailTable)} d "
             + $"ON T.{ServiceEffectSql.Q(cfg.PrefixType)}=d.{ServiceEffectSql.Q(cfg.PrefixType)} "
             + $"AND T.{ServiceEffectSql.Q(cfg.PrefixNo)}=d.{ServiceEffectSql.Q(cfg.PrefixNo)} "
             + $"AND T.SERIAL_NO=d.{ServiceEffectSql.Q(cfg.SerialColumn)} "
-            + $"WHERE d.{ServiceEffectSql.Q(plan.MasterPkOrder[0])}=@mk0 "
-            + $"AND d.{ServiceEffectSql.Q(plan.MasterPkOrder[1])}=@mk1";
+            + $"WHERE d.{ServiceEffectSql.Q(cfg.SourceDetailKeyColumns[0])}=@mk0 "
+            + $"AND d.{ServiceEffectSql.Q(cfg.SourceDetailKeyColumns[1])}=@mk1";
         affected += await ExecRawAsync(context, detailSql, parameters, token);
 
         if (cfg.Totals)
@@ -209,24 +209,33 @@ internal sealed record ChangeApplyConfig(
     IReadOnlyList<ChangeApplyFieldPair> DetailFieldPairs,
     bool Totals,
     bool HasAmount,
-    string? ProjectionMode)
+    string? ProjectionMode,
+    string SourceDetailTable,
+    IReadOnlyList<string> SourceDetailKeyColumns)
 {
     public static ChangeApplyConfig Parse(JsonElement root, ModuleEffectPlan plan, ISet<string> columns)
     {
         if (root.ValueKind != JsonValueKind.Object)
             throw new EffectConfigException("change-apply 参数必须是 JSON 对象。");
+        if (plan.MasterTable is null)
+            throw new EffectConfigException("change-apply 需要主子表形态。");
+        var detail = plan.ResolveServiceDetailTable(root, "change-apply");
+        var detailTable = detail.TableId;
+        var detailKeyColumns = detail.ForeignKeyColumns.Count == plan.MasterPkOrder.Count && detail.ForeignKeyColumns.Count > 0
+            ? detail.ForeignKeyColumns
+            : plan.MasterPkOrder;
         var masterFields = root.TryGetProperty("master", out var master) && master.ValueKind == JsonValueKind.Object
             ? StrArr(master, "fields")
             : Array.Empty<string>();
-        if (!root.TryGetProperty("detail", out var detail) || detail.ValueKind != JsonValueKind.Object)
+        if (!root.TryGetProperty("detail", out var detailNode) || detailNode.ValueKind != JsonValueKind.Object)
             throw new EffectConfigException("change-apply.detail 必须是对象。");
-        var detailFields = StrArr(detail, "fields");
+        var detailFields = StrArr(detailNode, "fields");
         if (detailFields.Length == 0)
             throw new EffectConfigException("change-apply.detail.fields 不能为空。");
         var totals = root.TryGetProperty("totals", out var t) && t.ValueKind == JsonValueKind.True;
 
-        var masterTarget = plan.MasterTable!.Replace("_CHANGE", "", StringComparison.OrdinalIgnoreCase);
-        var detailTarget = plan.DetailTable!.Replace("_CHANGE", "", StringComparison.OrdinalIgnoreCase);
+        var masterTarget = plan.MasterTable.Replace("_CHANGE", "", StringComparison.OrdinalIgnoreCase);
+        var detailTarget = detailTable.Replace("_CHANGE", "", StringComparison.OrdinalIgnoreCase);
         if (!columns.Contains(masterTarget) || !columns.Contains(detailTarget))
             throw new EffectConfigException($"change-apply 目标表不存在：{masterTarget}/{detailTarget}。");
 
@@ -255,7 +264,7 @@ internal sealed record ChangeApplyConfig(
             var sourceColumn = field.Equals("PRE_SEND_DATE", StringComparison.OrdinalIgnoreCase)
                 ? "PRE_DELIVERY_DATE"
                 : field;
-            if (!columns.Contains(detailTarget + "." + field) || !columns.Contains(plan.DetailTable + "." + sourceColumn))
+            if (!columns.Contains(detailTarget + "." + field) || !columns.Contains(detailTable + "." + sourceColumn))
                 throw new EffectConfigException($"change-apply 明细字段不存在：{detailTarget}.{field}/{sourceColumn}。");
             pairs.Add(new ChangeApplyFieldPair(field, sourceColumn));
         }
@@ -263,8 +272,8 @@ internal sealed record ChangeApplyConfig(
         var required = new[]
         {
             plan.MasterTable + "." + prefixType, plan.MasterTable + "." + prefixNo,
-            plan.DetailTable + "." + prefixType, plan.DetailTable + "." + prefixNo,
-            plan.DetailTable + "." + serialColumn,
+            detailTable + "." + prefixType, detailTable + "." + prefixNo,
+            detailTable + "." + serialColumn,
             detailTarget + "." + prefixType, detailTarget + "." + prefixNo, detailTarget + ".SERIAL_NO",
             masterTarget + "." + prefixType, masterTarget + "." + prefixNo,
         };
@@ -288,7 +297,7 @@ internal sealed record ChangeApplyConfig(
         var projectionMode = ParseProjectionMode(root);
         return new ChangeApplyConfig(masterTarget, detailTarget, prefixType, prefixNo, serialColumn,
             masterFields, pairs, totals && hasAmount && columns.Contains(detailTarget + ".AMOUNT"),
-            hasAmount, projectionMode);
+            hasAmount, projectionMode, detailTable, detailKeyColumns);
     }
 
     /// <summary>

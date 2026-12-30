@@ -137,6 +137,27 @@ public sealed record ModuleEffectPlan(
         throw new EffectConfigException(
             $"{context}：模块存在多张明细表（{string.Join("、", detailTables.Select(item => item.TableId))}），必须显式指定明细表。");
     }
+
+    /// <summary>
+    /// 服务型效果处理器使用的明细表：读取 PARAM_STRUCT 的可选 <c>detailTable</c>；
+    /// 显式指定时必须属于模块明细表，未指定时单明细表回落、多明细表 fail-closed（不静默取首表）。
+    /// </summary>
+    public EffectDetailTable ResolveServiceDetailTable(JsonElement? parameters, string context)
+        => ResolveDetailTable(ReadDetailTableParameter(parameters, context), context);
+
+    /// <summary>读取服务型效果参数里可选的 <c>detailTable</c>；出现但为空/非字符串视为配置错误。</summary>
+    public static string? ReadDetailTableParameter(JsonElement? parameters, string context)
+    {
+        if (parameters is not { ValueKind: JsonValueKind.Object } root
+            || !root.TryGetProperty("detailTable", out var value)
+            || value.ValueKind is JsonValueKind.Null or JsonValueKind.Undefined)
+        {
+            return null;
+        }
+        if (value.ValueKind != JsonValueKind.String || string.IsNullOrWhiteSpace(value.GetString()))
+            throw new EffectConfigException($"{context}.detailTable 必须是非空字符串。");
+        return value.GetString()!.Trim();
+    }
 }
 
 /// <summary>

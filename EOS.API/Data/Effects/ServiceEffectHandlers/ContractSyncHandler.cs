@@ -64,7 +64,7 @@ public sealed class ContractSyncHandler : IEffectServiceHandler
         var clear = $"UPDATE E SET {q("CONTRACT_DATE")} = NULL "
             + $"FROM dbo.{q(spec.TargetTable)} E "
             + $"WHERE EXISTS (SELECT 1 FROM dbo.{q(spec.DetailTable)} d "
-            + $"WHERE d.{q(spec.MasterTypeColumn)} = @ct AND d.{q(spec.MasterNoColumn)} = @cn "
+            + $"WHERE d.{q(spec.DetailTypeColumn)} = @ct AND d.{q(spec.DetailNoColumn)} = @cn "
             + $"AND d.{q("EMP_ID")} = E.{q("EMP_ID")})";
         var membership = includeSelf
             ? "(m.APPROVED = 1 OR (m.CONT_TYPE = @ct AND m.CONT_NO = @cn))"
@@ -76,11 +76,11 @@ public sealed class ContractSyncHandler : IEffectServiceHandler
             + $"MAX(d.{q("BEGIN_DATE")}) {q("BEGIN_DATE")}, "
             + $"MAX(RTRIM(d.{q("CONTRACT_NO")})) {q("CONTRACT_NO")} "
             + $"FROM dbo.{q(spec.MasterTable)} m JOIN dbo.{q(spec.DetailTable)} d "
-            + $"ON m.{q(spec.MasterTypeColumn)} = d.{q(spec.MasterTypeColumn)} "
-            + $"AND m.{q(spec.MasterNoColumn)} = d.{q(spec.MasterNoColumn)} "
+            + $"ON m.{q(spec.MasterTypeColumn)} = d.{q(spec.DetailTypeColumn)} "
+            + $"AND m.{q(spec.MasterNoColumn)} = d.{q(spec.DetailNoColumn)} "
             + $"WHERE {membership} "
             + $"AND d.{q("EMP_ID")} IN (SELECT {q("EMP_ID")} FROM dbo.{q(spec.DetailTable)} "
-            + $"WHERE {q(spec.MasterTypeColumn)} = @ct AND {q(spec.MasterNoColumn)} = @cn) "
+            + $"WHERE {q(spec.DetailTypeColumn)} = @ct AND {q(spec.DetailNoColumn)} = @cn) "
             + $"GROUP BY d.{q("EMP_ID")}) t ON t.{q("EMP_ID")} = E.{q("EMP_ID")}";
         return new[] { clear, backfill };
     }
@@ -102,7 +102,9 @@ internal sealed record ContractSyncSpec(
     string MasterTable,
     string DetailTable,
     string MasterTypeColumn,
-    string MasterNoColumn)
+    string MasterNoColumn,
+    string DetailTypeColumn,
+    string DetailNoColumn)
 {
     public static ContractSyncSpec Parse(JsonElement root, ModuleEffectPlan plan, ISet<string> columns)
     {
@@ -121,27 +123,33 @@ internal sealed record ContractSyncSpec(
         if (root.TryGetProperty("includeSelfOnApprove", out var include)
             && !(include.ValueKind == JsonValueKind.True))
             throw new EffectConfigException("employee-contract-sync.includeSelfOnApprove 必须为 true（批核含本单是旧语义）。");
-        if (plan.MasterTable is null || plan.DetailTable is null)
+        if (plan.MasterTable is null)
             throw new EffectConfigException("employee-contract-sync 需要主子表形态。");
+        var detail = plan.ResolveServiceDetailTable(root, "employee-contract-sync");
+        var detailTable = detail.TableId;
         if (plan.MasterPkOrder.Count < 2)
             throw new EffectConfigException("employee-contract-sync 缺少主表主键序。");
         var typeColumn = plan.MasterPkOrder[0];
         var noColumn = plan.MasterPkOrder[1];
+        var detailKeyColumns = detail.ForeignKeyColumns.Count == plan.MasterPkOrder.Count && detail.ForeignKeyColumns.Count > 0
+            ? detail.ForeignKeyColumns
+            : plan.MasterPkOrder;
         foreach (var reference in new[]
         {
             target, target + ".EMP_ID", target + ".CONTRACT_DATE",
             target + ".CONTRACT_BEGIN_DATE", target + ".CONTRACT_NO",
             plan.MasterTable, plan.MasterTable + "." + typeColumn, plan.MasterTable + "." + noColumn,
             plan.MasterTable + ".APPROVED",
-            plan.DetailTable, plan.DetailTable + "." + typeColumn, plan.DetailTable + "." + noColumn,
-            plan.DetailTable + ".EMP_ID", plan.DetailTable + ".BEGIN_DATE",
-            plan.DetailTable + ".END_DATE", plan.DetailTable + ".CONTRACT_NO",
+            detailTable, detailTable + "." + detailKeyColumns[0], detailTable + "." + detailKeyColumns[1],
+            detailTable + ".EMP_ID", detailTable + ".BEGIN_DATE",
+            detailTable + ".END_DATE", detailTable + ".CONTRACT_NO",
         })
         {
             if (!columns.Contains(reference))
                 throw new EffectConfigException($"employee-contract-sync 列不存在：{reference}。");
         }
-        return new ContractSyncSpec(target, plan.MasterTable, plan.DetailTable, typeColumn, noColumn);
+        return new ContractSyncSpec(target, plan.MasterTable, detailTable, typeColumn, noColumn,
+            detailKeyColumns[0], detailKeyColumns[1]);
     }
 
     private static string Req(JsonElement element, string name) =>

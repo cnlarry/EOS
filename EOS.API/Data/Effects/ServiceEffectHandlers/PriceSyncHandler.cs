@@ -35,7 +35,7 @@ internal static class PriceSyncExecutor
     {
         var root = context.Action.Params ?? throw new EffectConfigException("price-sync 缺少参数。");
         var plan = context.Plan;
-        if (plan.MasterTable is null || plan.DetailTable is null)
+        if (plan.MasterTable is null)
             throw new EffectConfigException("price-sync 需要主子表形态。");
         if (context.MasterKeyValues.Count < 2)
             throw new EffectConfigException("price-sync 缺少单据主键值。");
@@ -78,7 +78,7 @@ internal static class PriceSyncExecutor
             + $"P.{ServiceEffectSql.Q(cfg.QuoteRefs[2])}=Q.SERIAL_NO, P.IN_EFFECT_DATE=M.IN_EFFECT_DATE, P.REMARK=Q.REMARK "
             + $"FROM dbo.{ServiceEffectSql.Q(cfg.Detail)} P "
             + $"JOIN dbo.{ServiceEffectSql.Q(plan.MasterTable!)} M ON {masterWhere} "
-            + $"JOIN dbo.{ServiceEffectSql.Q(plan.DetailTable!)} Q ON {ServiceEffectSql.SameNameKeyJoin(plan, "Q")} "
+            + $"JOIN dbo.{ServiceEffectSql.Q(cfg.SourceDetailTable)} Q ON {ServiceEffectSql.DetailKeyJoin(plan, cfg.SourceDetailKeyColumns, "Q")} "
             + $"WHERE {string.Join(" AND ", keyJoin)}"
             + (cfg.OverwriteIfNewer ? " AND M.QUOTE_DATE>=P.VERIFY_PRICE_DATE" : string.Empty);
         affected += await ServiceEffectSql.ExecAsync(context.Connection, context.Transaction, update, parameters, token);
@@ -98,7 +98,7 @@ internal static class PriceSyncExecutor
             + $"Q.PRICE, Q.PROCESS_PRICE, Q.{ServiceEffectSql.Q(cfg.PartyProNo)}, Q.REBATE, M.QUOTE_DATE, NULL, NULL, "
             + $"Q.QUOTE_TYPE, Q.QUOTE_NO, Q.SERIAL_NO, M.IN_EFFECT_DATE, Q.REMARK "
             + $"FROM dbo.{ServiceEffectSql.Q(plan.MasterTable!)} M "
-            + $"JOIN dbo.{ServiceEffectSql.Q(plan.DetailTable!)} Q ON {ServiceEffectSql.SameNameKeyJoin(plan, "Q")} "
+            + $"JOIN dbo.{ServiceEffectSql.Q(cfg.SourceDetailTable)} Q ON {ServiceEffectSql.DetailKeyJoin(plan, cfg.SourceDetailKeyColumns, "Q")} "
             + $"WHERE {masterWhere} AND {notExists}";
         affected += await ServiceEffectSql.ExecAsync(context.Connection, context.Transaction, insert, parameters, token);
         return affected;
@@ -142,7 +142,7 @@ internal static class PriceSyncExecutor
             parameters.Add(new EffectSqlParameter(inEffect, inEffectValue));
             var guardSql = $"SELECT TOP 1 1 FROM dbo.{ServiceEffectSql.Q(cfg.Detail)} P "
                 + $"WHERE P.{ServiceEffectSql.Q(cfg.PartyColumn)}={party} AND P.IN_EFFECT_DATE>{inEffect} "
-                + $"AND EXISTS (SELECT 1 FROM dbo.{ServiceEffectSql.Q(plan.DetailTable!)} Q "
+                + $"AND EXISTS (SELECT 1 FROM dbo.{ServiceEffectSql.Q(cfg.SourceDetailTable)} Q "
                 + $"WHERE Q.{ServiceEffectSql.Q(cfg.QuoteRefs[0])}={qType} AND Q.{ServiceEffectSql.Q(cfg.QuoteRefs[1])}={qNo} AND Q.PRO_NO=P.PRO_NO)";
             await using (var guard = new SqlCommand(guardSql, context.Connection, context.Transaction))
             {
@@ -180,7 +180,9 @@ internal sealed record PriceSyncConfig(
     string PartyColumn,
     string PartyProNo,
     string[] QuoteRefs,
-    bool OverwriteIfNewer)
+    bool OverwriteIfNewer,
+    string SourceDetailTable,
+    IReadOnlyList<string> SourceDetailKeyColumns)
 {
     public static PriceSyncConfig Parse(JsonElement root, ModuleEffectPlan plan, ISet<string> columns)
     {
@@ -198,8 +200,15 @@ internal sealed record PriceSyncConfig(
             throw new EffectConfigException($"price-sync 主表 '{master}' 无法推导主档列。");
         var party = master.StartsWith("CLIENT_", StringComparison.OrdinalIgnoreCase) ? "CLIENT_ID" : "SUPPLIER_ID";
         var partyProNo = detail.StartsWith("CLIENT_", StringComparison.OrdinalIgnoreCase) ? "CLIENT_PRO_NO" : "SUPPLIER_PRO_NO";
+        if (plan.MasterTable is null)
+            throw new EffectConfigException("price-sync 需要主子表形态。");
+        var sourceDetail = plan.ResolveServiceDetailTable(root, "price-sync");
+        var sourceDetailTable = sourceDetail.TableId;
+        var sourceDetailKeyColumns = sourceDetail.ForeignKeyColumns.Count == plan.MasterPkOrder.Count && sourceDetail.ForeignKeyColumns.Count > 0
+            ? sourceDetail.ForeignKeyColumns
+            : plan.MasterPkOrder;
 
-        foreach (var table in new[] { master, detail, plan.MasterTable!, plan.DetailTable! })
+        foreach (var table in new[] { master, detail, plan.MasterTable, sourceDetailTable })
             if (!columns.Contains(table))
                 throw new EffectConfigException($"price-sync 表不存在：{table}。");
         var required = new[]
@@ -211,7 +220,7 @@ internal sealed record PriceSyncConfig(
             detail + "." + partyProNo,
             plan.MasterTable + "." + party, plan.MasterTable + ".QUOTE_DATE", plan.MasterTable + ".IN_EFFECT_DATE",
             plan.MasterTable + ".QUOTE_TYPE", plan.MasterTable + ".QUOTE_NO",
-            plan.DetailTable + ".SERIAL_NO", plan.DetailTable + ".PRO_NO",
+            sourceDetailTable + ".SERIAL_NO", sourceDetailTable + ".PRO_NO",
         };
         foreach (var reference in required)
             if (!columns.Contains(reference))
@@ -220,7 +229,8 @@ internal sealed record PriceSyncConfig(
             if (!columns.Contains(detail + "." + column))
                 throw new EffectConfigException($"price-sync 引用列不存在：{detail}.{column}。");
 
-        return new PriceSyncConfig(master, detail, party, partyProNo, quoteRefs, overwrite);
+        return new PriceSyncConfig(master, detail, party, partyProNo, quoteRefs, overwrite,
+            sourceDetailTable, sourceDetailKeyColumns);
     }
 
     private static string Req(JsonElement e, string n) =>

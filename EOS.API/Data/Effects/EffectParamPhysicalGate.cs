@@ -40,11 +40,16 @@ internal static class EffectParamPhysicalGate
         var masterPkOrder = masterTable is { Length: > 0 }
             ? (await WorkbenchSql.GetPrimaryKeyColumnsAsync(connection, null, masterTable, token)).ToArray()
             : Array.Empty<string>();
-        var planDetailTables = detailTables is { Count: > 0 }
-            ? detailTables.Select(id => new EffectDetailTable(id, [])).ToList()
-            : string.IsNullOrWhiteSpace(detailTable) ? null : [new EffectDetailTable(detailTable!, masterPkOrder)];
+        var storedDetailTables = await LoadDetailTablesAsync(connection, moduleId, masterPkOrder, token);
+        var planDetailTables = storedDetailTables.Count > 0
+            ? storedDetailTables
+            : detailTables is { Count: > 0 }
+                ? detailTables.Select(id => new EffectDetailTable(id, masterPkOrder)).ToList()
+                : string.IsNullOrWhiteSpace(detailTable)
+                    ? null
+                    : [new EffectDetailTable(detailTable!, masterPkOrder)];
         var plan = new ModuleEffectPlan(
-            moduleId, masterTable, detailTable, null, masterPkOrder,
+            moduleId, masterTable, planDetailTables?.FirstOrDefault()?.TableId ?? detailTable, null, masterPkOrder,
             Array.Empty<EffectActionPlan>(), Array.Empty<EffectValidationPlan>(), planDetailTables);
 
         var issues = new List<string>();
@@ -62,5 +67,33 @@ internal static class EffectParamPhysicalGate
             }
         }
         return issues;
+    }
+
+    /// <summary>读模块全部明细表及其关联列（FOREIGN_KEY）；用于效果参数解析多明细表与关联列校验。</summary>
+    private static async Task<IReadOnlyList<EffectDetailTable>> LoadDetailTablesAsync(
+        SqlConnection connection,
+        int moduleId,
+        IReadOnlyList<string> masterPkOrder,
+        CancellationToken token)
+    {
+        var result = new List<EffectDetailTable>();
+        await using var command = new SqlCommand(
+            "SELECT LTRIM(RTRIM(T_ID)), LTRIM(RTRIM(ISNULL(FOREIGN_KEY,''))) " +
+            "FROM dbo.MODULE_DETAIL_TABLES WHERE M_IDX=@ModuleId ORDER BY SORT_NO,T_ID;",
+            connection);
+        command.Parameters.Add("@ModuleId", System.Data.SqlDbType.Int).Value = moduleId;
+        await using var reader = await command.ExecuteReaderAsync(token);
+        while (await reader.ReadAsync(token))
+        {
+            var table = reader.IsDBNull(0) ? string.Empty : reader.GetString(0).Trim();
+            if (table.Length == 0) continue;
+            var raw = reader.IsDBNull(1) ? string.Empty : reader.GetString(1).Trim();
+            var fkColumns = ModuleDetailTableRepository.TryParseForeignKey(raw, out var columns, out _)
+                && columns.Count == masterPkOrder.Count
+                ? columns
+                : masterPkOrder;
+            result.Add(new EffectDetailTable(table, fkColumns));
+        }
+        return result;
     }
 }

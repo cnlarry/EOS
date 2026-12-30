@@ -27,7 +27,7 @@ public sealed class HrUsageSyncHandler : IEffectServiceHandler
     {
         var root = context.Action.Params ?? throw new EffectConfigException("hr-usage-sync 缺少参数。");
         var plan = context.Plan;
-        if (plan.MasterTable is null || plan.DetailTable is null)
+        if (plan.MasterTable is null)
             throw new EffectConfigException("hr-usage-sync 需要主子表形态。");
         if (context.MasterKeyValues.Count < 2)
             throw new EffectConfigException("hr-usage-sync 缺少单据主键值。");
@@ -89,7 +89,7 @@ public sealed class HrUsageSyncHandler : IEffectServiceHandler
             $"T.{q(pair.Target)} = ISNULL(T.{q(pair.Target)}, 0) + s.{q("w" + pair.Slot)} * @sign");
         var sums = spec.Pairs.Select(pair =>
             $"SUM(ISNULL(D.{q(pair.Source)}, 0)) {q("w" + pair.Slot)}");
-        var detailJoin = ServiceEffectSql.SameNameKeyJoin(plan, "D");
+        var detailJoin = ServiceEffectSql.DetailKeyJoin(plan, spec.DetailKeyColumns, "D");
         var masterWhere = ServiceEffectSql.MasterKeyFilter(plan, keyValues, parameters);
         var period = spec.ByMonth
             ? $"MM.{q("COUNT_MONTH")} = CONVERT(varchar(6), @cd, 112)"
@@ -100,7 +100,7 @@ public sealed class HrUsageSyncHandler : IEffectServiceHandler
             + $"ON MM.{q(spec.TargetTypeColumn)} = T.{q(spec.TargetTypeColumn)} "
             + $"AND MM.{q(spec.TargetNoColumn)} = T.{q(spec.TargetNoColumn)} "
             + $"JOIN (SELECT D.{q("EMP_ID")} {q("e")}, {string.Join(", ", sums)} "
-            + $"FROM dbo.{q(plan.DetailTable!)} D JOIN dbo.{q(plan.MasterTable!)} M ON {detailJoin} "
+            + $"FROM dbo.{q(spec.DetailTable)} D JOIN dbo.{q(plan.MasterTable!)} M ON {detailJoin} "
             + $"WHERE {masterWhere} GROUP BY D.{q("EMP_ID")}) s ON s.{q("e")} = T.{q("EMP_ID")} "
             + $"WHERE {period}";
     }
@@ -128,7 +128,9 @@ internal sealed record HrUsageSyncSpec(
     string TargetTypeColumn,
     string TargetNoColumn,
     bool ByMonth,
-    IReadOnlyList<HrUsagePair> Pairs)
+    IReadOnlyList<HrUsagePair> Pairs,
+    string DetailTable,
+    IReadOnlyList<string> DetailKeyColumns)
 {
     public static HrUsageSyncSpec Parse(JsonElement root, ModuleEffectPlan plan, ISet<string> columns)
     {
@@ -145,8 +147,13 @@ internal sealed record HrUsageSyncSpec(
         var sourceFields = StrArr(root, "sourceFields");
         if (targetFields.Length != 4 || sourceFields.Length != 4)
             throw new EffectConfigException("hr-usage-sync.targetFields/sourceFields 必须各为 4 列（工时/加班/休息加班/假日加班）。");
-        if (plan.MasterTable is null || plan.DetailTable is null)
+        if (plan.MasterTable is null)
             throw new EffectConfigException("hr-usage-sync 需要主子表形态。");
+        var detail = plan.ResolveServiceDetailTable(root, "hr-usage-sync");
+        var detailTable = detail.TableId;
+        var detailKeyColumns = detail.ForeignKeyColumns.Count == plan.MasterPkOrder.Count && detail.ForeignKeyColumns.Count > 0
+            ? detail.ForeignKeyColumns
+            : plan.MasterPkOrder;
         var scope = root.TryGetProperty("scopeKey", out var scopeValue) && scopeValue.ValueKind == JsonValueKind.Object
             ? scopeValue
             : throw new EffectConfigException("hr-usage-sync.scopeKey 必须是对象。");
@@ -172,9 +179,10 @@ internal sealed record HrUsageSyncSpec(
             target, target + ".EMP_ID",
             targetMaster, targetMaster + "." + typeColumn, targetMaster + "." + noColumn,
             plan.MasterTable, plan.MasterTable + ".COUNT_DATE",
-            plan.DetailTable, plan.DetailTable + ".EMP_ID",
+            detailTable, detailTable + ".EMP_ID",
         }.Concat(targetFields.Select(field => target + "." + field))
-         .Concat(sourceFields.Select(field => plan.DetailTable + "." + field)))
+         .Concat(sourceFields.Select(field => detailTable + "." + field))
+         .Concat(detailKeyColumns.Select(column => detailTable + "." + column)))
         {
             if (!columns.Contains(reference))
                 throw new EffectConfigException($"hr-usage-sync 列不存在：{reference}。");
@@ -193,7 +201,7 @@ internal sealed record HrUsageSyncSpec(
         var pairs = targetFields.Zip(sourceFields, (t, s) => (t, s))
             .Select((item, index) => new HrUsagePair(item.t, item.s, slots[index]))
             .ToList();
-        return new HrUsageSyncSpec(target, targetMaster, typeColumn, noColumn, byMonth, pairs);
+        return new HrUsageSyncSpec(target, targetMaster, typeColumn, noColumn, byMonth, pairs, detailTable, detailKeyColumns);
     }
 
     private static string Req(JsonElement element, string name) =>

@@ -57,7 +57,8 @@ public sealed record InventoryMovePlan(
     string DepotField,
     IReadOnlyList<EffectTerm> QuantityTerms,
     IReadOnlyList<InventoryRowColumn> DetailColumns,
-    IReadOnlyList<string> RowPositiveFields)
+    IReadOnlyList<string> RowPositiveFields,
+    string? RequestedDetailTable = null)
 {
     /// <summary>
     /// 库位列由库别列派生：DEPOT_ID→LOCATION_NO、IN_DEPOT_ID→IN_LOCATION_NO、
@@ -157,7 +158,8 @@ public sealed record InventoryMovePlan(
             depotField,
             terms,
             detailColumns,
-            rowPositiveFields);
+            rowPositiveFields,
+            ModuleEffectPlan.ReadDetailTableParameter(root, "inventory-move"));
     }
 
     /// <summary>
@@ -226,8 +228,13 @@ public sealed record InventoryMovePlan(
         IReadOnlyList<string> masterKeyValues,
         ISet<string> columns)
     {
-        if (plan.MasterTable is null || plan.DetailTable is null)
+        if (plan.MasterTable is null)
             throw new EffectConfigException("inventory-move 需要主表+明细表模块形态。");
+        var detail = plan.ResolveDetailTable(RequestedDetailTable, "inventory-move");
+        var detailTable = detail.TableId;
+        var detailKeyColumns = detail.ForeignKeyColumns.Count == plan.MasterPkOrder.Count && detail.ForeignKeyColumns.Count > 0
+            ? detail.ForeignKeyColumns
+            : plan.MasterPkOrder;
         if (plan.MasterPkOrder.Count == 0)
             throw new EffectConfigException("inventory-move 需要主表主键序。");
         var keys = Math.Min(plan.MasterPkOrder.Count, Math.Max(masterKeyValues.Count, 0));
@@ -243,9 +250,12 @@ public sealed record InventoryMovePlan(
             .Concat(plan.MasterPkOrder.Take(keys));
         foreach (var field in check)
         {
-            if (!columns.Contains(plan.DetailTable + "." + field) && !columns.Contains(plan.MasterTable + "." + field))
+            if (!columns.Contains(detailTable + "." + field) && !columns.Contains(plan.MasterTable + "." + field))
                 throw new EffectConfigException($"inventory-move 列不存在：{field}。");
         }
+        foreach (var keyColumn in detailKeyColumns)
+            if (!columns.Contains(detailTable + "." + keyColumn))
+                throw new EffectConfigException($"inventory-move 明细关联列不存在：{detailTable}.{keyColumn}。");
 
         var parameters = new List<EffectSqlParameter>();
         // Row columns mirror the baseline procedure temp table; the SELECT column order and
@@ -287,9 +297,9 @@ public sealed record InventoryMovePlan(
                 select.Append(", ");
         }
         select.Append(" FROM dbo.").Append(Q(plan.MasterTable)).Append(" M JOIN dbo.")
-            .Append(Q(plan.DetailTable)).Append(" D ON ");
+            .Append(Q(detailTable)).Append(" D ON ");
         var join = plan.MasterPkOrder.Take(keys)
-            .Select(pk => $"D.{Q(pk)} = M.{Q(pk)}");
+            .Select((pk, index) => $"D.{Q(detailKeyColumns[index])} = M.{Q(pk)}");
         select.Append(string.Join(" AND ", join)).Append(" WHERE ");
         var where = new List<string>();
         for (var index = 0; index < keys; index++)

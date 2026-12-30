@@ -1,5 +1,6 @@
 using System.Text.Json;
 using EOS.API.Data.Effects;
+using EOS.API.Data.Effects.ServiceEffectHandlers;
 using EOS.API.Data.Effects.ValidationChecks;
 using EOS.API.Models;
 using Xunit;
@@ -123,6 +124,98 @@ public class EffectMultiDetailTests
         var compiled = DuplicateCheck.BuildDuplicateCheckSql(plan, explicitParams, ["T1", "N1"]);
         Assert.Contains("FROM dbo.[DOC_D2] D", compiled.Sql);
         Assert.Contains("D.[FK_TYPE] = @mk0 AND D.[FK_NO] = @mk1", compiled.Sql);
+    }
+
+    [Fact]
+    public void 服务型效果_多明细未指定detailTable时fail_closed_显式指定按二表关联列生成SQL()
+    {
+        var plan = MultiPlan();
+        var columns = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "TARGET_T", "TARGET_T.KEY", "TARGET_T.VALUE",
+            "DOC_M", "DOC_M.DOC_TYPE", "DOC_M.DOC_NO",
+            "DOC_D2", "DOC_D2.FK_TYPE", "DOC_D2.FK_NO",
+            "DOC_D2.PRO_NO", "DOC_D2.NEW_COL", "DOC_D2.OLD_COL",
+        };
+        var implicitParams = JsonDocument.Parse("""
+            {"targetTable":"TARGET_T","key":{"target":"KEY","source":"PRO_NO"},
+             "pairs":[{"column":"VALUE","newField":"NEW_COL","oldField":"OLD_COL"}]}
+            """).RootElement.Clone();
+
+        var error = Assert.Throws<EffectConfigException>(() =>
+            DetailFieldSyncSpec.Parse(implicitParams, plan, columns));
+        Assert.Contains("必须显式指定明细表", error.Message);
+        var issues = EffectParamPhysicalValidator.Validate(
+            "detail-field-sync", implicitParams.GetRawText(), plan, columns);
+        Assert.Contains(issues, issue => issue.Contains("必须显式指定明细表"));
+
+        var explicitParams = JsonDocument.Parse("""
+            {"detailTable":"DOC_D2","targetTable":"TARGET_T","key":{"target":"KEY","source":"PRO_NO"},
+             "pairs":[{"column":"VALUE","newField":"NEW_COL","oldField":"OLD_COL"}]}
+            """).RootElement.Clone();
+        var spec = DetailFieldSyncSpec.Parse(explicitParams, plan, columns);
+        Assert.Equal("DOC_D2", spec.DetailTable);
+        var sql = DetailFieldSyncHandler.BuildUpdateStatement(spec, useNewValues: true);
+        Assert.Contains("JOIN dbo.[DOC_D2] D", sql);
+        Assert.Contains(
+            "JOIN dbo.[DOC_M] M ON D.[FK_TYPE] = M.[DOC_TYPE] AND D.[FK_NO] = M.[DOC_NO]", sql);
+    }
+
+    [Fact]
+    public void 服务型效果_库存移动显式detailTable按二表关联列生成行集()
+    {
+        var plan = MultiPlan();
+        var columns = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "DOC_M", "DOC_M.DOC_TYPE", "DOC_M.DOC_NO",
+            "DOC_D2", "DOC_D2.FK_TYPE", "DOC_D2.FK_NO",
+            "DOC_D2.BILL_DATE", "DOC_D2.DEPOT_ID", "DOC_D2.LOCATION_NO", "DOC_D2.QTY",
+        };
+        var implicitMove = InventoryMovePlan.Parse(JsonDocument.Parse("""
+            {"direction":"IN","fieldMap":{"masterDate":"BILL_DATE","qty":"QTY"}}
+            """).RootElement.Clone());
+        var error = Assert.Throws<EffectConfigException>(() =>
+            implicitMove.BuildRowSet(plan, ["T1", "N1"], columns));
+        Assert.Contains("必须显式指定明细表", error.Message);
+
+        var explicitMove = InventoryMovePlan.Parse(JsonDocument.Parse("""
+            {"detailTable":"DOC_D2","direction":"IN","fieldMap":{"masterDate":"BILL_DATE","qty":"QTY"}}
+            """).RootElement.Clone());
+        var rowSet = explicitMove.BuildRowSet(plan, ["T1", "N1"], columns);
+        Assert.Contains(
+            "FROM dbo.[DOC_M] M JOIN dbo.[DOC_D2] D ON D.[FK_TYPE] = M.[DOC_TYPE] AND D.[FK_NO] = M.[DOC_NO]",
+            rowSet.Sql);
+    }
+
+    [Fact]
+    public void 服务型效果_状态设置明细定位多明细须显式detailTable()
+    {
+        var plan = MultiPlan();
+        var columns = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "DOC_M", "DOC_M.DOC_TYPE", "DOC_M.DOC_NO",
+            "DOC_D2", "DOC_D2.FK_TYPE", "DOC_D2.FK_NO", "DOC_D2.PRO_NO",
+            "TARGET_T", "TARGET_T.KEY", "TARGET_T.STATE",
+        };
+        var implicitParams = JsonDocument.Parse("""
+            {"targets":[{"table":"TARGET_T","refs":[{"target":"KEY","source":"PRO_NO"}]}],"state":{"STATE":1}}
+            """).RootElement.Clone();
+        var error = Assert.Throws<EffectConfigException>(() =>
+            SetStateHandler.ValidateParams(implicitParams, plan, columns));
+        Assert.Contains("必须显式指定明细表", error.Message);
+
+        var explicitParams = JsonDocument.Parse("""
+            {"detailTable":"DOC_D2","targets":[{"table":"TARGET_T","refs":[{"target":"KEY","source":"PRO_NO"}]}],"state":{"STATE":1}}
+            """).RootElement.Clone();
+        var validation = Record.Exception(() => SetStateHandler.ValidateParams(explicitParams, plan, columns));
+        Assert.Null(validation);
+        var sql = SetStateHandler.BuildUpdate(
+            plan, "TARGET_T",
+            new List<(string Target, string Source, bool FromMaster)> { ("KEY", "PRO_NO", false) },
+            false, new[] { "[STATE] = 1" }, new[] { "T1", "N1" }, new List<EffectSqlParameter>(),
+            plan.ResolveDetailTable("DOC_D2", "测试"));
+        Assert.Contains(
+            "JOIN dbo.[DOC_M] M ON D.[FK_TYPE] = M.[DOC_TYPE] AND D.[FK_NO] = M.[DOC_NO]", sql);
     }
 
     [Fact]

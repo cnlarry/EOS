@@ -35,14 +35,15 @@ public sealed class StocktakeScopeGenerateHandler : IEffectServiceHandler
     {
         if (context.ExecutionEvent != EffectEvent.Save) return 0;
         var plan = context.Plan;
-        if (plan.MasterTable is null || plan.DetailTable is null)
+        if (plan.MasterTable is null)
             throw new EffectConfigException("stocktake-scope-generate 需要主表与明细表。");
         if (plan.MasterPkOrder.Count < 2 || context.MasterKeyValues.Count < 2)
             throw new EffectConfigException("stocktake-scope-generate 需要两列主键（单别 / 单号）。");
 
         var root = context.Action.Params ?? throw new EffectConfigException("stocktake-scope-generate 缺少参数。");
         var columns = await new EffectPhysicalColumns().LoadAsync(context.Connection, token, context.Transaction);
-        var config = StocktakeScopeConfig.Parse(root, plan.MasterTable, plan.DetailTable, columns);
+        var detail = plan.ResolveServiceDetailTable(root, "stocktake-scope-generate");
+        var config = StocktakeScopeConfig.Parse(root, plan.MasterTable, detail.TableId, columns, detail.ForeignKeyColumns);
 
         var type = (context.MasterKeyValues[0] ?? string.Empty).Trim();
         var no = (context.MasterKeyValues[1] ?? string.Empty).Trim();
@@ -82,7 +83,7 @@ public sealed class StocktakeScopeGenerateHandler : IEffectServiceHandler
         var q = ServiceEffectSql.Q;
         await using var command = new SqlCommand(
             $"SELECT TOP 1 1 FROM dbo.{q(config.DetailTable)} "
-            + $"WHERE {q(config.TypeField)}=@type AND {q(config.NoField)}=@no;",
+            + $"WHERE {q(config.DetailTypeField)}=@type AND {q(config.DetailNoField)}=@no;",
             context.Connection, context.Transaction);
         command.Parameters.Add("@type", SqlDbType.NVarChar, 20).Value = type;
         command.Parameters.Add("@no", SqlDbType.NVarChar, 40).Value = no;
@@ -128,7 +129,7 @@ public sealed class StocktakeScopeGenerateHandler : IEffectServiceHandler
         var q = ServiceEffectSql.Q;
         await using var command = new SqlCommand(
             $"SELECT ISNULL(MAX({q(config.SerialField)}), 0) + 1 FROM dbo.{q(config.DetailTable)} "
-            + $"WHERE {q(config.TypeField)}=@type AND {q(config.NoField)}=@no;",
+            + $"WHERE {q(config.DetailTypeField)}=@type AND {q(config.DetailNoField)}=@no;",
             context.Connection, context.Transaction);
         command.Parameters.Add("@type", SqlDbType.NVarChar, 20).Value = type;
         command.Parameters.Add("@no", SqlDbType.NVarChar, 40).Value = no;
@@ -166,7 +167,7 @@ public sealed class StocktakeScopeGenerateHandler : IEffectServiceHandler
         var q = ServiceEffectSql.Q;
         var columnList = string.Join(", ", new[]
         {
-            config.TypeField, config.NoField, config.SerialField, config.DetailProductField,
+            config.DetailTypeField, config.DetailNoField, config.SerialField, config.DetailProductField,
             config.DetailDepotField, config.DetailAccountField, config.DetailCheckField,
             config.DetailLocationField, config.DetailBatchField,
         }.Select(q));
@@ -228,6 +229,8 @@ internal sealed record StocktakeScopeConfig(
     string DetailTable,
     string TypeField,
     string NoField,
+    string DetailTypeField,
+    string DetailNoField,
     string ScopeField,
     string MasterDepotField,
     string LocationTable,
@@ -249,12 +252,22 @@ internal sealed record StocktakeScopeConfig(
     string SerialField,
     string SentinelLocationNo)
 {
-    public static StocktakeScopeConfig Parse(JsonElement root, string masterTable, string detailTable, ISet<string> columns)
+    public static StocktakeScopeConfig Parse(
+        JsonElement root, string masterTable, string detailTable, ISet<string> columns,
+        IReadOnlyList<string>? detailKeyColumns = null)
     {
         const string label = "stocktake-scope-generate";
+        var typeField = Field(root, "typeField", label);
+        var noField = Field(root, "noField", label);
+        var detailTypeField = detailKeyColumns is { Count: 2 } && !string.IsNullOrWhiteSpace(detailKeyColumns[0])
+            ? detailKeyColumns[0]
+            : typeField;
+        var detailNoField = detailKeyColumns is { Count: 2 } && !string.IsNullOrWhiteSpace(detailKeyColumns[1])
+            ? detailKeyColumns[1]
+            : noField;
         var config = new StocktakeScopeConfig(
             masterTable, detailTable,
-            Field(root, "typeField", label), Field(root, "noField", label),
+            typeField, noField, detailTypeField, detailNoField,
             Field(root, "scopeField", label), Field(root, "masterDepotField", label),
             Table(root, "locationTable", label), Field(root, "locationDepotField", label),
             Field(root, "locationField", label), Field(root, "pathField", label),
@@ -271,7 +284,7 @@ internal sealed record StocktakeScopeConfig(
                  {
                      (config.MasterTable, config.TypeField), (config.MasterTable, config.NoField),
                      (config.MasterTable, config.ScopeField), (config.MasterTable, config.MasterDepotField),
-                     (config.DetailTable, config.TypeField), (config.DetailTable, config.NoField),
+                     (config.DetailTable, config.DetailTypeField), (config.DetailTable, config.DetailNoField),
                      (config.DetailTable, config.SerialField), (config.DetailTable, config.DetailProductField),
                      (config.DetailTable, config.DetailDepotField), (config.DetailTable, config.DetailAccountField),
                      (config.DetailTable, config.DetailCheckField), (config.DetailTable, config.DetailLocationField),

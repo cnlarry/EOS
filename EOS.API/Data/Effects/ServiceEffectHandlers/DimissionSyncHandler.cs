@@ -60,7 +60,7 @@ public sealed class DimissionSyncHandler : IEffectServiceHandler
         return $"UPDATE E SET {q("STATE")} = 5, {q("DIMISSION_DATE")} = D.{q("INURE_DATE")} "
             + $"FROM dbo.{q(spec.TargetTable)} E "
             + $"JOIN dbo.{q(spec.DetailTable)} W ON W.{q("EMP_ID")} = E.{q("EMP_ID")} "
-            + $"AND W.{q(spec.MasterTypeColumn)} = @wt AND W.{q(spec.MasterNoColumn)} = @wn "
+            + $"AND W.{q(spec.DetailTypeColumn)} = @wt AND W.{q(spec.DetailNoColumn)} = @wn "
             + $"JOIN dbo.{q(spec.DimissionTable)} D ON D.{q("DIMISSION_TYPE")} = W.{q("DIMISSION_TYPE")} "
             + $"AND D.{q("DIMISSION_NO")} = W.{q("DIMISSION_NO")}";
     }
@@ -74,7 +74,7 @@ public sealed class DimissionSyncHandler : IEffectServiceHandler
         return $"UPDATE E SET {q("STATE")} = 1, {q("DIMISSION_DATE")} = NULL "
             + $"FROM dbo.{q(spec.TargetTable)} E "
             + $"WHERE EXISTS (SELECT 1 FROM dbo.{q(spec.DetailTable)} W "
-            + $"WHERE W.{q(spec.MasterTypeColumn)} = @wt AND W.{q(spec.MasterNoColumn)} = @wn "
+            + $"WHERE W.{q(spec.DetailTypeColumn)} = @wt AND W.{q(spec.DetailNoColumn)} = @wn "
             + $"AND W.{q("EMP_ID")} = E.{q("EMP_ID")})";
     }
 
@@ -96,7 +96,9 @@ internal sealed record DimissionSyncSpec(
     string DetailTable,
     string DimissionTable,
     string MasterTypeColumn,
-    string MasterNoColumn)
+    string MasterNoColumn,
+    string DetailTypeColumn,
+    string DetailNoColumn)
 {
     public static DimissionSyncSpec Parse(JsonElement root, ModuleEffectPlan plan, ISet<string> columns)
     {
@@ -108,22 +110,27 @@ internal sealed record DimissionSyncSpec(
         var source = Req(root, "source");
         if (!source.Equals("HR_WAGE_D/HR_DIMISSION_M", StringComparison.OrdinalIgnoreCase))
             throw new EffectConfigException($"employee-dimission-sync.source 仅支持 HR_WAGE_D/HR_DIMISSION_M（当前 '{source}'）。");
-        if (plan.MasterTable is null || plan.DetailTable is null)
+        if (plan.MasterTable is null)
             throw new EffectConfigException("employee-dimission-sync 需要主子表形态。");
+        var detail = plan.ResolveServiceDetailTable(root, "employee-dimission-sync");
+        var detailTable = detail.TableId;
         if (!plan.MasterTable.Equals("HR_WAGE_M", StringComparison.OrdinalIgnoreCase))
             throw new EffectConfigException($"employee-dimission-sync 仅支持 HR_WAGE_M 主表形态（当前 '{plan.MasterTable}'）。");
-        if (!plan.DetailTable.Equals("HR_WAGE_D", StringComparison.OrdinalIgnoreCase))
-            throw new EffectConfigException($"employee-dimission-sync 仅支持 HR_WAGE_D 明细形态（当前 '{plan.DetailTable}'）。");
+        if (!detailTable.Equals("HR_WAGE_D", StringComparison.OrdinalIgnoreCase))
+            throw new EffectConfigException($"employee-dimission-sync 仅支持 HR_WAGE_D 明细形态（当前 '{detailTable}'）。");
         if (plan.MasterPkOrder.Count < 2)
             throw new EffectConfigException("employee-dimission-sync 缺少主表主键序。");
         var typeColumn = plan.MasterPkOrder[0];
         var noColumn = plan.MasterPkOrder[1];
+        var detailKeyColumns = detail.ForeignKeyColumns.Count == plan.MasterPkOrder.Count && detail.ForeignKeyColumns.Count > 0
+            ? detail.ForeignKeyColumns
+            : plan.MasterPkOrder;
         foreach (var reference in new[]
         {
             target, target + ".EMP_ID", target + ".STATE", target + ".DIMISSION_DATE",
             plan.MasterTable, plan.MasterTable + "." + typeColumn, plan.MasterTable + "." + noColumn,
-            plan.DetailTable, plan.DetailTable + "." + typeColumn, plan.DetailTable + "." + noColumn,
-            plan.DetailTable + ".EMP_ID", plan.DetailTable + ".DIMISSION_TYPE", plan.DetailTable + ".DIMISSION_NO",
+            detailTable, detailTable + "." + detailKeyColumns[0], detailTable + "." + detailKeyColumns[1],
+            detailTable + ".EMP_ID", detailTable + ".DIMISSION_TYPE", detailTable + ".DIMISSION_NO",
             "HR_DIMISSION_M", "HR_DIMISSION_M.DIMISSION_TYPE", "HR_DIMISSION_M.DIMISSION_NO",
             "HR_DIMISSION_M.INURE_DATE",
         })
@@ -131,7 +138,8 @@ internal sealed record DimissionSyncSpec(
             if (!columns.Contains(reference))
                 throw new EffectConfigException($"employee-dimission-sync 列不存在：{reference}。");
         }
-        return new DimissionSyncSpec(target, plan.MasterTable, plan.DetailTable, "HR_DIMISSION_M", typeColumn, noColumn);
+        return new DimissionSyncSpec(target, plan.MasterTable, detailTable, "HR_DIMISSION_M",
+            typeColumn, noColumn, detailKeyColumns[0], detailKeyColumns[1]);
     }
 
     private static string Req(JsonElement element, string name) =>

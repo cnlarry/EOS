@@ -103,6 +103,10 @@ public static class EffectParamPhysicalValidator
 
         try
         {
+            // 服务型效果若显式声明 detailTable，必须在模块明细表内；是否必填由各处理器
+            // 按配置形态决定（单明细回落、多明细未指定时在处理器 Parse 里 fail-closed）。
+            if (root.ValueKind == JsonValueKind.Object && root.TryGetProperty("detailTable", out _))
+                _ = plan.ResolveServiceDetailTable(root, effectKey);
             switch (effectKey.ToLowerInvariant())
             {
                 case "inventory-move":
@@ -219,8 +223,10 @@ public static class EffectParamPhysicalValidator
                     _ = CarFilloilSyncSpec.Parse(root, plan, columns);
                     break;
                 case "stocktake-scope-generate":
+                    var stocktakeDetail = plan.ResolveServiceDetailTable(root, "stocktake-scope-generate");
                     _ = StocktakeScopeConfig.Parse(
-                        root, plan.MasterTable ?? string.Empty, plan.DetailTable ?? string.Empty, columns);
+                        root, plan.MasterTable ?? string.Empty, stocktakeDetail.TableId, columns,
+                        stocktakeDetail.ForeignKeyColumns);
                     break;
                 default:
                     return issues;

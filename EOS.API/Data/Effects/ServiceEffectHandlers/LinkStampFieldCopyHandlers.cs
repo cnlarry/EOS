@@ -117,11 +117,12 @@ public sealed class LinkStampHandler : IEffectServiceHandler
         var from = new StringBuilder("dbo.").Append(ServiceEffectSql.Q(target.Table)).Append(" T");
         if (target.FromDetail)
         {
-            from.Append(" JOIN dbo.").Append(ServiceEffectSql.Q(plan.DetailTable!)).Append(" D ON ")
+            var detail = target.Detail ?? throw new EffectConfigException("link-stamp fromDetail=true 需要模块明细表（模块形态不足）。");
+            from.Append(" JOIN dbo.").Append(ServiceEffectSql.Q(detail.TableId)).Append(" D ON ")
                 .Append(string.Join(" AND ", target.Refs.Zip(target.SourceRefs,
                     (reference, source) => $"T.{ServiceEffectSql.Q(reference.Target)} = D.{ServiceEffectSql.Q(source)}")))
                 .Append(" JOIN dbo.").Append(ServiceEffectSql.Q(plan.MasterTable!)).Append(" M ON ")
-                .Append(ServiceEffectSql.SameNameKeyJoin(plan, "D"));
+                .Append(ServiceEffectSql.DetailKeyJoin(plan, detail.ForeignKeyColumns, "D"));
         }
         else
         {
@@ -171,7 +172,8 @@ internal sealed record LinkStampTarget(
     bool FromDetail,
     IReadOnlyList<string> SourceRefs,
     IReadOnlyList<LinkStampField> Fields,
-    bool Finish);
+    bool Finish,
+    EffectDetailTable? Detail = null);
 
 /// <summary>
 /// One locating key for a link-stamp target: the target column and the master /
@@ -195,6 +197,10 @@ internal sealed record LinkStampSpec(IReadOnlyList<LinkStampTarget> Targets)
         if (declared.Length == 0)
             throw new EffectConfigException("link-stamp 缺少可回写字段。");
 
+        var needsDetail = root.TryGetProperty("targets", out var probe) && probe.ValueKind == JsonValueKind.Array
+            && probe.EnumerateArray().Any(item => item.ValueKind == JsonValueKind.Object
+                && item.TryGetProperty("fromDetail", out var flag) && flag.ValueKind == JsonValueKind.True);
+        var resolvedDetail = needsDetail ? plan.ResolveServiceDetailTable(root, "link-stamp") : null;
         var targets = new List<LinkStampTarget>();
         if (root.TryGetProperty("targets", out var array) && array.ValueKind == JsonValueKind.Array)
         {
@@ -209,14 +215,14 @@ internal sealed record LinkStampSpec(IReadOnlyList<LinkStampTarget> Targets)
                     Required(item, "table"), refs,
                     item.TryGetProperty("fromDetail", out var detail) && detail.ValueKind == JsonValueKind.True,
                     ReadNames(item, "sourceRefs"),
-                    declared, plan, columns, finish));
+                    declared, plan, columns, finish, resolvedDetail));
             }
         }
         else
         {
             targets.Add(Resolve(
                 Required(root, "targetTable"), Array.Empty<LinkStampRef>(), false, Array.Empty<string>(),
-                declared, plan, columns, finish));
+                declared, plan, columns, finish, null));
         }
         if (targets.Count == 0)
             throw new EffectConfigException("link-stamp 未配置任何目标表。");
@@ -231,10 +237,11 @@ internal sealed record LinkStampSpec(IReadOnlyList<LinkStampTarget> Targets)
         IReadOnlyList<LinkStampField> declared,
         ModuleEffectPlan plan,
         ISet<string> columns,
-        bool finish)
+        bool finish,
+        EffectDetailTable? resolvedDetail)
     {
         var sourceTable = fromDetail
-            ? plan.DetailTable ?? throw new EffectConfigException("link-stamp fromDetail=true 需要模块明细表（模块形态不足）。")
+            ? resolvedDetail?.TableId ?? throw new EffectConfigException("link-stamp fromDetail=true 需要模块明细表（模块形态不足）。")
             : plan.MasterTable!;
         if (!HasColumns(columns, table))
             throw new EffectConfigException($"link-stamp 目标表不存在：{table}。");
@@ -250,10 +257,19 @@ internal sealed record LinkStampSpec(IReadOnlyList<LinkStampTarget> Targets)
             if (refs.Count != sourceRefs.Count)
                 throw new EffectConfigException(
                     $"link-stamp 目标 {table} refs 列数({refs.Count})与 sourceRefs 列数({sourceRefs.Count})不一致。");
-            foreach (var key in plan.MasterPkOrder)
-                if (!columns.Contains(sourceTable + "." + key))
+            var detailKeyColumns = resolvedDetail is not null
+                && resolvedDetail.ForeignKeyColumns.Count == plan.MasterPkOrder.Count
+                && resolvedDetail.ForeignKeyColumns.Count > 0
+                    ? resolvedDetail.ForeignKeyColumns
+                    : plan.MasterPkOrder;
+            for (var index = 0; index < plan.MasterPkOrder.Count; index++)
+            {
+                var key = plan.MasterPkOrder[index];
+                var detailKey = detailKeyColumns[index];
+                if (!columns.Contains(sourceTable + "." + detailKey))
                     throw new EffectConfigException(
-                        $"link-stamp 明细表 {sourceTable} 缺少主表主键列 {key}，无法限定单据范围。");
+                        $"link-stamp 明细表 {sourceTable} 缺少主表主键列 {detailKey}，无法限定单据范围。");
+            }
         }
         else if (refs.Count > 0 && refs.Any(reference => reference.Source is null) && refs.Count != plan.MasterPkOrder.Count)
         {
@@ -281,7 +297,8 @@ internal sealed record LinkStampSpec(IReadOnlyList<LinkStampTarget> Targets)
         }
         if (finish && !columns.Contains(table + ".FINISHED"))
             throw new EffectConfigException($"link-stamp finish=true 但目标表 {table} 无 FINISHED 列。");
-        return new LinkStampTarget(table, refs, fromDetail, sourceRefs, fields, finish);
+        return new LinkStampTarget(table, refs, fromDetail, sourceRefs, fields, finish,
+            fromDetail ? resolvedDetail : null);
     }
 
     private static LinkStampField[] ReadFields(JsonElement element, string name)

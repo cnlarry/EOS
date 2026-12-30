@@ -23,7 +23,7 @@ public sealed class DetailFieldSyncHandler : IEffectServiceHandler
     {
         var root = context.Action.Params ?? throw new EffectConfigException("detail-field-sync 缺少参数。");
         var plan = context.Plan;
-        if (plan.MasterTable is null || plan.DetailTable is null)
+        if (plan.MasterTable is null)
             throw new EffectConfigException("detail-field-sync 需要主表+明细表模块形态。");
         if (context.MasterKeyValues.Count < 2)
             throw new EffectConfigException("detail-field-sync 缺少单据主键值。");
@@ -69,7 +69,7 @@ public sealed class DetailFieldSyncHandler : IEffectServiceHandler
         return $"UPDATE T SET {string.Join(", ", sets)} "
             + $"FROM dbo.{q(spec.TargetTable)} T "
             + $"JOIN dbo.{q(spec.DetailTable)} D ON D.{q(spec.Key.Source)} = T.{q(spec.Key.Target)} "
-            + $"JOIN dbo.{q(spec.MasterTable)} M ON {ServiceEffectSql.SameNameKeyJoin(spec.Plan, "D")} "
+            + $"JOIN dbo.{q(spec.MasterTable)} M ON {ServiceEffectSql.DetailKeyJoin(spec.Plan, spec.DetailKeyColumns, "D")} "
             + $"WHERE M.{q(spec.MasterTypeColumn)} = @dt AND M.{q(spec.MasterNoColumn)} = @dn";
     }
 
@@ -99,15 +99,18 @@ internal sealed record DetailFieldSyncSpec(
     string MasterTypeColumn,
     string MasterNoColumn,
     DetailFieldSyncKey Key,
-    IReadOnlyList<DetailFieldSyncPair> Pairs)
+    IReadOnlyList<DetailFieldSyncPair> Pairs,
+    IReadOnlyList<string> DetailKeyColumns)
 {
     public static DetailFieldSyncSpec Parse(JsonElement root, ModuleEffectPlan plan, ISet<string> columns)
     {
         if (root.ValueKind != JsonValueKind.Object)
             throw new EffectConfigException("detail-field-sync 参数必须是 JSON 对象。");
         var target = Req(root, "targetTable");
-        if (plan.MasterTable is null || plan.DetailTable is null)
+        if (plan.MasterTable is null)
             throw new EffectConfigException("detail-field-sync 需要主表+明细表模块形态。");
+        var detail = plan.ResolveServiceDetailTable(root, "detail-field-sync");
+        var detailTable = detail.TableId;
         if (plan.MasterPkOrder.Count < 2)
             throw new EffectConfigException("detail-field-sync 缺少主表主键序。");
         if (!root.TryGetProperty("key", out var keyElement) || keyElement.ValueKind != JsonValueKind.Object)
@@ -123,30 +126,34 @@ internal sealed record DetailFieldSyncSpec(
                 throw new EffectConfigException("detail-field-sync pairs 项必须是 {column, newField, oldField} 对象。");
             pairs.Add(new DetailFieldSyncPair(Req(item, "column"), Req(item, "newField"), Req(item, "oldField")));
         }
+        var detailKeyColumns = detail.ForeignKeyColumns.Count == plan.MasterPkOrder.Count && detail.ForeignKeyColumns.Count > 0
+            ? detail.ForeignKeyColumns
+            : plan.MasterPkOrder;
         var references = new List<string>
         {
             target, target + "." + key.Target,
-            plan.MasterTable, plan.DetailTable,
-            plan.DetailTable + "." + key.Source,
+            plan.MasterTable, detailTable,
+            detailTable + "." + key.Source,
         };
-        foreach (var pk in plan.MasterPkOrder)
+        for (var index = 0; index < plan.MasterPkOrder.Count; index++)
         {
+            var pk = plan.MasterPkOrder[index];
             references.Add(plan.MasterTable + "." + pk);
-            references.Add(plan.DetailTable + "." + pk);
+            references.Add(detailTable + "." + detailKeyColumns[index]);
         }
         foreach (var pair in pairs)
         {
             references.Add(target + "." + pair.Column);
-            references.Add(plan.DetailTable + "." + pair.NewField);
-            references.Add(plan.DetailTable + "." + pair.OldField);
+            references.Add(detailTable + "." + pair.NewField);
+            references.Add(detailTable + "." + pair.OldField);
         }
         foreach (var reference in references)
         {
             if (!columns.Contains(reference))
                 throw new EffectConfigException($"detail-field-sync 列不存在：{reference}。");
         }
-        return new DetailFieldSyncSpec(plan, plan.MasterTable, plan.DetailTable, target,
-            plan.MasterPkOrder[0], plan.MasterPkOrder[1], key, pairs);
+        return new DetailFieldSyncSpec(plan, plan.MasterTable, detailTable, target,
+            plan.MasterPkOrder[0], plan.MasterPkOrder[1], key, pairs, detailKeyColumns);
     }
 
     private static string Req(JsonElement element, string name) =>

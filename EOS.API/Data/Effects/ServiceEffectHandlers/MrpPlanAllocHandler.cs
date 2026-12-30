@@ -23,7 +23,7 @@ public sealed class MrpPlanAllocHandler : IEffectServiceHandler
     {
         var root = context.Action.Params ?? throw new EffectConfigException("mrp-plan-alloc missing params.");
         var plan = context.Plan;
-        if (plan.MasterTable is null || plan.DetailTable is null)
+        if (plan.MasterTable is null)
             throw new EffectConfigException("mrp-plan-alloc requires master-detail shape.");
         if (context.MasterKeyValues.Count < 2)
             throw new EffectConfigException("mrp-plan-alloc missing document key values.");
@@ -50,7 +50,7 @@ public sealed class MrpPlanAllocHandler : IEffectServiceHandler
         List<EffectSqlParameter> parameters)
     {
         var masterWhere = ServiceEffectSql.MasterKeyFilter(plan, keyValues, parameters);
-        var detailJoin = ServiceEffectSql.SameNameKeyJoin(plan, "D");
+        var detailJoin = ServiceEffectSql.DetailKeyJoin(plan, spec.DetailKeyColumns, "D");
         var target = ServiceEffectSql.Q(spec.TargetTable);
         var sets = spec.Mode.Equals("order-open", StringComparison.OrdinalIgnoreCase)
             ? OrderOpenAssignments()
@@ -85,7 +85,7 @@ public sealed class MrpPlanAllocHandler : IEffectServiceHandler
     };
 }
 
-internal sealed record MrpPlanAllocSpec(string TargetTable, string Mode)
+internal sealed record MrpPlanAllocSpec(string TargetTable, string Mode, IReadOnlyList<string> DetailKeyColumns)
 {
     private static readonly IReadOnlySet<string> OrderOpenFields = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
     {
@@ -111,8 +111,15 @@ internal sealed record MrpPlanAllocSpec(string TargetTable, string Mode)
         if (!stock.Equals("PRODUCT.MRP_QTY", StringComparison.OrdinalIgnoreCase))
             throw new EffectConfigException($"mrp-plan-alloc.stockSource only supports PRODUCT.MRP_QTY, got '{stock}'.");
 
-        if (plan.DetailTable is null || !target.Equals(plan.DetailTable, StringComparison.OrdinalIgnoreCase))
-            throw new EffectConfigException($"mrp-plan-alloc.targetTable must be the module detail table '{plan.DetailTable}'.");
+        if (plan.MasterTable is null)
+            throw new EffectConfigException("mrp-plan-alloc requires master-detail shape.");
+        var detail = plan.ResolveServiceDetailTable(root, "mrp-plan-alloc");
+        var detailTable = detail.TableId;
+        var detailKeyColumns = detail.ForeignKeyColumns.Count == plan.MasterPkOrder.Count && detail.ForeignKeyColumns.Count > 0
+            ? detail.ForeignKeyColumns
+            : plan.MasterPkOrder;
+        if (!target.Equals(detailTable, StringComparison.OrdinalIgnoreCase))
+            throw new EffectConfigException($"mrp-plan-alloc.targetTable must be the module detail table '{detailTable}'.");
         // Landed produce instances carry no mode; default it from the target table so
         // stored configuration keeps working. An explicit mode must agree with it.
         var defaultMode = target.Equals("COP_ORDER_D", StringComparison.OrdinalIgnoreCase)
@@ -158,8 +165,11 @@ internal sealed record MrpPlanAllocSpec(string TargetTable, string Mode)
         foreach (var pk in plan.MasterPkOrder)
             if (!columns.Contains(plan.MasterTable + "." + pk))
                 throw new EffectConfigException($"mrp-plan-alloc master key column missing: {plan.MasterTable}.{pk}.");
+        foreach (var fk in detailKeyColumns)
+            if (!columns.Contains(target + "." + fk))
+                throw new EffectConfigException($"mrp-plan-alloc detail key column missing: {target}.{fk}.");
 
-        return new MrpPlanAllocSpec(target, mode);
+        return new MrpPlanAllocSpec(target, mode, detailKeyColumns);
     }
 
     private static string Req(JsonElement element, string name) =>

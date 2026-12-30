@@ -43,6 +43,25 @@ internal static class ServiceEffectSql
         return condition;
     }
 
+    /// <summary>
+    /// 明细表关联主表的 JOIN 条件：按该明细表登记的 FOREIGN_KEY 关联列（按主表主键顺序）对齐，
+    /// 缺省（空或长度不一致）回落同名主键列约定。
+    /// </summary>
+    public static string DetailKeyJoin(
+        ModuleEffectPlan plan,
+        IReadOnlyList<string> detailForeignKeyColumns,
+        string detailAlias,
+        string masterAlias = "M")
+    {
+        if (plan.MasterPkOrder.Count == 0)
+            throw new EffectConfigException($"明细表 {detailAlias} 缺少主表主键关联列，禁止更新。");
+        var columns = detailForeignKeyColumns.Count == plan.MasterPkOrder.Count && detailForeignKeyColumns.Count > 0
+            ? detailForeignKeyColumns
+            : plan.MasterPkOrder;
+        return string.Join(" AND ", plan.MasterPkOrder.Select((pk, index) =>
+            $"{detailAlias}.{Q(columns[index])} = {masterAlias}.{Q(pk)}"));
+    }
+
     public static async Task<int> ExecAsync(
         SqlConnection connection,
         SqlTransaction transaction,
@@ -77,12 +96,60 @@ public sealed class SetStateHandler : IEffectServiceHandler
 {
     public string EffectKey => "set-state";
 
+    /// <summary>配置是否真的用到模块明细表（明细定位引用或默认取明细日期的日期汇总）。</summary>
+    private static bool ConfigUsesDetail(JsonElement root)
+    {
+        if (root.TryGetProperty("targets", out var targets) && targets.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var target in targets.EnumerateArray())
+            {
+                if (target.ValueKind != JsonValueKind.Object
+                    || !target.TryGetProperty("refs", out var refs)
+                    || refs.ValueKind != JsonValueKind.Array)
+                {
+                    continue;
+                }
+                foreach (var reference in refs.EnumerateArray())
+                {
+                    if (reference.ValueKind == JsonValueKind.Object
+                        && reference.TryGetProperty("source", out var source)
+                        && source.ValueKind == JsonValueKind.String
+                        && !string.IsNullOrWhiteSpace(source.GetString()))
+                    {
+                        return true;
+                    }
+                }
+            }
+            return false;
+        }
+        if (!root.TryGetProperty("dateField", out var dateField) || dateField.ValueKind != JsonValueKind.String)
+            return false;
+        return !(root.TryGetProperty("source", out var sourceTable) && sourceTable.ValueKind == JsonValueKind.Object
+            && sourceTable.TryGetProperty("table", out var table) && table.ValueKind == JsonValueKind.String
+            && !string.IsNullOrWhiteSpace(table.GetString()));
+    }
+
+    /// <summary>仅在配置用到明细（或显式给了 detailTable）时解析模块明细表；纯主表形态不强制要求明细表。</summary>
+    private static EffectDetailTable? ResolveOptionalDetail(ModuleEffectPlan plan, JsonElement root)
+    {
+        var hasParameter = root.TryGetProperty("detailTable", out _);
+        if (!hasParameter && !ConfigUsesDetail(root)) return null;
+        if (!hasParameter && plan.EffectiveDetailTables.Count == 0) return null;
+        return plan.ResolveServiceDetailTable(root, "set-state");
+    }
+
+    private static IReadOnlyList<string> DetailKeyColumns(ModuleEffectPlan plan, EffectDetailTable detail) =>
+        detail.ForeignKeyColumns.Count == plan.MasterPkOrder.Count && detail.ForeignKeyColumns.Count > 0
+            ? detail.ForeignKeyColumns
+            : plan.MasterPkOrder;
+
     public async Task<int> ExecuteAsync(ServiceEffectContext context, CancellationToken token)
     {
         var root = context.Action.Params ?? throw new EffectConfigException("set-state 缺少参数。");
         var plan = context.Plan;
         var columns = await new EffectPhysicalColumns().LoadAsync(context.Connection, token, context.Transaction);
         ValidateParams(root, plan, columns);
+        var detail = ResolveOptionalDetail(plan, root);
         var parameters = new List<EffectSqlParameter>();
         var statements = new List<string>();
 
@@ -125,7 +192,7 @@ public sealed class SetStateHandler : IEffectServiceHandler
                         parameters.Add(new EffectSqlParameter(value, clear ? string.Empty : property.Value.GetString()));
                     sets.Add($"{ServiceEffectSql.Q(property.Name)} = {value}");
                 }
-                statements.Add(BuildUpdate(plan, table, refs, fromMaster, sets, context.MasterKeyValues, parameters));
+                statements.Add(BuildUpdate(plan, table, refs, fromMaster, sets, context.MasterKeyValues, parameters, detail));
                 targetIndex++;
             }
         }
@@ -152,7 +219,7 @@ public sealed class SetStateHandler : IEffectServiceHandler
             {
                 var dateColumn = dateField.GetString()!.Trim();
                 var sourceField = Required(root, "sourceField");
-                var sourceTable = plan.DetailTable;
+                var sourceTable = detail?.TableId;
                 if (root.TryGetProperty("source", out var source) && source.ValueKind == JsonValueKind.Object)
                 {
                     sourceTable = source.TryGetProperty("table", out var sourceTableValue)
@@ -166,7 +233,11 @@ public sealed class SetStateHandler : IEffectServiceHandler
                     ? dm.GetString()!.Trim().ToUpperInvariant()
                     : "MIN";
                 var sourceAlias = table == sourceTable ? "T" : "S";
-                var correlation = sourceAlias == "S" ? ServiceEffectSql.SameNameKeyJoin(plan, "S") : ServiceEffectSql.SameNameKeyJoin(plan, "T");
+                var correlation = sourceAlias == "T"
+                    ? ServiceEffectSql.SameNameKeyJoin(plan, "T")
+                    : detail is not null && sourceTable.Equals(detail.TableId, StringComparison.OrdinalIgnoreCase)
+                        ? ServiceEffectSql.DetailKeyJoin(plan, detail.ForeignKeyColumns, "S")
+                        : ServiceEffectSql.SameNameKeyJoin(plan, "S");
                 var aggregate = $"(SELECT {mode}({ServiceEffectSql.Q(sourceField)}) FROM dbo.{ServiceEffectSql.Q(sourceTable)} {sourceAlias} WHERE {correlation})";
                 sets.Add($"{ServiceEffectSql.Q(dateColumn)} = {aggregate}");
             }
@@ -194,6 +265,13 @@ public sealed class SetStateHandler : IEffectServiceHandler
     {
         if (root.ValueKind != JsonValueKind.Object)
             throw new EffectConfigException("set-state 参数必须是 JSON 对象。");
+        var detail = ResolveOptionalDetail(plan, root);
+        if (detail is not null)
+        {
+            foreach (var keyColumn in DetailKeyColumns(plan, detail))
+                if (!columns.Contains(detail.TableId + "." + keyColumn))
+                    throw new EffectConfigException($"set-state 明细关联列不存在：{detail.TableId}.{keyColumn}。");
+        }
         if (root.TryGetProperty("targets", out var targets) && targets.ValueKind == JsonValueKind.Array)
         {
             if (!root.TryGetProperty("state", out var state) || state.ValueKind != JsonValueKind.Object)
@@ -208,7 +286,7 @@ public sealed class SetStateHandler : IEffectServiceHandler
                 if (!columns.Contains(table))
                     throw new EffectConfigException($"set-state 目标表不存在：{table}。");
                 var fromMaster = refs.Count > 0 && refs.All(reference => reference.FromMaster);
-                if (refs.Count > 0 && !fromMaster && plan.DetailTable is null)
+                if (refs.Count > 0 && !fromMaster && detail is null)
                     throw new EffectConfigException($"set-state 目标 {table} 使用明细定位键，但模块未配置明细表。");
                 if (fromMaster && plan.MasterTable is null)
                     throw new EffectConfigException($"set-state 目标 {table} 使用主表定位键，但模块未配置主表。");
@@ -216,8 +294,8 @@ public sealed class SetStateHandler : IEffectServiceHandler
                 {
                     if (!columns.Contains(table + "." + reference.Target))
                         throw new EffectConfigException($"set-state 目标定位列不存在：{table}.{reference.Target}。");
-                    var sourceTable = reference.FromMaster ? plan.MasterTable! : plan.DetailTable;
-                    if (!columns.Contains(sourceTable + "." + reference.Source))
+                    var sourceTable = reference.FromMaster ? plan.MasterTable! : detail?.TableId;
+                    if (sourceTable is null || !columns.Contains(sourceTable + "." + reference.Source))
                         throw new EffectConfigException($"set-state {(reference.FromMaster ? "主表" : "明细")}定位列不存在：{sourceTable}.{reference.Source}。");
                 }
                 foreach (var property in state.EnumerateObject())
@@ -244,7 +322,7 @@ public sealed class SetStateHandler : IEffectServiceHandler
             if (!columns.Contains(singleTable + "." + dateColumn))
                 throw new EffectConfigException($"set-state 日期列不存在：{singleTable}.{dateColumn}。");
             var sourceField = Required(root, "sourceField");
-            var sourceTable = plan.DetailTable;
+            var sourceTable = detail?.TableId;
             if (root.TryGetProperty("source", out var source) && source.ValueKind == JsonValueKind.Object)
             {
                 if (!source.TryGetProperty("scope", out var scope) || scope.ValueKind != JsonValueKind.String
@@ -289,7 +367,8 @@ public sealed class SetStateHandler : IEffectServiceHandler
         bool fromMaster,
         IReadOnlyList<string> sets,
         IReadOnlyList<string> masterKeyValues,
-        List<EffectSqlParameter> parameters)
+        List<EffectSqlParameter> parameters,
+        EffectDetailTable? detail = null)
     {
         if (sets.Count == 0)
             throw new EffectConfigException("set-state 缺少可回写字段。");
@@ -307,8 +386,16 @@ public sealed class SetStateHandler : IEffectServiceHandler
                 : "1=1";
         var from = $"dbo.{ServiceEffectSql.Q(table)} T";
         if (refs.Count > 0 && !fromMaster)
-            from += $" JOIN dbo.{ServiceEffectSql.Q(plan.DetailTable!)} D ON {join}"
-                + $" JOIN dbo.{ServiceEffectSql.Q(plan.MasterTable!)} M ON {ServiceEffectSql.SameNameKeyJoin(plan, "D")}";
+        {
+            var detailTable = detail?.TableId ?? plan.DetailTable;
+            if (string.IsNullOrWhiteSpace(detailTable))
+                throw new EffectConfigException("set-state 目标使用明细定位键，但未指定明细表。");
+            var detailJoin = detail is not null
+                ? ServiceEffectSql.DetailKeyJoin(plan, detail.ForeignKeyColumns, "D")
+                : ServiceEffectSql.SameNameKeyJoin(plan, "D");
+            from += $" JOIN dbo.{ServiceEffectSql.Q(detailTable!)} D ON {join}"
+                + $" JOIN dbo.{ServiceEffectSql.Q(plan.MasterTable!)} M ON {detailJoin}";
+        }
         else
             from += $" JOIN dbo.{ServiceEffectSql.Q(plan.MasterTable!)} M ON {join}";
         return $"UPDATE T SET {string.Join(", ", sets)} FROM {from} WHERE {where}";

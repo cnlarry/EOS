@@ -117,7 +117,8 @@ public sealed class HalfStockMoveHandler : IEffectServiceHandler
 public sealed record HalfStockMovePlan(
     int Direction,
     string MasterDateField,
-    string QtyField)
+    string QtyField,
+    string? RequestedDetailTable = null)
 {
     public static HalfStockMovePlan Parse(JsonElement root)
     {
@@ -138,22 +139,31 @@ public sealed record HalfStockMovePlan(
             && !string.IsNullOrWhiteSpace(q.GetString())
             ? q.GetString()!.Trim()
             : throw new EffectConfigException("half-stock-move.fieldMap.qty 必须是非空字段名。");
-        return new HalfStockMovePlan(direction == "IN" ? 1 : -1, masterDate, qty);
+        return new HalfStockMovePlan(direction == "IN" ? 1 : -1, masterDate, qty,
+            ModuleEffectPlan.ReadDetailTableParameter(root, "half-stock-move"));
     }
 
     /// <summary>Physical validation shared by the executor and the save-time check.</summary>
     public void ValidateColumns(ModuleEffectPlan plan, ISet<string> columns)
     {
-        if (plan.MasterTable is null || plan.DetailTable is null)
+        if (plan.MasterTable is null)
             throw new EffectConfigException("half-stock-move 需要主表+明细表模块形态。");
+        var detail = plan.ResolveDetailTable(RequestedDetailTable, "half-stock-move");
+        var detailTable = detail.TableId;
+        var detailKeyColumns = detail.ForeignKeyColumns.Count == plan.MasterPkOrder.Count && detail.ForeignKeyColumns.Count > 0
+            ? detail.ForeignKeyColumns
+            : plan.MasterPkOrder;
         if (plan.MasterPkOrder.Count == 0)
             throw new EffectConfigException("half-stock-move 需要主表主键序。");
         if (!columns.Contains(plan.MasterTable + "." + MasterDateField)
-            && !columns.Contains(plan.DetailTable + "." + MasterDateField))
+            && !columns.Contains(detailTable + "." + MasterDateField))
             throw new EffectConfigException($"half-stock-move 单据日期列不存在：{MasterDateField}。");
         foreach (var field in new[] { QtyField, "PRO_NO", "PROCEDURE_TYPE_ID", "DEPOT_ID" })
-            if (!columns.Contains(plan.DetailTable + "." + field))
-                throw new EffectConfigException($"half-stock-move 明细列不存在：{plan.DetailTable}.{field}。");
+            if (!columns.Contains(detailTable + "." + field))
+                throw new EffectConfigException($"half-stock-move 明细列不存在：{detailTable}.{field}。");
+        foreach (var keyColumn in detailKeyColumns)
+            if (!columns.Contains(detailTable + "." + keyColumn))
+                throw new EffectConfigException($"half-stock-move 明细关联列不存在：{detailTable}.{keyColumn}。");
         foreach (var pk in plan.MasterPkOrder)
             if (!columns.Contains(plan.MasterTable + "." + pk))
                 throw new EffectConfigException($"half-stock-move 主表主键列不存在：{plan.MasterTable}.{pk}。");
@@ -179,6 +189,11 @@ public sealed record HalfStockMovePlan(
         if (keys < 2)
             throw new EffectConfigException("half-stock-move 需要单据双键（类型+单号）主表形态，禁止单键执行。");
 
+        var detail = plan.ResolveDetailTable(RequestedDetailTable, "half-stock-move");
+        var detailTable = detail.TableId;
+        var detailKeyColumns = detail.ForeignKeyColumns.Count == plan.MasterPkOrder.Count && detail.ForeignKeyColumns.Count > 0
+            ? detail.ForeignKeyColumns
+            : plan.MasterPkOrder;
         var parameters = new List<EffectSqlParameter>();
         var builder = new StringBuilder("SELECT ");
         builder.Append($"M.{Q(plan.MasterPkOrder[0])} AS BILL_TYPE, ");
@@ -188,8 +203,9 @@ public sealed record HalfStockMovePlan(
         builder.Append($"D.{Q("PROCEDURE_TYPE_ID")} AS PROCEDURE_TYPE_ID, ");
         builder.Append($"D.{Q("DEPOT_ID")} AS DEPOT_ID, ");
         builder.Append($"ISNULL(D.{Q(QtyField)}, 0) AS QTY ");
-        builder.Append($"FROM dbo.{Q(plan.MasterTable!)} M JOIN dbo.{Q(plan.DetailTable!)} D ON ");
-        builder.Append(string.Join(" AND ", plan.MasterPkOrder.Take(keys).Select(pk => $"D.{Q(pk)} = M.{Q(pk)}")));
+        builder.Append($"FROM dbo.{Q(plan.MasterTable!)} M JOIN dbo.{Q(detailTable)} D ON ");
+        builder.Append(string.Join(" AND ", plan.MasterPkOrder.Take(keys)
+            .Select((pk, index) => $"D.{Q(detailKeyColumns[index])} = M.{Q(pk)}")));
         builder.Append(" WHERE ");
         var where = new List<string>();
         for (var index = 0; index < keys; index++)

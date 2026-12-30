@@ -21,7 +21,7 @@ public sealed class StampLastActivityHandler : IEffectServiceHandler
     {
         var root = context.Action.Params ?? throw new EffectConfigException("stamp-last-activity 缺少参数。");
         var plan = context.Plan;
-        if (plan.MasterTable is null || plan.DetailTable is null)
+        if (plan.MasterTable is null)
             throw new EffectConfigException("stamp-last-activity 需要主子表形态。");
         if (context.MasterKeyValues.Count < 2)
             throw new EffectConfigException("stamp-last-activity 缺少单据主键值。");
@@ -49,8 +49,8 @@ public sealed class StampLastActivityHandler : IEffectServiceHandler
         var sets = string.Join(", ", cfg.Fields.Select(field =>
             $"T.{ServiceEffectSql.Q(field.Target)} = D.{ServiceEffectSql.Q(field.Source)}"));
         var sql = $"UPDATE T SET {sets} FROM dbo.{ServiceEffectSql.Q(cfg.TargetTable)} T "
-            + $"JOIN dbo.{ServiceEffectSql.Q(plan.DetailTable!)} D ON {match} "
-            + $"WHERE D.{ServiceEffectSql.Q(plan.MasterPkOrder[0])}=@ct AND D.{ServiceEffectSql.Q(plan.MasterPkOrder[1])}=@cn";
+            + $"JOIN dbo.{ServiceEffectSql.Q(cfg.DetailTable)} D ON {match} "
+            + $"WHERE D.{ServiceEffectSql.Q(cfg.DetailKeyColumns[0])}=@ct AND D.{ServiceEffectSql.Q(cfg.DetailKeyColumns[1])}=@cn";
         if (cfg.RequiresQuoteDateGuard)
         {
             var quoteDate = "@qd";
@@ -80,7 +80,9 @@ internal sealed record StampLastActivityConfig(
     string TargetTable,
     IReadOnlyList<StampLastActivityField> Fields,
     bool MatchStuffId,
-    bool RequiresQuoteDateGuard)
+    bool RequiresQuoteDateGuard,
+    string DetailTable,
+    IReadOnlyList<string> DetailKeyColumns)
 {
     public static StampLastActivityConfig Parse(JsonElement root, ModuleEffectPlan plan, ISet<string> columns)
     {
@@ -92,6 +94,13 @@ internal sealed record StampLastActivityConfig(
             throw new EffectConfigException("stamp-last-activity.fields 不能为空。");
         var matchBy = StrArr(root, "matchBy");
         var hasCondition = root.TryGetProperty("condition", out var condition) && condition.ValueKind == JsonValueKind.Object;
+        if (plan.MasterTable is null)
+            throw new EffectConfigException("stamp-last-activity 需要主子表形态。");
+        var detail = plan.ResolveServiceDetailTable(root, "stamp-last-activity");
+        var detailTable = detail.TableId;
+        var detailKeyColumns = detail.ForeignKeyColumns.Count == plan.MasterPkOrder.Count && detail.ForeignKeyColumns.Count > 0
+            ? detail.ForeignKeyColumns
+            : plan.MasterPkOrder;
 
         if (!columns.Contains(target))
             throw new EffectConfigException($"stamp-last-activity 目标表不存在：{target}。");
@@ -101,7 +110,7 @@ internal sealed record StampLastActivityConfig(
             var source = field.StartsWith("LAST_PURCHASE_", StringComparison.OrdinalIgnoreCase)
                 ? field["LAST_PURCHASE_".Length..]
                 : throw new EffectConfigException($"stamp-last-activity 目标字段 '{field}' 无法推导来源列。");
-            if (!columns.Contains(target + "." + field) || !columns.Contains(plan.DetailTable + "." + source))
+            if (!columns.Contains(target + "." + field) || !columns.Contains(detailTable + "." + source))
                 throw new EffectConfigException($"stamp-last-activity 列不存在：{target}.{field}/{source}。");
             fieldPairs.Add(new StampLastActivityField(field, source));
         }
@@ -109,16 +118,16 @@ internal sealed record StampLastActivityConfig(
         foreach (var reference in new[]
         {
             plan.MasterTable + ".QUOTE_DATE", plan.MasterTable + ".QUOTE_TYPE", plan.MasterTable + ".QUOTE_NO",
-            plan.DetailTable + ".PRO_NO", plan.DetailTable + ".QUOTE_TYPE", plan.DetailTable + ".QUOTE_NO",
+            detailTable + ".PRO_NO",
             target + ".PRO_NO", target + ".LAST_TRADE_DATE",
-        })
+        }.Concat(detailKeyColumns.Select(column => detailTable + "." + column)))
         {
             if (!columns.Contains(reference))
                 throw new EffectConfigException($"stamp-last-activity 列不存在：{reference}。");
         }
         if (matchStuff && !columns.Contains(target + ".STUFF_ID"))
             throw new EffectConfigException("stamp-last-activity 目标表缺少 STUFF_ID 列。");
-        return new StampLastActivityConfig(target, fieldPairs, matchStuff, hasCondition);
+        return new StampLastActivityConfig(target, fieldPairs, matchStuff, hasCondition, detailTable, detailKeyColumns);
     }
 
     private static string Req(JsonElement e, string n) =>

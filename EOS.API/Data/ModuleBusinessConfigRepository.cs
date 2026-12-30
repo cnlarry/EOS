@@ -425,10 +425,40 @@ public sealed class ModuleBusinessConfigRepository(
             ? Array.Empty<string>()
             : (await WorkbenchSql.GetPrimaryKeyColumnsAsync(connection, null, masterTable, token)).ToArray();
         var detailTable = detailTables.Count > 0 ? detailTables[0] : null;
+        var effectDetailTables = new List<EffectDetailTable>();
+        if (detailTables.Count > 0)
+        {
+            var storedForeignKeys = new Dictionary<string, IReadOnlyList<string>>(StringComparer.OrdinalIgnoreCase);
+            await using (var fkCommand = new SqlCommand(
+                "SELECT LTRIM(RTRIM(T_ID)), LTRIM(RTRIM(ISNULL(FOREIGN_KEY,''))) " +
+                "FROM dbo.MODULE_DETAIL_TABLES WITH (NOLOCK) WHERE M_IDX=@ModuleId;",
+                connection))
+            {
+                fkCommand.Parameters.Add("@ModuleId", SqlDbType.Int).Value = moduleId;
+                await using var fkReader = await fkCommand.ExecuteReaderAsync(token);
+                while (await fkReader.ReadAsync(token))
+                {
+                    var table = fkReader.IsDBNull(0) ? string.Empty : fkReader.GetString(0).Trim();
+                    if (table.Length == 0) continue;
+                    var raw = fkReader.IsDBNull(1) ? string.Empty : fkReader.GetString(1).Trim();
+                    if (ModuleDetailTableRepository.TryParseForeignKey(raw, out var fkParsed, out _)
+                        && fkParsed.Count == masterPkOrder.Length)
+                    {
+                        storedForeignKeys[table] = fkParsed;
+                    }
+                }
+            }
+            foreach (var name in detailTables)
+            {
+                effectDetailTables.Add(new EffectDetailTable(
+                    name,
+                    storedForeignKeys.TryGetValue(name, out var fkColumns) ? fkColumns : masterPkOrder));
+            }
+        }
         var plan = new ModuleEffectPlan(
             moduleId, masterTable, detailTable, null, masterPkOrder,
             Array.Empty<EffectActionPlan>(), Array.Empty<EffectValidationPlan>(),
-            detailTables.Select(id => new EffectDetailTable(id, [])).ToList());
+            effectDetailTables);
         foreach (var action in request.Actions)
         {
             foreach (var op in action.Ops ?? Array.Empty<BusinessActionOpDto>())

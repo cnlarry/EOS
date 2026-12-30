@@ -182,8 +182,13 @@ public sealed class BalanceAdjustHandler : IEffectServiceHandler
         CancellationToken token)
     {
         var plan = context.Plan;
-        if (plan.MasterTable is null || plan.DetailTable is null)
+        if (plan.MasterTable is null)
             throw new EffectConfigException("balance-adjust net-replace 需要主子表形态。");
+        var detail = plan.ResolveServiceDetailTable(context.Action.Params, "balance-adjust net-replace");
+        var detailTable = detail.TableId;
+        var detailKeyColumns = detail.ForeignKeyColumns.Count == plan.MasterPkOrder.Count && detail.ForeignKeyColumns.Count > 0
+            ? detail.ForeignKeyColumns
+            : plan.MasterPkOrder;
         var originalTable = plan.MasterTable.Replace("_CHANGE", "", StringComparison.OrdinalIgnoreCase);
         var originalDetail = originalTable.TrimEnd('M') + "D";
         var purchaseSide = originalTable.StartsWith("PUR_", StringComparison.OrdinalIgnoreCase);
@@ -198,8 +203,8 @@ public sealed class BalanceAdjustHandler : IEffectServiceHandler
             originalTable + ".AMOUNT_TAX", originalTable + ".CURR_RATE",
             originalDetail + "." + pk0, originalDetail + "." + pk1, originalDetail + ".SERIAL_NO",
             originalDetail + ".REBATE", originalDetail + ".TAX_TYPE", originalDetail + ".TAX_RATE",
-            plan.DetailTable + "." + pk0, plan.DetailTable + "." + pk1, plan.DetailTable + "." + serialCol,
-            plan.DetailTable + ".OLD_QTY", plan.DetailTable + ".OLD_PRICE",
+            detailTable + "." + pk0, detailTable + "." + pk1, detailTable + "." + serialCol,
+            detailTable + ".OLD_QTY", detailTable + ".OLD_PRICE",
             plan.MasterTable + "." + pk0, plan.MasterTable + "." + pk1,
             partyTable + "." + partyColumn, partyTable + ".CURR_ID",
         })
@@ -208,8 +213,8 @@ public sealed class BalanceAdjustHandler : IEffectServiceHandler
                 throw new EffectConfigException($"balance-adjust net-replace 列不存在：{reference}。");
         }
         if (plan.MasterPkOrder.Count < 2
-            || !columns.Contains(plan.DetailTable + "." + plan.MasterPkOrder[0])
-            || !columns.Contains(plan.DetailTable + "." + plan.MasterPkOrder[1]))
+            || !columns.Contains(detailTable + "." + detailKeyColumns[0])
+            || !columns.Contains(detailTable + "." + detailKeyColumns[1]))
         {
             throw new EffectConfigException("balance-adjust net-replace 变更明细缺少变更单主键列。");
         }
@@ -256,11 +261,11 @@ public sealed class BalanceAdjustHandler : IEffectServiceHandler
         var oldSql = $"SELECT ROUND(SUM(ROUND(CASE T.TAX_TYPE WHEN 'O' "
             + $"THEN d.OLD_QTY*d.OLD_PRICE*COALESCE(T.REBATE,0)/100*(1+T.TAX_RATE/100) "
             + $"ELSE d.OLD_QTY*d.OLD_PRICE*COALESCE(T.REBATE,0)/100 END,2)),2) "
-            + $"FROM dbo.{ServiceEffectSql.Q(plan.DetailTable)} d "
+            + $"FROM dbo.{ServiceEffectSql.Q(detailTable)} d "
             + $"JOIN dbo.{ServiceEffectSql.Q(originalDetail)} T "
             + $"ON T.{ServiceEffectSql.Q(pk0)}=d.{ServiceEffectSql.Q(pk0)} "
             + $"AND T.{ServiceEffectSql.Q(pk1)}=d.{ServiceEffectSql.Q(pk1)} AND T.SERIAL_NO=d.{ServiceEffectSql.Q(serialCol)} "
-            + $"WHERE d.{ServiceEffectSql.Q(plan.MasterPkOrder[0])}=@mk0 AND d.{ServiceEffectSql.Q(plan.MasterPkOrder[1])}=@mk1";
+            + $"WHERE d.{ServiceEffectSql.Q(detailKeyColumns[0])}=@mk0 AND d.{ServiceEffectSql.Q(detailKeyColumns[1])}=@mk1";
         double oldAmountTax;
         await using (var oldCommand = new SqlCommand(oldSql, context.Connection, context.Transaction))
         {

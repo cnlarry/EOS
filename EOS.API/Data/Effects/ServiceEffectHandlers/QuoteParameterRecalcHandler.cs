@@ -19,7 +19,7 @@ public sealed class QuoteParameterRecalcHandler : IEffectServiceHandler
     {
         var root = context.Action.Params ?? throw new EffectConfigException("quote-parameter-recalc 缺少参数。");
         var plan = context.Plan;
-        if (plan.MasterTable is null || plan.DetailTable is null)
+        if (plan.MasterTable is null)
             throw new EffectConfigException("quote-parameter-recalc 需要主子表形态。");
         if (context.MasterKeyValues.Count < 2)
             throw new EffectConfigException("quote-parameter-recalc 缺少单据主键值。");
@@ -34,16 +34,21 @@ public sealed class QuoteParameterRecalcHandler : IEffectServiceHandler
             new(qNo, context.MasterKeyValues[1]),
         };
         var master = plan.MasterTable!;
-        var detail = plan.DetailTable!;
+        var detail = cfg.DetailTable;
+        var detailPk0 = plan.MasterPkOrder[0];
+        var detailPk1 = plan.MasterPkOrder[1];
+        var detailFk0 = cfg.DetailKeyColumns[0];
+        var detailFk1 = cfg.DetailKeyColumns[1];
 
         // Highest tax-adjusted price per material across confirmed, in-effect quotes
         // that also appear on this document.
         var quotePrice = $"(SELECT d.PRO_NO, MAX(d.PRICE*d.CURR_RATE*(CASE d.TAX_TYPE WHEN 'I' THEN 1/(1+d.TAX_RATE/100) ELSE 1 END)) QUOTE_PRICE "
             + $"FROM dbo.{ServiceEffectSql.Q(master)} m JOIN dbo.{ServiceEffectSql.Q(detail)} d "
-            + $"ON m.QUOTE_TYPE=d.QUOTE_TYPE AND m.QUOTE_NO=d.QUOTE_NO "
+            + $"ON m.{ServiceEffectSql.Q(detailPk0)}=d.{ServiceEffectSql.Q(detailFk0)} "
+            + $"AND m.{ServiceEffectSql.Q(detailPk1)}=d.{ServiceEffectSql.Q(detailFk1)} "
             + $"WHERE m.APPROVED=1 AND m.IN_EFFECT_DATE>=CAST(GETDATE() AS date) "
             + $"AND EXISTS (SELECT 1 FROM dbo.{ServiceEffectSql.Q(detail)} x "
-            + $"WHERE x.QUOTE_TYPE={qType} AND x.QUOTE_NO={qNo} AND x.PRO_NO=d.PRO_NO) "
+            + $"WHERE x.{ServiceEffectSql.Q(detailFk0)}={qType} AND x.{ServiceEffectSql.Q(detailFk1)}={qNo} AND x.PRO_NO=d.PRO_NO) "
             + "GROUP BY d.PRO_NO)";
 
         var sets = new List<string>
@@ -67,7 +72,7 @@ public sealed class QuoteParameterRecalcHandler : IEffectServiceHandler
             + $"SELECT q.PRO_NO, ROUND(q.PRICE*q.CURR_RATE*(CASE q.TAX_TYPE WHEN 'I' THEN 1/(1+q.TAX_RATE/100) ELSE 1 END),3), 100, "
             + $"ROUND(q.PRICE*q.CURR_RATE*(CASE q.TAX_TYPE WHEN 'I' THEN 1/(1+q.TAX_RATE/100) ELSE 1 END),3) "
             + $"FROM dbo.{ServiceEffectSql.Q(detail)} q JOIN dbo.STUFF s ON q.PRO_NO=s.STUFF_ID "
-            + $"WHERE q.QUOTE_TYPE={qType} AND q.QUOTE_NO={qNo} "
+            + $"WHERE q.{ServiceEffectSql.Q(detailFk0)}={qType} AND q.{ServiceEffectSql.Q(detailFk1)}={qNo} "
             + $"AND NOT EXISTS (SELECT 1 FROM dbo.{ServiceEffectSql.Q(cfg.TargetTable)} P WHERE P.STUFF_ID=q.PRO_NO)";
         affected += await ServiceEffectSql.ExecAsync(context.Connection, context.Transaction, insert, parameters, token);
 
@@ -77,14 +82,19 @@ public sealed class QuoteParameterRecalcHandler : IEffectServiceHandler
             var recalc = $"UPDATE P SET {string.Join(", ", feeAssignments)} "
                 + $"FROM dbo.{ServiceEffectSql.Q(cfg.TargetTable)} P "
                 + $"WHERE EXISTS (SELECT 1 FROM dbo.{ServiceEffectSql.Q(detail)} d "
-                + $"WHERE d.QUOTE_TYPE={qType} AND d.QUOTE_NO={qNo} AND d.PRO_NO=P.STUFF_ID)";
+                + $"WHERE d.{ServiceEffectSql.Q(detailFk0)}={qType} AND d.{ServiceEffectSql.Q(detailFk1)}={qNo} AND d.PRO_NO=P.STUFF_ID)";
             affected += await ServiceEffectSql.ExecAsync(context.Connection, context.Transaction, recalc, parameters, token);
         }
         return affected;
     }
 }
 
-internal sealed record QuoteParameterConfig(string TargetTable, string Mode, string[] FeeFields)
+internal sealed record QuoteParameterConfig(
+    string TargetTable,
+    string Mode,
+    string[] FeeFields,
+    string DetailTable,
+    IReadOnlyList<string> DetailKeyColumns)
 {
     public static QuoteParameterConfig Parse(JsonElement root, ModuleEffectPlan plan, ISet<string> columns)
     {
@@ -97,8 +107,15 @@ internal sealed record QuoteParameterConfig(string TargetTable, string Mode, str
         var feeFields = StrArr(root, "feeFields");
         if (feeFields.Length == 0)
             throw new EffectConfigException("quote-parameter-recalc.feeFields 不能为空。");
+        if (plan.MasterTable is null)
+            throw new EffectConfigException("quote-parameter-recalc 需要主子表形态。");
+        var detail = plan.ResolveServiceDetailTable(root, "quote-parameter-recalc");
+        var detailTable = detail.TableId;
+        var detailKeyColumns = detail.ForeignKeyColumns.Count == plan.MasterPkOrder.Count && detail.ForeignKeyColumns.Count > 0
+            ? detail.ForeignKeyColumns
+            : plan.MasterPkOrder;
 
-        foreach (var table in new[] { target, "STUFF", plan.MasterTable!, plan.DetailTable! })
+        foreach (var table in new[] { target, "STUFF", plan.MasterTable, detailTable })
             if (!columns.Contains(table))
                 throw new EffectConfigException($"quote-parameter-recalc 表不存在：{table}。");
         var required = new[]
@@ -106,9 +123,9 @@ internal sealed record QuoteParameterConfig(string TargetTable, string Mode, str
             target + ".STUFF_ID", target + ".MATERIAL_SUM", target + ".MATERIAL_PCT", target + ".PRICE",
             plan.MasterTable + ".QUOTE_TYPE", plan.MasterTable + ".QUOTE_NO",
             plan.MasterTable + ".APPROVED", plan.MasterTable + ".IN_EFFECT_DATE",
-            plan.DetailTable + ".PRO_NO", plan.DetailTable + ".PRICE", plan.DetailTable + ".CURR_RATE",
-            plan.DetailTable + ".TAX_TYPE", plan.DetailTable + ".TAX_RATE", plan.DetailTable + ".QUOTE_TYPE",
-            plan.DetailTable + ".QUOTE_NO", "STUFF.STUFF_ID",
+            detailTable + ".PRO_NO", detailTable + ".PRICE", detailTable + ".CURR_RATE",
+            detailTable + ".TAX_TYPE", detailTable + ".TAX_RATE",
+            detailTable + "." + detailKeyColumns[0], detailTable + "." + detailKeyColumns[1], "STUFF.STUFF_ID",
         };
         foreach (var reference in required)
             if (!columns.Contains(reference))
@@ -132,7 +149,7 @@ internal sealed record QuoteParameterConfig(string TargetTable, string Mode, str
                 throw new EffectConfigException($"quote-parameter-recalc 费用字段缺少百分比列：{target}.{pct}（feeFields 声明 {fee}）。");
             feeList.Add(fee);
         }
-        return new QuoteParameterConfig(target, mode, feeList.ToArray());
+        return new QuoteParameterConfig(target, mode, feeList.ToArray(), detailTable, detailKeyColumns);
     }
 
     private static string Req(JsonElement e, string n) =>
