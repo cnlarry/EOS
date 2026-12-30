@@ -11,6 +11,7 @@ import type {
   DesignRow,
   DesignState,
   DesignTable,
+  DetailRowInput,
   PoolField,
   RowInput,
   SavePayload,
@@ -55,6 +56,7 @@ export function toDraft(state: DesignState): DesignDraft {
       tabs: normalizeTabs(state.tabs),
       master: cloneRows(master),
       detail: cloneRows(detail),
+      detailTables: detailTables.map(table => ({ table: table.table, rows: cloneRows(table.rows) })),
     },
   }
 }
@@ -395,11 +397,42 @@ export function deleteTab(draft: DesignDraft, no: number): DesignDraft {
  * 恢复该字段默认排版：位置与占位都回到加载时的样子。
  * 位置按"默认版式里它前面的那个字段之后"落位——直接插到末尾会让恢复出来的版式与原默认不同。
  */
+/**
+ * 把草稿的当前明细表工作副本换成指定明细表：先把当前表的行/池存回按表草稿，再换入目标表。
+ * 用于页签切换、保存后按服务端状态回落后保持当前页签、以及重置后对齐首表。
+ */
+export function selectDetailTableDraft(draft: DesignDraft, table: string | null): DesignDraft {
+  if (!table || draft.detailTable === table) return draft
+  const currentTable = draft.detailTable
+  const tables = (draft.detailTables ?? []).map(item => (item.table === currentTable
+    ? { ...item, rows: draft.detail, pool: draft.detailPool }
+    : item))
+  const target = tables.find(item => item.table === table)
+  if (!target) return draft
+  return { ...draft, detailTable: table, detail: target.rows, detailPool: target.pool, detailTables: tables }
+}
+
+/**
+ * 当前草稿的全部明细表（把当前工作副本并回按表草稿；单明细模块也返回一张，便于导出/导入统一处理）。
+ * 当前工作副本是 `draft.detail/detailPool`，归属 `draft.detailTable`。
+ */
+function detailTableSnapshots(draft: DesignDraft): { table: string; rows: DesignRow[]; pool: PoolField[] }[] {
+  if (!draft.detailTables || draft.detailTables.length === 0) {
+    return draft.detailTable ? [{ table: draft.detailTable, rows: draft.detail, pool: draft.detailPool }] : []
+  }
+  return draft.detailTables.map(table => (table.table === draft.detailTable
+    ? { table: table.table, rows: draft.detail, pool: draft.detailPool }
+    : { table: table.table, rows: table.rows, pool: table.pool }))
+}
+
 export function resetRow(draft: DesignDraft, table: DesignTable, key: string): DesignDraft {
   const rows = rowsOf(draft, table)
   const current = rows.find((row) => row.key === key)
   if (!current) return draft
-  const baseline = table === 'master' ? draft.baseline.master : draft.baseline.detail
+  // 多明细表：明细基线按当前明细表取，避免把首表基线套到另一张表上
+  const baseline = table === 'master'
+    ? draft.baseline.master
+    : draft.baseline.detailTables?.find(item => item.table === draft.detailTable)?.rows ?? draft.baseline.detail
   const original = baseline.find((row) => row.key === key)
   if (!original) {
     // 默认版式里本就没有该字段：清掉占位与复合格，位置不动
@@ -596,10 +629,16 @@ export interface DraftFile {
   tabs: { no: number; title: string; columns?: number | null }[]
   master: RowInput[]
   detail: { key: string; hidden: boolean }[]
+  /** 多明细表版式：仅在两张及以上明细表时导出；旧文件无此段时沿用 `detail` 只套首张明细表。 */
+  detailTables?: { table: string; rows: { key: string; hidden: boolean }[] }[]
 }
+
+const formatDetailRows = (rows: readonly DesignRow[]): { key: string; hidden: boolean }[] =>
+  [...rows].sort(byPlacement).map(row => ({ key: row.key, hidden: row.hidden }))
 
 /** 导出当前草稿为可存档/可交接的文件（只含版式，不含单据数据）。 */
 export function exportDraftFile(draft: DesignDraft): string {
+  const tables = detailTableSnapshots(draft)
   const file: DraftFile = {
     kind: 'eos-form-layout',
     version: 1,
@@ -618,7 +657,11 @@ export function exportDraftFile(draft: DesignDraft): string {
       hidden: row.hidden,
       cellTitle: row.cellTitle ?? null,
     })),
-    detail: [...draft.detail].sort(byPlacement).map((row) => ({ key: row.key, hidden: row.hidden })),
+    // 单明细：detail 即当前（也是唯一）明细表版式；多明细：detail 为首张投影，全部表在 detailTables
+    detail: formatDetailRows(tables[0]?.rows ?? draft.detail),
+    ...(tables.length > 1
+      ? { detailTables: tables.map(table => ({ table: table.table, rows: formatDetailRows(table.rows) })) }
+      : {}),
   }
   return JSON.stringify(file, null, 2)
 }
@@ -648,12 +691,9 @@ export function importDraftFile(draft: DesignDraft, text: string): { draft: Desi
 }
 
 /** 用来源的行集合重建草稿（导入与"套用来源"共用这一处裁剪逻辑）。 */
-function applyRows(draft: DesignDraft, source: Pick<DraftFile, 'tabs' | 'master' | 'detail'>): DesignDraft {
+function applyRows(draft: DesignDraft, source: Pick<DraftFile, 'tabs' | 'master' | 'detail'> & Pick<DraftFile, 'detailTables'>): DesignDraft {
   const knownMaster = new Map(
     [...draft.master, ...draft.masterPool].map((row) => [row.key.toUpperCase(), materialize(row)]),
-  )
-  const knownDetail = new Map(
-    [...draft.detail, ...draft.detailPool].map((row) => [row.key.toUpperCase(), materialize(row)]),
   )
   // 页签连同各自的列数一起套用：来源的"页签 1 两列、页签 2 一列"在目标模块同样成立
   const tabs = normalizeTabs(source.tabs?.length ? source.tabs : [{ no: RESIDENT_TAB_NO, title: '' }])
@@ -679,22 +719,55 @@ function applyRows(draft: DesignDraft, source: Pick<DraftFile, 'tabs' | 'master'
     })
   }
   const placedMaster = new Set(rows.map((row) => row.key.toUpperCase()))
-  const details: DesignRow[] = []
-  for (const input of source.detail ?? []) {
-    const mine = knownDetail.get(String(input.key ?? '').toUpperCase())
-    if (!mine) continue
-    details.push({ ...mine, hidden: input.hidden === true && !mine.locked, orderNo: details.length + 1 })
-  }
-  const placedDetail = new Set(details.map((row) => row.key.toUpperCase()))
+  // 明细表：来源带 detailTables 时逐表匹配（按表名），否则旧文件的 detail 只套第一张明细表；
+  // 来源未提及的明细表保持当前草稿不变（不因套用另一张表版式而清空本表）。
+  const tables = detailTableSnapshots(draft)
+  const sourceTables = source.detailTables && source.detailTables.length > 0
+    ? source.detailTables
+    : tables.length > 0 ? [{ table: tables[0].table, rows: source.detail ?? [] }] : []
+  const nextTables = tables.map(table => {
+    const imported = sourceTables.find(item => String(item.table ?? '').toUpperCase() === table.table.toUpperCase())
+    if (!imported) return table
+    const applied = applyDetailRows(table.rows, table.pool, imported.rows ?? [])
+    return { ...table, rows: applied.rows, pool: applied.pool }
+  })
+  const working = nextTables.find(table => table.table === draft.detailTable) ?? nextTables[0]
   return {
     ...draft,
     tabs,
     master: rows,
-    detail: details,
     // 当前模块有、来源没有的字段**必须回到字段池**（不能就地消失——那等于替换版式时静默删字段）
     masterPool: poolAfter(draft.masterPool, draft.master, placedMaster),
-    detailPool: poolAfter(draft.detailPool, draft.detail, placedDetail),
+    detail: working?.rows ?? [],
+    detailPool: working?.pool ?? [],
+    ...(draft.detailTables
+      ? {
+          detailTables: nextTables.map(table => {
+            const existing = draft.detailTables!.find(item => item.table === table.table)
+            return existing ? { ...existing, rows: table.rows, pool: table.pool } : { ...table, title: table.table }
+          }),
+        }
+      : {}),
   }
+}
+
+/** 按导入的明细行清单重建一张明细表：未知列丢弃，来源没有的列回到字段池；锁定列不允许被隐藏。 */
+function applyDetailRows(
+  currentRows: readonly DesignRow[],
+  currentPool: readonly PoolField[],
+  inputs: readonly DetailRowInput[],
+): { rows: DesignRow[]; pool: PoolField[] } {
+  const known = new Map(
+    [...currentRows, ...currentPool].map(row => [row.key.toUpperCase(), materialize(row)]),
+  )
+  const rows: DesignRow[] = []
+  for (const input of inputs) {
+    const mine = known.get(String(input.key ?? '').toUpperCase())
+    if (!mine) continue
+    rows.push({ ...mine, hidden: input.hidden === true && !mine.locked, orderNo: rows.length + 1 })
+  }
+  const placed = new Set(rows.map(row => row.key.toUpperCase()))
+  return { rows, pool: poolAfter([...currentPool], [...currentRows], placed) }
 }
 
 function poolAfter(pool: PoolField[], current: DesignRow[], placed: Set<string>): PoolField[] {
@@ -749,6 +822,12 @@ function materialize(entry: DesignRow | PoolField): DesignRow {
 
 /** 同主表套用来源：把来源模块的版式搬到当前模块（字段按当前模块裁剪，见 applyRows）。 */
 export function applyTemplateDraft(draft: DesignDraft, source: DesignState): DesignDraft {
+  const detailTables = source.detailTables && source.detailTables.length > 0
+    ? source.detailTables.map(table => ({
+        table: table.table,
+        rows: table.detail.layout.map(row => ({ key: row.key, hidden: row.hidden })),
+      }))
+    : undefined
   return applyRows(draft, {
     tabs: source.tabs,
     master: source.master.layout.map((row) => ({
@@ -764,6 +843,7 @@ export function applyTemplateDraft(draft: DesignDraft, source: DesignState): Des
       cellTitle: row.cellTitle ?? null,
     })),
     detail: source.detail.layout.map((row) => ({ key: row.key, hidden: row.hidden })),
+    ...(detailTables ? { detailTables } : {}),
   })
 }
 

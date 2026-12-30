@@ -29,6 +29,7 @@ import {
   removeSection,
   renameSection,
   sectionIds,
+  selectDetailTableDraft,
 } from './formDesignerDraft'
 
 function row(key: string, overrides: Partial<DesignRow> = {}): DesignRow {
@@ -509,5 +510,74 @@ describe('applyDetailColumns', () => {
     const next = applyDetailColumns(locked, ['D2'])
     expect(next.detail.map(item => item.key)).toEqual(['D2', 'PK'])
     expect(next.detail.every(item => item.hidden === false)).toBe(true)
+  })
+})
+
+describe('多明细表版式', () => {
+  function multiState(): DesignState {
+    const base = state()
+    return {
+      ...base,
+      detailTables: [
+        { table: 'COP_ORDER_D', title: '订单明细', detail: base.detail },
+        {
+          table: 'COP_ORDER_FEE',
+          title: '费用明细',
+          detail: {
+            table: 'COP_ORDER_FEE',
+            layout: [row('FEE_NO', { orderNo: 1 }), row('FEE_AMT', { orderNo: 2 })],
+            pool: [pool('FEE_REMARK')],
+          },
+        },
+      ],
+    }
+  }
+
+  it('导出带全部明细表，导入按表还原且不影响各表字段池', () => {
+    const first = toDraft(multiState())
+    const onSecond = selectDetailTableDraft(first, 'COP_ORDER_FEE')
+    const edited = setHidden(onSecond, 'detail', 'FEE_AMT', true)
+    const text = exportDraftFile(edited)
+    const parsed = JSON.parse(text) as { detailTables?: { table: string; rows: { key: string; hidden: boolean }[] }[] }
+    expect(parsed.detailTables?.map(table => table.table)).toEqual(['COP_ORDER_D', 'COP_ORDER_FEE'])
+    expect(parsed.detailTables?.[1].rows.find(item => item.key === 'FEE_AMT')?.hidden).toBe(true)
+
+    const reimported = importDraftFile(toDraft(multiState()), text)
+    expect('draft' in reimported).toBe(true)
+    if ('draft' in reimported) {
+      const draft = reimported.draft
+      expect(draft.detailTables?.[0].rows.map(item => item.key)).toEqual(['PRO_NO', 'QTY'])
+      expect(draft.detailTables?.[1].rows.find(item => item.key === 'FEE_AMT')?.hidden).toBe(true)
+      expect(draft.detailTables?.[1].pool.map(item => item.key)).toEqual(['FEE_REMARK'])
+      // 当前工作副本仍是当前表（首表）
+      expect(draft.detail.map(item => item.key)).toEqual(['PRO_NO', 'QTY'])
+    }
+  })
+
+  it('旧文件（无 detailTables 段）只套首张明细表，其余明细表保持原样', () => {
+    const legacy = {
+      kind: 'eos-form-layout',
+      version: 1,
+      moduleId: 1405,
+      title: '客户订单',
+      tabs: [{ no: 1, title: '', columns: 2 }],
+      master: [{ key: 'A', tabNo: 1, span: 1, rowSpan: 1, newLine: false, sectionId: null, cellGroup: null, cellRole: 0, hidden: false }],
+      detail: [{ key: 'QTY', hidden: false }, { key: 'PRO_NO', hidden: true }],
+    }
+    const result = importDraftFile(toDraft(multiState()), JSON.stringify(legacy))
+    expect('draft' in result).toBe(true)
+    if ('draft' in result) {
+      expect(result.draft.detail.map(item => [item.key, item.hidden])).toEqual([['QTY', false], ['PRO_NO', true]])
+      expect(result.draft.detailTables?.[1].rows.map(item => item.key)).toEqual(['FEE_NO', 'FEE_AMT'])
+    }
+  })
+
+  it('恢复该字段默认排版按当前明细表取基线，不把首表基线套到另一张表', () => {
+    const onSecond = selectDetailTableDraft(toDraft(multiState()), 'COP_ORDER_FEE')
+    const moved = moveRow(onSecond, 'detail', 'FEE_AMT', -1)
+    expect(moved.detail.map(item => item.key)).toEqual(['FEE_AMT', 'FEE_NO'])
+    const restored = resetRow(moved, 'detail', 'FEE_AMT')
+    expect(restored.detail.map(item => item.key)).toEqual(['FEE_NO', 'FEE_AMT'])
+    expect(restored.detail.every(item => item.hidden === false)).toBe(true)
   })
 })

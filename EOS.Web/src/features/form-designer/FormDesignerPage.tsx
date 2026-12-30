@@ -64,6 +64,7 @@ import {
   setPlacement,
   setSection,
   setTabColumns,
+  selectDetailTableDraft,
   tabColumns,
   tabTitle,
   toDraft,
@@ -413,7 +414,9 @@ export default function FormDesignerPage({ moduleId, onExit }: FormDesignerPageP
       const response = await apiClient.put<SaveResponse>(`/admin/form-layout/${moduleId}`, payload)
       if (response.state) {
         setState(response.state)
-        history.rebase(toDraft(response.state))
+        // 保存后保持当前明细页签：把回落的服务端状态切到用户正在看的那张表，避免页签与工作副本错位
+        const rebased = toDraft(response.state)
+        history.rebase(selectDetailTableDraft(rebased, activeDetailTable))
         setIssues([])
       }
       // 保存即生效：工作区标签常驻不卸载，不主动失效缓存的话，切回统一表单看到的仍是旧版式
@@ -431,7 +434,7 @@ export default function FormDesignerPage({ moduleId, onExit }: FormDesignerPageP
     } finally {
       setBusy(false)
     }
-  }, [draft, state, moduleId, history, queryClient])
+  }, [draft, state, moduleId, history, queryClient, activeDetailTable])
 
   const reset = useCallback(async () => {
     if (!draft || !state) return
@@ -444,8 +447,13 @@ export default function FormDesignerPage({ moduleId, onExit }: FormDesignerPageP
         idempotencyKey: createId(),
       })
       if (response.state) {
+        const nextDraft = toDraft(response.state)
         setState(response.state)
-        history.rebase(toDraft(response.state))
+        history.rebase(nextDraft)
+        // 重置回到默认版式：当前页签也回到首张明细表，免得停在旧表上看到的是首表内容
+        setActiveDetailTable(nextDraft.detailTable)
+        setActiveTabNo(1)
+        setSelected(null)
         setIssues([])
       }
       await queryClient.invalidateQueries({ queryKey: ['workbench', String(moduleId)] })
@@ -476,13 +484,9 @@ export default function FormDesignerPage({ moduleId, onExit }: FormDesignerPageP
   /** 多明细设计态切换：当前表行/池存回按表草稿，换入目标表的行与字段池（首表以外也各自可编辑）。 */
   const switchDetailTable = (table: string) => {
     if (!draft || table === activeDetailTable) return
-    const currentTable = draft.detailTable ?? activeDetailTable
-    const tables = (draft.detailTables ?? []).map(item => (
-      item.table === currentTable ? { ...item, rows: draft.detail, pool: draft.detailPool } : item
-    ))
-    const target = tables.find(item => item.table === table)
-    if (!target) return
-    apply({ ...draft, detailTable: table, detail: target.rows, detailPool: target.pool, detailTables: tables })
+    const next = selectDetailTableDraft(draft, table)
+    if (next === draft) return
+    apply(next)
     setActiveDetailTable(table)
     setSelected(current => (current?.table === 'detail' ? null : current))
   }

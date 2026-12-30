@@ -199,6 +199,8 @@ export interface DesignDraft {
     tabs: DesignTab[]
     master: DesignRow[]
     detail: DesignRow[]
+    /** 多明细表：各表加载时的原始行（“恢复该字段默认排版”按当前明细表取对应基线）。 */
+    detailTables?: { table: string; rows: DesignRow[] }[]
   }
 }
 
