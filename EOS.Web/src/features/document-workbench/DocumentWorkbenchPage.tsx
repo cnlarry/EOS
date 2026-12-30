@@ -42,7 +42,7 @@ interface Definition { moduleId:number; title:string; masterTable:string; detail
 interface DataResponse { items:Record<string,unknown>[]; total:number; page:number; pageSize:number }
 interface NavigationGroupDef { groupId:number; description:string; available:boolean }
 interface ColumnSetting { key:string; label:string; isVisible:boolean; order:number }
-interface ColumnSettings { master:ColumnSetting[]; detail:ColumnSetting[] }
+interface ColumnSettings { master:ColumnSetting[]; detail:ColumnSetting[]; detailTables?:{ tableId:string; columns:ColumnSetting[] }[] }
 const uniqueFields=(fields:Field[])=>fields.filter((field,index,all)=>all.findIndex(item=>item.key.toLowerCase()===field.key.toLowerCase())===index)
 /**
  * 拖拽列头后的落库顺序：新顺序在前，回调里没有的列按原顺序垫后。
@@ -70,12 +70,16 @@ const sameColumnOrder=(order:string[]|null,keys:string[])=>{
   if(!order||order.length!==keys.length)return false
   return order.every((key,index)=>key.toLowerCase()===keys[index]!.toLowerCase())
 }
-interface ColumnOrderSnapshot { master:string[]; detail:string[] }
+interface ColumnOrderSnapshot { master:string[]; detail:string[]; detailTableId?:string }
+interface ColumnOrderDraft { master:string[]|null; detail:string[]|null; detailTables:Record<string,string[]> }
+const EMPTY_COLUMN_ORDER_DRAFT:ColumnOrderDraft={master:null,detail:null,detailTables:{}}
 interface ColumnOrderSaveOptions {
   /** 拖前整份顺序：保存成功后用它提供「撤销」 */
   undo?:ColumnOrderSnapshot
   /** 成功后的提示文案（撤销自身用它，不再挂第二个「撤销」） */
   successMessage?:string
+  /** 多明细表：本次改序的明细表标识；缺省时按单明细旧契约写首表 */
+  detailTableId?:string
 }
 /** 列顺序的连续状态共用一条轻提示：已调整 → 未保存 → 已撤销，不叠屏 */
 const COLUMN_ORDER_TOAST_KEY='workbench-column-order'
@@ -117,7 +121,7 @@ export function DocumentWorkbenchPage({ underlay = false }: { underlay?: boolean
    * 列顺序的乐观副本：拖完立即按新顺序渲染，不等 PUT + 重新拉定义（那是整整两跳）。
    * 服务端定义回到同一顺序后由下方 effect 撤掉；保存失败则回滚到拖前顺序。
    */
-  const [columnOrderDraft,setColumnOrderDraft]=useState<{master:string[]|null;detail:string[]|null}>({master:null,detail:null})
+  const [columnOrderDraft,setColumnOrderDraft]=useState<ColumnOrderDraft>(EMPTY_COLUMN_ORDER_DRAFT)
   const columnSaveSeqRef=useRef(0)
   const columnSaveChainRef=useRef<Promise<void>>(Promise.resolve())
   /** 页面是否还挂着：切模块/关标签后，迟到的保存失败不能往新页面上弹提示 */
@@ -159,9 +163,10 @@ export function DocumentWorkbenchPage({ underlay = false }: { underlay?: boolean
   const activeDetailId=activeDetail?.tableId??null
   const detail=useMemo(()=>{
     const fields=activeDetail?.fields??definition.data?.detailFields??[]
-    // 列序草稿单明细沿用；多明细各自列序暂直接取服务端定义顺序
-    return detailTables.length<=1?applyFieldOrder(uniqueFields(fields),columnOrderDraft.detail):uniqueFields(fields)
-  },[activeDetail,definition.data,columnOrderDraft.detail,detailTables.length])
+    // 单明细沿用旧的 detail 草稿；多明细按当前明细表取各自的乐观列序
+    const draft=detailTables.length<=1?columnOrderDraft.detail:(activeDetail?columnOrderDraft.detailTables[activeDetail.tableId]:null)
+    return applyFieldOrder(uniqueFields(fields),draft)
+  },[activeDetail,definition.data,columnOrderDraft.detail,columnOrderDraft.detailTables,detailTables.length])
   const allowedMasterKeys=useMemo(()=>new Set(master.map(field=>field.key.toLowerCase())),[master])
   const safeSort=useMemo(()=>sort.filter(item=>allowedMasterKeys.has(item.id.toLowerCase())),[sort,allowedMasterKeys])
   const safeConditions=useMemo(()=>appliedConditions.filter(item=>allowedMasterKeys.has(item.field.toLowerCase())),[appliedConditions,allowedMasterKeys])
@@ -170,12 +175,26 @@ export function DocumentWorkbenchPage({ underlay = false }: { underlay?: boolean
   useEffect(()=>{
     if(!definition.data)return
     setColumnOrderDraft(current=>{
-      if(!current.master&&!current.detail)return current
+      if(!current.master&&!current.detail&&Object.keys(current.detailTables).length===0)return current
       const masterKeys=definition.data!.masterFields.map(field=>field.key)
       const detailKeys=definition.data!.detailFields.map(field=>field.key)
       const master=sameColumnOrder(current.master,masterKeys)?null:current.master
       const detail=sameColumnOrder(current.detail,detailKeys)?null:current.detail
-      return master===current.master&&detail===current.detail?current:{master,detail}
+      let detailTables=current.detailTables
+      const serverTables=definition.data!.detailTables??[]
+      const draftTableIds=Object.keys(detailTables)
+      if(draftTableIds.length>0){
+        const next:Record<string,string[]>={}
+        for(const tableId of draftTableIds){
+          const serverTable=serverTables.find(table=>table.tableId===tableId)
+          if(!serverTable)continue
+          if(sameColumnOrder(detailTables[tableId]!,serverTable.fields.map(field=>field.key)))continue
+          next[tableId]=detailTables[tableId]!
+        }
+        detailTables=next
+      }
+      if(master===current.master&&detail===current.detail&&detailTables===current.detailTables)return current
+      return {master,detail,detailTables}
     })
   },[definition.data])
   // 换模块：上一张表的列序不能套到下一张表；旧的「撤销列顺序」也不再有效。
@@ -185,7 +204,7 @@ export function DocumentWorkbenchPage({ underlay = false }: { underlay?: boolean
   useEffect(()=>{
     if(lastModuleIdRef.current===moduleId)return
     lastModuleIdRef.current=moduleId
-    setColumnOrderDraft({master:null,detail:null})
+    setColumnOrderDraft(EMPTY_COLUMN_ORDER_DRAFT)
     toast.dismissKey(COLUMN_ORDER_TOAST_KEY)
   },[moduleId,toast])
   // 离开工作台：撤掉页面级提示，别让"撤销列顺序"跟着用户跑到别的页面
@@ -233,24 +252,33 @@ export function DocumentWorkbenchPage({ underlay = false }: { underlay?: boolean
     },{replace:true})
   },[underlay,keyword,safeSort,safeConditions,safeColumnFilters,setSearchParams])
   const columnSettings=useQuery({queryKey:['workbench',moduleId,'column-editor'],queryFn:()=>apiClient.get<{current:ColumnSettings;defaults:ColumnSettings}>(`/document-workbench/${moduleId}/column-editor`),enabled:columnsOpen})
-  const saveColumns=useMutation({mutationFn:(settings:{master:string[];detail:string[]})=>apiClient.put<void>(`/document-workbench/${moduleId}/columns`,{master:settings.master,detail:settings.detail}),onSuccess:async()=>{await Promise.all([queryClient.invalidateQueries({queryKey:['workbench',moduleId,'definition']}),queryClient.invalidateQueries({queryKey:['workbench',moduleId,'column-editor']})])}})
+  const saveColumns=useMutation({mutationFn:(settings:{master:string[];detail:string[];detailTables?:{tableId:string;fields:string[]}[]})=>apiClient.put<void>(`/document-workbench/${moduleId}/columns`,{master:settings.master,detail:settings.detail,...(settings.detailTables?{detailTables:settings.detailTables}:{})}),onSuccess:async()=>{await Promise.all([queryClient.invalidateQueries({queryKey:['workbench',moduleId,'definition']}),queryClient.invalidateQueries({queryKey:['workbench',moduleId,'column-editor']})])}})
   const columnGroups=useMemo<ColumnSelectorGroup[]>(()=>{
     const current=columnSettings.data?.current
     if(!current)return []
-    const toGroup=(id:'master'|'detail',label:string):ColumnSelectorGroup=>{
-      const visibleKeys=current[id].filter(item=>item.isVisible).map(item=>item.key)
-      const draftOrder=columnOrderDraft[id]
+    const makeGroup=(id:string,label:string,columns:ColumnSetting[],defaultColumns:ColumnSetting[],draftOrder?:string[]|null):ColumnSelectorGroup=>{
+      const visibleKeys=columns.filter(item=>item.isVisible).map(item=>item.key)
       return {
         id,
         label,
-        fields:current[id].map(item=>({key:item.key,label:item.label})),
+        fields:columns.map(item=>({key:item.key,label:item.label})),
         // 拖拽是乐观落位的：保存还没回来时打开「选择列」，也要看到刚拖出来的顺序
         visibleKeys:draftOrder?applyColumnOrder(visibleKeys,draftOrder):visibleKeys,
-        defaultKeys:(columnSettings.data?.defaults[id]??[]).filter(item=>item.isVisible).map(item=>item.key),
+        defaultKeys:defaultColumns.filter(item=>item.isVisible).map(item=>item.key),
       }
     }
-    const groups=[toGroup('master','主表字段')]
-    if(definition.data?.detailTable)groups.push(toGroup('detail','子表字段'))
+    const groups=[makeGroup('master','主表字段',current.master,columnSettings.data?.defaults.master??[],columnOrderDraft.master)]
+    const detailTables=current.detailTables??[]
+    if(detailTables.length>0){
+      detailTables.forEach((table,index)=>{
+        const id=index===0?'detail':`detail:${table.tableId}`
+        const defaults=columnSettings.data?.defaults.detailTables?.[index]?.columns??columnSettings.data?.defaults.detail??[]
+        const draftOrder=detailTables.length<=1?columnOrderDraft.detail:columnOrderDraft.detailTables[table.tableId]
+        groups.push(makeGroup(id,detailTables.length>1?`子表字段（${table.tableId}）`:'子表字段',table.columns,defaults,draftOrder))
+      })
+    }else if(definition.data?.detailTable){
+      groups.push(makeGroup('detail','子表字段',current.detail,columnSettings.data?.defaults.detail??[],columnOrderDraft.detail))
+    }
     return groups
   },[columnSettings.data,definition.data?.detailTable,columnOrderDraft])
 
@@ -359,7 +387,7 @@ export function DocumentWorkbenchPage({ underlay = false }: { underlay?: boolean
     void queryClient.invalidateQueries({ queryKey: ['workbench', moduleId, 'definition'] })
   })
   const saveMasterWidth=useCallback((columnKey:string,width:number)=>{void saveColumnWidth(false,columnKey,width)},[saveColumnWidth])
-  const saveDetailWidth=useCallback((columnKey:string,width:number)=>{void saveColumnWidth(true,columnKey,width)},[saveColumnWidth])
+  const saveDetailWidth=useCallback((columnKey:string,width:number)=>{void saveColumnWidth(true,columnKey,width,detailTables.length>1?activeDetailId??undefined:undefined)},[saveColumnWidth,detailTables.length,activeDetailId])
   const handleColumnFilterChange=useCallback((columnId:string,condition:QueryCondition|null)=>{
     setColumnFilters(current=>{
       const next={...current}
@@ -402,12 +430,31 @@ export function DocumentWorkbenchPage({ underlay = false }: { underlay?: boolean
   // 主表改序时明细顺序原样带上，反之亦然——保存是替换语义，两份都得交全。
   const persistColumnOrderRef=useRef<(masterOrder:string[],detailOrder:string[],options?:ColumnOrderSaveOptions)=>void>(()=>{})
   const persistColumnOrder=useCallback((masterOrder:string[],detailOrder:string[],options:ColumnOrderSaveOptions={})=>{
+    const multiDetail=detailTables.length>1
+    const tableId=options.detailTableId
+    const serverTables=definition.data?.detailTables??[]
+    // 多明细按表提交整组（保存是替换语义）：改序的表用新顺序，其余表保持各自当前顺序
+    const buildPayload=()=>{
+      if(!multiDetail||serverTables.length<=1)return {master:masterOrder,detail:detailOrder}
+      const entries=serverTables.map(table=>{
+        if(table.tableId===tableId)return {tableId:table.tableId,fields:detailOrder}
+        const baseKeys=table.fields.map(field=>field.key)
+        const draft=columnOrderDraft.detailTables[table.tableId]
+        return {tableId:table.tableId,fields:draft?applyColumnOrder(baseKeys,draft):baseKeys}
+      })
+      const first=entries.find(item=>item.tableId===serverTables[0]!.tableId)?.fields??detailOrder
+      return {master:masterOrder,detail:first,detailTables:entries}
+    }
     // 先按新顺序渲染（乐观），再把整份列集交给服务端
-    setColumnOrderDraft({master:masterOrder,detail:detailOrder})
+    setColumnOrderDraft(current=>{
+      if(!multiDetail)return {master:masterOrder,detail:detailOrder,detailTables:{}}
+      if(!tableId)return {...current,master:masterOrder}
+      return {...current,master:masterOrder,detailTables:{...current.detailTables,[tableId]:detailOrder}}
+    })
     const seq=++columnSaveSeqRef.current
     const run=async()=>{
       try{
-        await saveColumns.mutateAsync({master:masterOrder,detail:detailOrder})
+        await saveColumns.mutateAsync(buildPayload())
         if(!mountedRef.current)return
         const undo=options.undo
         if(undo){
@@ -417,7 +464,7 @@ export function DocumentWorkbenchPage({ underlay = false }: { underlay?: boolean
             message:COLUMN_ORDER_ADJUSTED,
             action:{
               label:'撤销',
-              onClick:()=>persistColumnOrderRef.current(undo.master,undo.detail,{successMessage:COLUMN_ORDER_UNDONE}),
+              onClick:()=>persistColumnOrderRef.current(undo.master,undo.detail,{successMessage:COLUMN_ORDER_UNDONE,detailTableId:undo.detailTableId}),
             },
           })
         }else if(options.successMessage){
@@ -429,7 +476,15 @@ export function DocumentWorkbenchPage({ underlay = false }: { underlay?: boolean
         if(seq!==columnSaveSeqRef.current)return
         // 前面的保存是串行且等过定义回读的，此刻服务端/缓存的顺序就是可回滚的落点；
         // 清掉乐观副本再拉一次定义，避免把"上一次也没存成功"的草稿当成已保存状态。
-        setColumnOrderDraft({master:null,detail:null})
+        if(tableId){
+          setColumnOrderDraft(current=>{
+            const next={...current.detailTables}
+            delete next[tableId]
+            return {master:null,detail:current.detail,detailTables:next}
+          })
+        }else{
+          setColumnOrderDraft(current=>({master:null,detail:null,detailTables:multiDetail?current.detailTables:{}}))
+        }
         void queryClient.invalidateQueries({queryKey:['workbench',moduleId,'definition']})
         const message=error instanceof Error?error.message:'保存列顺序失败。'
         // 非阻塞：同一 key 会把上面的「已调整」原地换成失败态，同时给出重试
@@ -444,7 +499,7 @@ export function DocumentWorkbenchPage({ underlay = false }: { underlay?: boolean
     // 串行保存：两次快速拖拽若并发 PUT，服务端最后落库的顺序由响应先后决定，可能不是用户最后看到的
     const task=columnSaveChainRef.current.then(run,run)
     columnSaveChainRef.current=task.catch(()=>{})
-  },[moduleId,queryClient,saveColumns,toast])
+  },[definition.data,columnOrderDraft.detailTables,detailTables.length,moduleId,queryClient,saveColumns,toast])
   useLayoutEffect(()=>{persistColumnOrderRef.current=persistColumnOrder},[persistColumnOrder])
   const handleColumnsReorder=useCallback((columnIds:string[])=>{
     if(!definition.data)return
@@ -455,11 +510,12 @@ export function DocumentWorkbenchPage({ underlay = false }: { underlay?: boolean
   },[definition.data,master,detail,persistColumnOrder])
   const handleDetailColumnsReorder=useCallback((columnIds:string[])=>{
     if(!definition.data)return
+    const detailTableId=detailTables.length>1?activeDetailId??undefined:undefined
     const currentMaster=master.map(field=>field.key)
     const currentDetail=detail.map(field=>field.key)
     const nextDetail=applyColumnOrder(currentDetail,columnIds)
-    persistColumnOrder(currentMaster,nextDetail,{undo:{master:currentMaster,detail:currentDetail}})
-  },[definition.data,master,detail,persistColumnOrder])
+    persistColumnOrder(currentMaster,nextDetail,{detailTableId,undo:{master:currentMaster,detail:currentDetail,detailTableId}})
+  },[definition.data,master,detail,persistColumnOrder,detailTables.length,activeDetailId])
   if(definition.isPending)return <LoadingState label="正在加载单据定义…"/>
   if(definition.isError)return <section className="card"><div className="card-body text-center py-5">无法加载模块定义。</div></section>
 
@@ -504,7 +560,10 @@ export function DocumentWorkbenchPage({ underlay = false }: { underlay?: boolean
     if(Object.keys(masterWidths).length===0&&Object.keys(detailWidths).length===0)return
     setFitting(true)
     try{
-      await apiClient.put<void>(`/document-workbench/${moduleId}/column-widths`,{master:masterWidths,detail:detailWidths})
+      const payload=detailTables.length>1&&activeDetailId
+        ?{master:masterWidths,detail:{},detailTables:{[activeDetailId]:detailWidths}}
+        :{master:masterWidths,detail:detailWidths}
+      await apiClient.put<void>(`/document-workbench/${moduleId}/column-widths`,payload)
       await queryClient.invalidateQueries({queryKey:['workbench',moduleId,'definition']})
     }catch(error){
       window.alert(error instanceof Error?`保存列宽失败：${error.message}`:'保存列宽失败。')
@@ -673,8 +732,12 @@ export function DocumentWorkbenchPage({ underlay = false }: { underlay?: boolean
         await columnSaveChainRef.current
         const masterOrder=selection.master??[]
         const detailOrder=selection.detail??[]
-        await saveColumns.mutateAsync({master:masterOrder,detail:detailOrder})
-        setColumnOrderDraft({master:null,detail:null})
+        const tableSettings=columnSettings.data?.current.detailTables??[]
+        const detailTables=tableSettings.length>1
+          ? tableSettings.map((table,index)=>({tableId:table.tableId,fields:selection[index===0?'detail':`detail:${table.tableId}`]??[]}))
+          : undefined
+        await saveColumns.mutateAsync({master:masterOrder,detail:detailTables?.[0]?.fields??detailOrder,...(detailTables?{detailTables}:{})})
+        setColumnOrderDraft(EMPTY_COLUMN_ORDER_DRAFT)
         // 选择列可能增删了字段，拖拽前的整份列集已不能作为撤销目标
         toast.dismissKey(COLUMN_ORDER_TOAST_KEY)
         setColumnsOpen(false)

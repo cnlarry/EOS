@@ -11,7 +11,7 @@ import { apiClient } from '../services/api'
  * 钳制 [40,300] 与后端 `WorkbenchFieldMetaMapper.FilterColumnWidths` 同源，改需同步。
  */
 export function useColumnWidthSaver(moduleId: number | string | null, onSaved?: () => void) {
-  const queue = useRef<{ detail: boolean; fieldKey: string; width: number }[]>([])
+  const queue = useRef<{ detail: boolean; fieldKey: string; width: number; detailTableId?: string }[]>([])
   const running = useRef(false)
   const onSavedRef = useRef(onSaved)
   onSavedRef.current = onSaved
@@ -22,11 +22,15 @@ export function useColumnWidthSaver(moduleId: number | string | null, onSaved?: 
       while (queue.current.length > 0) {
         const target = queue.current.shift()!
         const normalized = Math.min(300, Math.max(40, Math.round(target.width)))
+        // 多明细：按明细表标识落到对应表（后端 UpdateColumnWidthsRequest.DetailTables）；
+        // 单明细仍走旧的 detail 槽位
+        const body = target.detail
+          ? (target.detailTableId
+              ? { master: {}, detail: {}, detailTables: { [target.detailTableId]: { [target.fieldKey]: normalized } } }
+              : { master: {}, detail: { [target.fieldKey]: normalized } })
+          : { master: { [target.fieldKey]: normalized }, detail: {} }
         try {
-          await apiClient.put<void>(`/document-workbench/${currentModuleId}/column-widths`, {
-            master: target.detail ? {} : { [target.fieldKey]: normalized },
-            detail: target.detail ? { [target.fieldKey]: normalized } : {},
-          })
+          await apiClient.put<void>(`/document-workbench/${currentModuleId}/column-widths`, body)
         } catch (error) {
           window.alert(error instanceof Error ? `保存列宽失败：${error.message}` : '保存列宽失败。')
         }
@@ -42,9 +46,9 @@ export function useColumnWidthSaver(moduleId: number | string | null, onSaved?: 
     }
   }, [])
 
-  const saveColumnWidth = useCallback((detail: boolean, fieldKey: string, width: number) => {
+  const saveColumnWidth = useCallback((detail: boolean, fieldKey: string, width: number, detailTableId?: string) => {
     if (moduleId == null || moduleId === '') return
-    queue.current.push({ detail, fieldKey, width })
+    queue.current.push({ detail, fieldKey, width, detailTableId })
     if (!running.current) void flush(moduleId)
   }, [flush, moduleId])
 

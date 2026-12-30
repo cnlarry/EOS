@@ -77,22 +77,65 @@ const columnEditor = {
   },
 }
 
+const detailFieldBase = definition.detailFields[0]
+const multiDetailDefinition = {
+  ...definition,
+  detailTables: [
+    { tableId: 'DETAIL_A', displayTitle: '甲明细', fields: [{ ...detailFieldBase, key: 'ITEM', label: '明细项' }] },
+    {
+      tableId: 'DETAIL_B',
+      displayTitle: '乙明细',
+      fields: [
+        { ...detailFieldBase, key: 'SPEC', label: '规格' },
+        { ...detailFieldBase, key: 'COLOR', label: '颜色' },
+      ],
+    },
+  ],
+}
+
+const multiDetailColumnEditor = {
+  current: {
+    master: columnEditor.current.master,
+    detail: [{ key: 'ITEM', label: '明细项', isVisible: true, order: 1 }],
+    detailTables: [
+      { tableId: 'DETAIL_A', columns: [{ key: 'ITEM', label: '明细项', isVisible: true, order: 1 }] },
+      {
+        tableId: 'DETAIL_B',
+        columns: [
+          { key: 'SPEC', label: '规格', isVisible: true, order: 1 },
+          { key: 'COLOR', label: '颜色', isVisible: true, order: 2 },
+        ],
+      },
+    ],
+  },
+  defaults: {
+    master: columnEditor.defaults.master,
+    detail: [],
+    detailTables: [
+      { tableId: 'DETAIL_A', columns: [] },
+      { tableId: 'DETAIL_B', columns: [] },
+    ],
+  },
+}
+
 type RecordsMock = ((query: Record<string, string | undefined>) => unknown) | Record<string, unknown>
 
 function installApiMocks(overrides: {
   records?: RecordsMock
   details?: unknown
   definition?: unknown
+  columnEditor?: unknown
 } = {}) {
   const recordData = overrides.records ?? records
   const detailData = overrides.details ?? details
   const definitionData = overrides.definition ?? definition
+  const columnEditorData = overrides.columnEditor ?? columnEditor
   apiClientMock.get.mockImplementation(async (path: string, options?: { query?: Record<string, string | undefined> }) => {
     const p = String(path)
     if (p.endsWith('/definition')) return definitionData
     if (p.includes('/records')) return typeof recordData === 'function' ? recordData(options?.query ?? {}) : recordData
     if (p.includes('/details')) return detailData
-    if (p.includes('/column-editor')) return columnEditor
+    if (p.includes('/column-editor')) return columnEditorData
     if (p.includes('/lookups/')) return []
     if (p.includes('/groups/') && p.includes('/values')) return { values: ['NO', 'YES'] }
     if (p.includes('/groups')) return { groups: [{ groupId: 1, description: '结案', available: true }] }
@@ -717,6 +760,99 @@ describe('DocumentWorkbenchPage', () => {
     renderPage()
     await loaded()
     expect(screen.queryByRole('separator', { name: '调整主表与明细高度' })).not.toBeInTheDocument()
+  })
+
+  it('多明细表：切换页签按 tableId 查询明细，自适应列宽只写当前明细表', async () => {
+    installApiMocks({ definition: multiDetailDefinition })
+    renderPage()
+    await loaded()
+    fireEvent.click(screen.getByText('P1'))
+    await waitFor(() => expect(apiClientMock.get).toHaveBeenCalledWith(
+      '/document-workbench/1209/details',
+      expect.objectContaining({ query: expect.objectContaining({ tableId: 'DETAIL_A' }) }),
+    ))
+    fireEvent.click(screen.getByRole('tab', { name: '乙明细' }))
+    await waitFor(() => expect(apiClientMock.get).toHaveBeenCalledWith(
+      '/document-workbench/1209/details',
+      expect.objectContaining({ query: expect.objectContaining({ tableId: 'DETAIL_B' }) }),
+    ))
+    fireEvent.click(screen.getByRole('button', { name: '自适应列宽' }))
+    await waitFor(() => expect(apiClientMock.put).toHaveBeenCalledWith(
+      '/document-workbench/1209/column-widths',
+      {
+        master: { PRO_NO: 48, EDITION: 48, QTY: 48, FLAG: 48 },
+        detail: {},
+        detailTables: { DETAIL_B: { SPEC: 48, COLOR: 48 } },
+      },
+    ))
+  })
+
+  it('多明细表：第二张明细表拖拽列头按表保存，首表顺序原样带上', async () => {
+    installApiMocks({ definition: multiDetailDefinition })
+    renderPage()
+    await loaded()
+    fireEvent.click(screen.getByRole('tab', { name: '乙明细' }))
+    const detailCard = document.querySelector('.erp-detail-card') as HTMLElement
+    const specTh = detailCard.querySelector('th[data-col-key="SPEC"]') as HTMLElement
+    const colorTh = detailCard.querySelector('th[data-col-key="COLOR"]') as HTMLElement
+    stubRect(specTh, 0, 100)
+    stubRect(colorTh, 100, 100)
+    firePointer('pointerdown', colorTh.querySelector('.erp-header-label')!, { clientX: 150, clientY: 12, button: 0 })
+    firePointer('pointermove', window, { clientX: 40, clientY: 12 })
+    firePointer('pointerup', window, { clientX: 40, clientY: 12 })
+    await waitFor(() => expect(apiClientMock.put).toHaveBeenCalledWith(
+      '/document-workbench/1209/columns',
+      {
+        master: ['PRO_NO', 'EDITION', 'QTY', 'FLAG'],
+        detail: ['ITEM'],
+        detailTables: [
+          { tableId: 'DETAIL_A', fields: ['ITEM'] },
+          { tableId: 'DETAIL_B', fields: ['COLOR', 'SPEC'] },
+        ],
+      },
+    ))
+  })
+
+  it('多明细表：第二张明细表拖拽列宽按表写回个人列宽', async () => {
+    installApiMocks({ definition: multiDetailDefinition })
+    renderPage()
+    await loaded()
+    fireEvent.click(screen.getByRole('tab', { name: '乙明细' }))
+    const detailCard = document.querySelector('.erp-detail-card') as HTMLElement
+    await waitFor(() => expect(detailCard.querySelector('th[data-col-key="SPEC"] .erp-col-resizer')).toBeTruthy())
+    const resizer = detailCard.querySelector('th[data-col-key="SPEC"] .erp-col-resizer') as HTMLElement
+    firePointer('pointerdown', resizer, { clientX: 10, clientY: 12 })
+    firePointer('pointermove', resizer, { clientX: 40, clientY: 12 })
+    firePointer('pointerup', resizer, { clientX: 40, clientY: 12 })
+    await waitFor(() => expect(apiClientMock.put).toHaveBeenCalledWith(
+      '/document-workbench/1209/column-widths',
+      expect.objectContaining({
+        master: {},
+        detail: {},
+        detailTables: expect.objectContaining({ DETAIL_B: { SPEC: expect.any(Number) } }),
+      }),
+    ))
+  })
+
+  it('多明细表：选择列按表分组，保存按 detailTables 整组提交', async () => {
+    installApiMocks({ definition: multiDetailDefinition, columnEditor: multiDetailColumnEditor })
+    renderPage()
+    await loaded()
+    fireEvent.click(screen.getByRole('button', { name: '选择列' }))
+    await waitFor(() => expect(screen.getByLabelText('子表字段（DETAIL_A）已选字段')).toBeInTheDocument())
+    expect(screen.getByLabelText('子表字段（DETAIL_B）已选字段')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: '保存' }))
+    await waitFor(() => expect(apiClientMock.put).toHaveBeenCalledWith(
+      '/document-workbench/1209/columns',
+      {
+        master: ['PRO_NO', 'EDITION', 'QTY'],
+        detail: ['ITEM'],
+        detailTables: [
+          { tableId: 'DETAIL_A', fields: ['ITEM'] },
+          { tableId: 'DETAIL_B', fields: ['SPEC', 'COLOR'] },
+        ],
+      },
+    ))
   })
 
 })
