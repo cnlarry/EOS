@@ -72,7 +72,7 @@ public sealed class InventoryConfigFaceLiveTests
                  WHERE MASTER_TABLE IN ('INV_PRO_DEPOT','INV_DEPOT_LOG','INV_BATCH_M')
                 UNION ALL
                 SELECT N'MODULES:DETAIL_TABLE:' + CONVERT(nvarchar(10), M_IDX) FROM dbo.MODULES
-                 WHERE DETAIL_TABLE IN ('INV_PRO_DEPOT','INV_DEPOT_LOG','INV_BATCH_M')
+                 WHERE EXISTS (SELECT 1 FROM dbo.MODULE_DETAIL_TABLES d WITH (NOLOCK) WHERE d.M_IDX=MODULES.M_IDX AND d.T_ID IN ('INV_PRO_DEPOT','INV_DEPOT_LOG','INV_BATCH_M'))
                 UNION ALL
                 SELECT N'VALIDATION:' + CONVERT(nvarchar(10), M_IDX) + ':' + VALIDATION_KEY FROM dbo.MODULE_VALIDATION_RULE
                  WHERE ISNULL(PARAM_STRUCT,'') LIKE '%INV_PRO_DEPOT%' OR ISNULL(PARAM_STRUCT,'') LIKE '%INV_DEPOT_LOG%'
@@ -143,7 +143,7 @@ public sealed class InventoryConfigFaceLiveTests
             SET NOCOUNT ON;
             SELECT CONVERT(nvarchar(20), M_IDX) + N':' + LTRIM(RTRIM(M_DESC)) FROM dbo.MODULES
              WHERE (MASTER_TABLE IN ('INV_PRO_DEPOT','INV_DEPOT_LOG','INV_BATCH_M')
-                 OR DETAIL_TABLE IN ('INV_PRO_DEPOT','INV_DEPOT_LOG','INV_BATCH_M'))
+                 OR EXISTS (SELECT 1 FROM dbo.MODULE_DETAIL_TABLES d WITH (NOLOCK) WHERE d.M_IDX=MODULES.M_IDX AND d.T_ID IN ('INV_PRO_DEPOT','INV_DEPOT_LOG','INV_BATCH_M')))
                AND UNIFIED_FORM_EDIT_ENABLED = 1
              ORDER BY M_IDX;
             """)).ToList();

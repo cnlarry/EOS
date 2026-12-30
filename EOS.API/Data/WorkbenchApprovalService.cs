@@ -733,15 +733,22 @@ public sealed class WorkbenchApprovalService(
         }
         var hasPerson = await WorkbenchSql.ColumnExistsAsync(connection, transaction, definition.MasterTable, "FINISHED_BY", token);
         var hasDate = await WorkbenchSql.ColumnExistsAsync(connection, transaction, definition.MasterTable, "FINISHED_TIME", token);
-        var detailTable = string.IsNullOrWhiteSpace(definition.DetailTable) ? null : definition.DetailTable;
-        var hasDetailTag = detailTable is not null
-            && await WorkbenchSql.ColumnExistsAsync(connection, transaction, detailTable, "FINISHED", token);
+        // 结案/取消结案：主表与每张带 FINISHED 列的明细表一并翻转（明细侧关联列取自 FOREIGN_KEY）
+        var detailFinishTargets = new List<(string Table, IReadOnlyList<string> KeyColumns)>();
+        foreach (var detailTable in WorkbenchCommandHandler.EffectiveDetailTables(definition))
+        {
+            if (!await WorkbenchSql.ColumnExistsAsync(connection, transaction, detailTable.TableId, "FINISHED", token))
+            {
+                continue;
+            }
+            var fkColumns = detailTable.ForeignKeyColumns.Count == definition.MasterPkOrder.Count
+                ? detailTable.ForeignKeyColumns
+                : definition.MasterPkOrder;
+            detailFinishTargets.Add((detailTable.TableId, fkColumns));
+        }
         var masterSql = finish
             ? $"UPDATE dbo.[{definition.MasterTable}] SET FINISHED=1{(hasPerson ? ",FINISHED_BY=@Person" : string.Empty)}{(hasDate ? ",FINISHED_TIME=GETDATE()" : string.Empty)} WHERE ISNULL(FINISHED,0)=0 AND {keyWhere};"
             : $"UPDATE dbo.[{definition.MasterTable}] SET FINISHED=0{(hasPerson ? ",FINISHED_BY=@Person" : string.Empty)}{(hasDate ? ",FINISHED_TIME=GETDATE()" : string.Empty)} WHERE FINISHED=1 AND {keyWhere};";
-        var detailSql = detailTable is null || !hasDetailTag
-            ? null
-            : $"UPDATE dbo.[{detailTable}] SET FINISHED={(finish ? 1 : 0)} WHERE {keyWhere};";
 
         await using (var command = new SqlCommand(masterSql, connection, transaction))
         {
@@ -758,10 +765,12 @@ public sealed class WorkbenchApprovalService(
             }
         }
 
-        if (detailSql is not null)
+        foreach (var (detailTable, detailKeyColumns) in detailFinishTargets)
         {
-            await using var detailCommand = new SqlCommand(detailSql, connection, transaction);
-            WorkbenchSql.AddKeyParameters(detailCommand, definition.MasterPkOrder, keyValues);
+            await using var detailCommand = new SqlCommand(
+                $"UPDATE dbo.[{detailTable}] SET FINISHED={(finish ? 1 : 0)} WHERE {WorkbenchSql.BuildKeyWhere(detailKeyColumns, keyValues)};",
+                connection, transaction);
+            WorkbenchSql.AddKeyParameters(detailCommand, detailKeyColumns, keyValues);
             await detailCommand.ExecuteNonQueryAsync(token);
         }
 
@@ -790,22 +799,22 @@ public sealed class WorkbenchApprovalService(
         CancellationToken token,
         SqlTransaction? transaction = null)
     {
-        string masterFields, detailFields;
+        string masterFields;
         await using (var moduleCommand = new SqlCommand(
-            "SELECT LTRIM(RTRIM(ISNULL(NOT_BACK_FIELDS_M,''))),LTRIM(RTRIM(ISNULL(NOT_BACK_FIELDS,''))) " +
-            "FROM dbo.MODULES WITH (NOLOCK) WHERE M_IDX=@ModuleId;", connection, transaction))
+            "SELECT LTRIM(RTRIM(ISNULL(NOT_BACK_FIELDS_M,''))) FROM dbo.MODULES WITH (NOLOCK) WHERE M_IDX=@ModuleId;", connection, transaction))
         {
             moduleCommand.Parameters.Add("@ModuleId", SqlDbType.Int).Value = definition.ModuleId;
-            await using var reader = await moduleCommand.ExecuteReaderAsync(token);
-            if (!await reader.ReadAsync(token))
+            var value = await moduleCommand.ExecuteScalarAsync(token);
+            if (value is null or DBNull)
             {
                 return null;
             }
-            masterFields = reader.GetString(0);
-            detailFields = reader.GetString(1);
+            masterFields = Convert.ToString(value)?.Trim() ?? string.Empty;
         }
+        // 每张明细表各有自己的不可解批字段（MODULE_DETAIL_TABLES.NOT_BACK_FIELDS）：有配置就查、没配置跳过
+        var detailTables = await ModuleDetailTableRepository.ReadAsync(connection, transaction, definition.ModuleId, token);
 
-        if (string.IsNullOrWhiteSpace(masterFields) && string.IsNullOrWhiteSpace(detailFields))
+        if (string.IsNullOrWhiteSpace(masterFields) && detailTables.All(table => string.IsNullOrWhiteSpace(table.NotBackFields)))
         {
             return null;
         }
@@ -815,9 +824,15 @@ public sealed class WorkbenchApprovalService(
         {
             await CheckNotBackTableAsync(connection, definition, definition.MasterTable, masterFields, keyValues, blocked, token, transaction);
         }
-        if (!string.IsNullOrWhiteSpace(detailFields) && !string.IsNullOrWhiteSpace(definition.DetailTable))
+        var masterPk = definition.MasterPkOrder;
+        foreach (var detailTable in detailTables)
         {
-            await CheckNotBackTableAsync(connection, definition, definition.DetailTable!, detailFields, keyValues, blocked, token, transaction);
+            if (string.IsNullOrWhiteSpace(detailTable.NotBackFields))
+            {
+                continue;
+            }
+            var fkColumns = detailTable.ForeignKeyColumns.Count == masterPk.Count ? detailTable.ForeignKeyColumns : masterPk;
+            await CheckNotBackTableAsync(connection, definition, detailTable.TableId, detailTable.NotBackFields, keyValues, blocked, token, transaction, fkColumns);
         }
 
         if (blocked.Count == 0)
@@ -836,7 +851,8 @@ public sealed class WorkbenchApprovalService(
         IReadOnlyList<string> keyValues,
         List<string> blocked,
         CancellationToken token,
-        SqlTransaction? transaction = null)
+        SqlTransaction? transaction = null,
+        IReadOnlyList<string>? joinColumns = null)
     {
         var fields = fieldsCsv.Split(';', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)
             .Where(field => WorkbenchSql.Identifier.IsMatch(field)).ToArray();
@@ -886,10 +902,13 @@ public sealed class WorkbenchApprovalService(
         }
 
         var predicates = string.Join(" OR ", valid.Select(field => $"CAST([{field}] AS varchar(100))>'0'"));
-        var keyWhere = WorkbenchSql.BuildKeyWhere(definition.MasterPkOrder, keyValues);
+        var keyColumns = joinColumns is not null && joinColumns.Count == definition.MasterPkOrder.Count
+            ? joinColumns
+            : definition.MasterPkOrder;
+        var keyWhere = WorkbenchSql.BuildKeyWhere(keyColumns, keyValues);
         await using var checkCommand = new SqlCommand(
             $"SELECT COUNT_BIG(1) FROM dbo.[{table}] WITH (NOLOCK) WHERE {keyWhere} AND ({predicates});", connection, transaction);
-        WorkbenchSql.AddKeyParameters(checkCommand, definition.MasterPkOrder, keyValues);
+        WorkbenchSql.AddKeyParameters(checkCommand, keyColumns, keyValues);
         var count = Convert.ToInt64(await checkCommand.ExecuteScalarAsync(token));
         if (count > 0)
         {

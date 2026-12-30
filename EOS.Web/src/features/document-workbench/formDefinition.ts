@@ -110,6 +110,24 @@ export interface FormFieldDefinition {
    numericRole?: string | null
    }
 
+/** 一张明细表的元数据与按表字段集（多明细表模型：MODULE_DETAIL_TABLES） */
+export interface FormDetailTable {
+  moduleId: number
+  tableId: string
+  sortNo: number
+  title: string | null
+  foreignKey: string
+  foreignKeyColumns: string[]
+  detailNoFields: string | null
+  detailNoSave: boolean
+  notBackFields: string | null
+  /** 明细级「明细导入」开关 */
+  detailImportEnabled: boolean
+  displayTitle: string
+  /** 该明细表按权限/模式过滤后的字段集 */
+  fields: FormFieldDefinition[]
+}
+
 /** 统一表单定义（按当前用户权限过滤后的录入视图） */
 export interface FormDefinition {
   moduleId: number
@@ -120,6 +138,7 @@ export interface FormDefinition {
   hasEdit: boolean
   mode: 'new' | 'edit' | 'view'
   masterFields: FormFieldDefinition[]
+  /** 首张明细表的字段集（单明细兼容投影；多明细请按 detailTables[].fields 取） */
   detailFields: FormFieldDefinition[]
   masterPkOrder: string[]
   detailNoFields: string
@@ -157,6 +176,8 @@ export interface FormDefinition {
   ifCopy: boolean
   /** 模块级「明细导入」开关（MODULES.DETAIL_IMPORT_ENABLED，运行时读取） */
   detailImportEnabled?: boolean
+  /** 全部明细表元数据与按表字段集（按 SORT_NO 排序） */
+  detailTables?: FormDetailTable[]
   /** 模块纳入通用查询（MODULES.SEARCH_1/SEARCH_2） */
   searchMaster: boolean
   searchDetail: boolean

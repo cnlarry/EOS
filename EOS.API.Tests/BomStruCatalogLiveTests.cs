@@ -187,7 +187,7 @@ public sealed class BomStruCatalogLiveTests
     {
         string masterTable, detailTable, pkJson;
         await using (var command = new SqlCommand("""
-            SELECT LTRIM(RTRIM(m.MASTER_TABLE)), LTRIM(RTRIM(ISNULL(m.DETAIL_TABLE, N'')))
+            SELECT LTRIM(RTRIM(m.MASTER_TABLE)), LTRIM(RTRIM(ISNULL((SELECT TOP 1 T_ID FROM dbo.MODULE_DETAIL_TABLES WITH (NOLOCK) WHERE M_IDX=m.M_IDX ORDER BY SORT_NO,T_ID), N'')))
             FROM dbo.MODULES m WHERE m.M_IDX = @ModuleId;
             """, connection, transaction))
         {

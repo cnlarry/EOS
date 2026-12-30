@@ -156,6 +156,14 @@ public sealed class ReportAdminController(
         return NoContent();
     }
 
+    [HttpGet("detail-tables")]
+    public async Task<IActionResult> DetailTables([FromQuery] int moduleId, CancellationToken token)
+    {
+        if (!await CanBrowseAsync(token)) return Forbid();
+        ReportAdminValidator.ValidateModuleId(moduleId);
+        return Ok(await repository.DetailTablesAsync(moduleId, token));
+    }
+
     [HttpGet("field-options")]
     public async Task<IActionResult> FieldOptions([FromQuery] int moduleId, CancellationToken token)
     {

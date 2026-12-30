@@ -18,14 +18,13 @@ internal static class FormLayoutReader
         SqlConnection connection,
         int moduleId,
         string masterTable,
-        string? detailTable,
+        IReadOnlyList<string> detailTables,
         CancellationToken token)
     {
         var tabs = await ReadTabsAsync(connection, moduleId, token);
         var rowsByTable = await ReadLayoutRowsAsync(connection, moduleId, token);
 
         var masterCustomized = rowsByTable.ContainsKey(masterTable);
-        var detailCustomized = detailTable is not null && rowsByTable.ContainsKey(detailTable);
 
         IReadOnlyList<FormLayoutRow> masterRows;
         if (masterCustomized)
@@ -39,24 +38,28 @@ internal static class FormLayoutReader
             masterRows = [];
         }
 
-        var detailRows = new List<FormDetailLayoutRow>();
-        if (detailTable is not null)
+        // 每张明细表各读各的版式行（MODULE_FORM_LAYOUT.T_ID 即表名）：有行 = 已定制，无行 = 未定制
+        var detailSections = new List<FormDetailTableLayout>();
+        foreach (var detailTable in detailTables.Distinct(StringComparer.OrdinalIgnoreCase))
         {
-            if (detailCustomized)
+            if (!rowsByTable.ContainsKey(detailTable))
             {
-                detailRows = rowsByTable[detailTable]
-                    .OrderBy(row => row.OrderNo)
-                    .Select(row => new FormDetailLayoutRow(row.Key, row.OrderNo, row.Hidden, row.CellGroup, row.CellRole, row.CellTitle))
-                    .ToList();
+                continue;
             }
-            else
-            {
-                // 同主表：无行 = 未定制，全部明细列按元数据顺序显示
-                detailRows = [];
-            }
+            var rows = rowsByTable[detailTable]
+                .OrderBy(row => row.OrderNo)
+                .Select(row => new FormDetailLayoutRow(row.Key, row.OrderNo, row.Hidden, row.CellGroup, row.CellRole, row.CellTitle))
+                .ToList();
+            detailSections.Add(new FormDetailTableLayout(detailTable, rows, Customized: true));
         }
+        var firstDetail = detailTables.Count > 0 ? detailTables[0] : null;
+        var firstSection = firstDetail is null
+            ? null
+            : detailSections.FirstOrDefault(section => section.TableId.Equals(firstDetail, StringComparison.OrdinalIgnoreCase));
+        var detailRows = firstSection?.Rows ?? [];
+        var detailCustomized = firstSection?.Customized ?? false;
 
-        return new FormLayoutDefinition(tabs, masterRows, detailRows, masterCustomized, detailCustomized);
+        return new FormLayoutDefinition(tabs, masterRows, detailRows, masterCustomized, detailCustomized, detailSections);
     }
 
     private static async Task<IReadOnlyList<FormTabDefinition>> ReadTabsAsync(

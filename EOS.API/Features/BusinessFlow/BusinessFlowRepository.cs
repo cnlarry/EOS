@@ -146,10 +146,10 @@ public sealed class BusinessFlowRepository(DbConnectionFactory connections, ILog
             GROUP BY m.MASTER_TABLE
         )
         , DetailModule AS (
-            SELECT m.DETAIL_TABLE AS T_ID, MIN(m.M_IDX) AS M_IDX
-            FROM dbo.MODULES m WITH (NOLOCK)
-            WHERE m.DETAIL_TABLE IS NOT NULL AND m.DETAIL_TABLE <> N''
-            GROUP BY m.DETAIL_TABLE
+            SELECT d.T_ID, MIN(d.M_IDX) AS M_IDX
+            FROM dbo.MODULE_DETAIL_TABLES d WITH (NOLOCK)
+            WHERE d.T_ID IS NOT NULL AND d.T_ID <> N''
+            GROUP BY d.T_ID
         )
         , TableModule AS (
             SELECT t.T_ID, ISNULL(mm.M_IDX, dm.M_IDX) AS M_IDX

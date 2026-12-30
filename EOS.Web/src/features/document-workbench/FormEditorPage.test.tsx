@@ -71,7 +71,7 @@ const formDefinition: FormDefinition = {
 
 const recordBundle = {
   master: { PRO_NO: 'P1', EDITION: 'A', QTY: '10', FLAG: true, CREATED_TIME: '2026-08-01T00:00:00Z' },
-  details: [{ ITEM: 'X1' }],
+  detailTables: [{ tableId: 'PRODUCT_DETAIL', rows: [{ ITEM: 'X1' }] }],
 }
 
 const chooserData = {
@@ -850,9 +850,9 @@ describe('FormEditorPage', () => {
     fireEvent.change(masterInputs(container)[0], { target: { value: 'P9' } })
     fireEvent.click(screen.getByRole('button', { name: '保存' }))
     await waitFor(() => expect(apiClientMock.post).toHaveBeenCalled())
-    const body = apiClientMock.post.mock.calls.find(([path]) => path === '/document-workbench/1209/record')?.[1] as { chooserSources?: unknown, detailChooserSources?: unknown }
+    const body = apiClientMock.post.mock.calls.find(([path]) => path === '/document-workbench/1209/record')?.[1] as { chooserSources?: unknown, detailTables?: { chooserSources?: unknown }[] }
     expect(body?.chooserSources).toBeUndefined()
-    expect(body?.detailChooserSources).toBeUndefined()
+    expect(body?.detailTables?.[0]?.chooserSources).toBeUndefined()
   })
 
   it('编辑保存时回传明细各行原有项次（行身份，服务端不再重编号）', async () => {
@@ -865,7 +865,7 @@ describe('FormEditorPage', () => {
     }
     const bundle = {
       master: { PRO_NO: 'P1', EDITION: 'A', QTY: '10', FLAG: true },
-      details: [{ SERIAL_NO: '1', ITEM: 'X1' }, { SERIAL_NO: '3', ITEM: 'X3' }],
+      detailTables: [{ tableId: 'PRODUCT_DETAIL', rows: [{ SERIAL_NO: '1', ITEM: 'X1' }, { SERIAL_NO: '3', ITEM: 'X3' }] }],
     }
     apiClientMock.get.mockImplementation(async (path: string) => {
       const p = String(path)
@@ -879,7 +879,7 @@ describe('FormEditorPage', () => {
     fireEvent.click(screen.getByRole('button', { name: '保存' }))
     await waitFor(() => expect(apiClientMock.put).toHaveBeenCalledWith(
       expect.stringContaining('/document-workbench/1209/record'),
-      expect.objectContaining({ detailSerials: ['1', '3'] }),
+      expect.objectContaining({ detailTables: [expect.objectContaining({ tableId: 'PRODUCT_DETAIL', serials: ['1', '3'] })] }),
     ))
   })
 
@@ -898,11 +898,11 @@ describe('FormEditorPage', () => {
     fireEvent.click(screen.getByRole('button', { name: '保存' }))
     await waitFor(() => expect(apiClientMock.post).toHaveBeenCalledWith(
       '/document-workbench/1209/record',
-      // 新增模式下明细为空**不带 details**：带空数组会被"要求明细"的模块按 DETAIL_REQUIRED 拒掉
+      // 新增模式下明细为空**不带 detailTables**：带空行数组会被"要求明细"的模块按 DETAIL_REQUIRED 拒掉
       expect.objectContaining({ values: { PRO_NO: 'P9', EDITION: '', QTY: '5', FLAG: '1' } }),
     ))
-    const addBody = apiClientMock.post.mock.calls.find(([path]) => path === '/document-workbench/1209/record')?.[1] as { details?: unknown }
-    expect(addBody?.details).toBeUndefined()
+    const addBody = apiClientMock.post.mock.calls.find(([path]) => path === '/document-workbench/1209/record')?.[1] as { detailTables?: unknown }
+    expect(addBody?.detailTables).toBeUndefined()
     // Save request must carry an idempotency key
     const saveBody = apiClientMock.post.mock.calls.find(([path]) => path === '/document-workbench/1209/record')?.[1] as { idempotencyKey?: string }
     expect(saveBody?.idempotencyKey).toBeTruthy()
@@ -934,7 +934,7 @@ describe('FormEditorPage', () => {
       expect.objectContaining({
         values: expect.objectContaining({ PRO_NO: 'P1', EDITION: 'A', QTY: '10', FLAG: 'true' }),
         original: expect.objectContaining({ PRO_NO: 'P1', EDITION: 'A', QTY: '10', FLAG: 'true' }),
-        details: [{ ITEM: 'X1' }],
+        detailTables: [{ tableId: 'PRODUCT_DETAIL', rows: [{ ITEM: 'X1' }] }],
       }),
     ))
     // 保存成功进入浏览态
@@ -1082,7 +1082,7 @@ describe('FormEditorPage', () => {
         field('AMOUNT', '金额', { dataType: 'decimal', serverFilled: true, isReadonly: true }),
       ],
     }
-    const bundle = { master: { PRO_NO: 'P1', EDITION: 'A' }, details: [{ ITEM: 'X1', QTY: '1', AMOUNT: '10' }] }
+    const bundle = { master: { PRO_NO: 'P1', EDITION: 'A' }, detailTables: [{ tableId: 'PRODUCT_DETAIL', rows: [{ ITEM: 'X1', QTY: '1', AMOUNT: '10' }] }] }
     apiClientMock.get.mockImplementation(async (path: string) => {
       const p = String(path)
       if (p.includes('/form-definition')) return withQty
@@ -1144,7 +1144,7 @@ describe('FormEditorPage', () => {
     }
     const bundle = {
       master: { PRO_NO: 'P1', EDITION: 'A' },
-      details: [{ ITEM: 'B', QTY: '10' }, { ITEM: 'A', QTY: '2' }],
+      detailTables: [{ tableId: 'PRODUCT_DETAIL', rows: [{ ITEM: 'B', QTY: '10' }, { ITEM: 'A', QTY: '2' }] }],
     }
     apiClientMock.get.mockImplementation(async (path: string) => {
       const p = String(path)
@@ -1177,7 +1177,7 @@ describe('FormEditorPage', () => {
     }
     const bundle = {
       master: { PRO_NO: 'P1', EDITION: 'A' },
-      details: [{ ITEM: 'B', QTY: '10' }, { ITEM: 'A', QTY: '2' }],
+      detailTables: [{ tableId: 'PRODUCT_DETAIL', rows: [{ ITEM: 'B', QTY: '10' }, { ITEM: 'A', QTY: '2' }] }],
     }
     apiClientMock.get.mockImplementation(async (path: string) => {
       const p = String(path)
@@ -1389,7 +1389,7 @@ describe('FormEditorPage', () => {
     apiClientMock.get.mockImplementation(async (path: string) => {
       const p = String(path)
       if (p.includes('/form-definition')) return gridForm
-      if (p.includes('/record')) return { master: { A: '1', B: '2', C: '3', D: '4', REMARK: '备注内容' }, details: [] }
+      if (p.includes('/record')) return { master: { A: '1', B: '2', C: '3', D: '4', REMARK: '备注内容' }, detailTables: [] }
       if (p.includes('/form-chooser/')) return chooserData
       throw new Error(`unexpected GET ${p}`)
     })
@@ -1503,6 +1503,54 @@ describe('FormEditorPage', () => {
     expect(save).toHaveClass('erp-command-icon-btn')
     expect((save.textContent ?? '').trim()).toBe('')
     expect(screen.getByRole('button', { name: '取消' })).toHaveClass('erp-command-icon-btn')
+  })
+
+  it('多明细表显示页签：切换页签读写各自行集，保存按表分区提交', async () => {
+    const tableMeta = (tableId: string, title: string, fields: FormDefinition['detailFields']) => ({
+      moduleId: 1209, tableId, sortNo: 10, title, foreignKey: 'PRO_NO', foreignKeyColumns: ['PRO_NO'],
+      detailNoFields: null, detailNoSave: false, notBackFields: null, detailImportEnabled: false,
+      displayTitle: title, fields,
+    })
+    const multiForm: FormDefinition = {
+      ...formDefinition,
+      detailTables: [
+        tableMeta('D1', '明细一', [field('ITEM', '明细项', { isRequired: true })]),
+        tableMeta('D2', '明细二', [field('NOTE', '备注')]),
+      ],
+    }
+    const bundle = {
+      master: { PRO_NO: 'P1', EDITION: 'A', QTY: '10', FLAG: true },
+      detailTables: [
+        { tableId: 'D1', rows: [{ ITEM: 'X1' }] },
+        { tableId: 'D2', rows: [{ NOTE: 'N1' }] },
+      ],
+    }
+    apiClientMock.get.mockImplementation(async (path: string) => {
+      const p = String(path)
+      if (p.includes('/form-definition')) return multiForm
+      if (p.includes('/record')) return bundle
+      if (p.includes('/form-chooser/')) return chooserData
+      throw new Error(`unexpected GET ${p}`)
+    })
+    renderEditor('/workbench/1209/edit/P1/A')
+    await waitFor(() => expect(screen.getByRole('button', { name: '保存' })).toBeInTheDocument())
+    expect(screen.getByRole('tab', { name: '明细一' })).toHaveAttribute('aria-selected', 'true')
+    expect(screen.getByDisplayValue('X1')).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('tab', { name: '明细二' }))
+    await waitFor(() => expect(screen.getByDisplayValue('N1')).toBeInTheDocument())
+    expect(screen.getByRole('tab', { name: '明细二' })).toHaveAttribute('aria-selected', 'true')
+
+    fireEvent.click(screen.getByRole('button', { name: '保存' }))
+    await waitFor(() => expect(apiClientMock.put).toHaveBeenCalledWith(
+      expect.stringContaining('/document-workbench/1209/record?key='),
+      expect.objectContaining({
+        detailTables: [
+          expect.objectContaining({ tableId: 'D1', rows: [{ ITEM: 'X1' }] }),
+          expect.objectContaining({ tableId: 'D2', rows: [{ NOTE: 'N1' }] }),
+        ],
+      }),
+    ))
   })
 })
 

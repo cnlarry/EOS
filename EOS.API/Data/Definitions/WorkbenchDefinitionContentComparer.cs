@@ -184,26 +184,47 @@ public static class WorkbenchDefinitionContentComparer
     {
         foreach (var section in new[] { "masterFields", "detailFields", "MasterFields", "DetailFields" })
         {
-            if (definition[section] is not JsonArray fields)
+            if (definition[section] is JsonArray fields)
+            {
+                NormalizeFieldArray(fields);
+            }
+        }
+        // 多明细表模型：DetailTables[].Fields 同样是按用户现算的字段视图，按同一口径归一
+        foreach (var section in new[] { "detailTables", "DetailTables" })
+        {
+            if (definition[section] is not JsonArray tables)
             {
                 continue;
             }
-            var ordered = fields.OfType<JsonObject>()
-                .OrderBy(field => ReadString(field, "Key") ?? ReadString(field, "key") ?? string.Empty,
+            foreach (var table in tables.OfType<JsonObject>())
+            {
+                if (table["fields"] is JsonArray fields) NormalizeFieldArray(fields);
+                if (table["Fields"] is JsonArray capitalFields) NormalizeFieldArray(capitalFields);
+            }
+            var orderedTables = tables.OfType<JsonObject>()
+                .OrderBy(table => ReadString(table, "TableId") ?? ReadString(table, "tableId") ?? string.Empty,
                     StringComparer.Ordinal)
                 .ToList();
-            foreach (var field in ordered)
-            {
-                field.Remove("width");
-                field.Remove("Width");
-            }
-            var canonical = ordered.Select(field => field.DeepClone()).ToList();
-            fields.Clear();
-            foreach (var field in canonical)
-            {
-                fields.Add(field);
-            }
+            var canonicalTables = orderedTables.Select(table => table.DeepClone()).ToList();
+            tables.Clear();
+            foreach (var table in canonicalTables) tables.Add(table);
         }
+    }
+
+    private static void NormalizeFieldArray(JsonArray fields)
+    {
+        var ordered = fields.OfType<JsonObject>()
+            .OrderBy(field => ReadString(field, "Key") ?? ReadString(field, "key") ?? string.Empty,
+                StringComparer.Ordinal)
+            .ToList();
+        foreach (var field in ordered)
+        {
+            field.Remove("width");
+            field.Remove("Width");
+        }
+        var canonical = ordered.Select(field => field.DeepClone()).ToList();
+        fields.Clear();
+        foreach (var field in canonical) fields.Add(field);
     }
 
     private static void NormalizeValidationRules(JsonObject definition)

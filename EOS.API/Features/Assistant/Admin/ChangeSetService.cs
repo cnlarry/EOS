@@ -152,7 +152,7 @@ public sealed class ChangeSetService(
             affectedModules, validation);
     }
 
-    /// <summary>表→模块：与 WorkbenchDirtyMarker 同源（MASTER/DETAIL_TABLE）。无连接时返回空。</summary>
+    /// <summary>表→模块：与 WorkbenchDirtyMarker 同源（主表 + MODULE_DETAIL_TABLES 明细表）。无连接时返回空。</summary>
     private async Task<IReadOnlyList<int>> ResolveModulesAsync(IReadOnlyList<string> tables, CancellationToken token)
     {
         if (connections is null || tables.Count == 0) return [];
@@ -163,7 +163,8 @@ public sealed class ChangeSetService(
             $"""
             SELECT DISTINCT m.M_IDX FROM dbo.MODULES m WITH (NOLOCK)
             WHERE LTRIM(RTRIM(ISNULL(m.MASTER_TABLE,''))) IN ({names})
-               OR LTRIM(RTRIM(ISNULL(m.DETAIL_TABLE,''))) IN ({names});
+               OR EXISTS (SELECT 1 FROM dbo.MODULE_DETAIL_TABLES d WITH (NOLOCK)
+                          WHERE d.M_IDX = m.M_IDX AND LTRIM(RTRIM(ISNULL(d.T_ID,''))) IN ({names}));
             """, connection);
         for (var index = 0; index < tables.Count; index++)
         {

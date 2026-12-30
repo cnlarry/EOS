@@ -110,7 +110,9 @@ public sealed class ReportRepository(DbConnectionFactory connections, ILogger<Re
         // 直接 GetString 读 NULL 列会抛 SqlNullValueException，让"空主表的报表"整页 500。
         const string moduleSql="""
             SELECT LTRIM(RTRIM(ISNULL(M_DESC,''))),LTRIM(RTRIM(ISNULL(MASTER_TABLE,''))),
-                   LTRIM(RTRIM(ISNULL(DETAIL_TABLE,''))),LTRIM(RTRIM(ISNULL(FILTER,'')))
+                   ISNULL((SELECT TOP 1 LTRIM(RTRIM(T_ID)) FROM dbo.MODULE_DETAIL_TABLES WITH (NOLOCK)
+                           WHERE M_IDX=MODULES.M_IDX ORDER BY SORT_NO,T_ID), N''),
+                   LTRIM(RTRIM(ISNULL(FILTER,'')))
             FROM dbo.MODULES WITH (NOLOCK) WHERE M_IDX=@ModuleId;
             """;
         await using var moduleCommand=new SqlCommand(moduleSql,connection);
@@ -129,6 +131,12 @@ public sealed class ReportRepository(DbConnectionFactory connections, ILogger<Re
         {
             logger.LogWarning("报表解析失败 module={ModuleId} report={ReportId}",moduleId,reportId);
             return null;
+        }
+        // 报表级明细表绑定：空 = 默认首张明细表；只接受归属模块 MODULE_DETAIL_TABLES 中登记的表（否则回落首表）。
+        var chosenDetail = await ReadReportDetailTableAsync(connection, effectiveReportId, moduleId, token);
+        if (!string.IsNullOrWhiteSpace(chosenDetail))
+        {
+            detailTable = chosenDetail;
         }
         // 汇总报表（RptInteg）：数据源按报表编号取自服务端注册表，既不依赖主表也不依赖库内过程。
         var aggregate=ReportAggregateRegistry.Find(effectiveReportId);
@@ -184,6 +192,23 @@ public sealed class ReportRepository(DbConnectionFactory connections, ILogger<Re
     /// <summary>
     /// F_TYPE 3 数据单选 / 5 数据源多选选项：按白名单表/列执行静态 SELECT（无用户输入拼接）。
     /// </summary>
+    /// <summary>读取报表绑定的明细表；只返回归属模块 MODULE_DETAIL_TABLES 中登记的表（空/非法返回 null）。</summary>
+    private static async Task<string?> ReadReportDetailTableAsync(
+        SqlConnection connection, string reportId, int moduleId, CancellationToken token)
+    {
+        const string sql = """
+            SELECT TOP 1 LTRIM(RTRIM(d.T_ID))
+            FROM dbo.REPORT r WITH (NOLOCK)
+            JOIN dbo.MODULE_DETAIL_TABLES d ON d.M_IDX = r.M_IDX AND LTRIM(RTRIM(d.T_ID)) = LTRIM(RTRIM(ISNULL(r.DETAIL_TABLE,'')))
+            WHERE LTRIM(RTRIM(r.REPORT_ID)) = @ReportId AND r.M_IDX = @ModuleId;
+            """;
+        await using var command = new SqlCommand(sql, connection);
+        command.Parameters.Add("@ReportId", SqlDbType.NChar, 100).Value = reportId.Trim();
+        command.Parameters.Add("@ModuleId", SqlDbType.Int).Value = moduleId;
+        var value = await command.ExecuteScalarAsync(token);
+        return value is null or DBNull ? null : ((string)value).Trim();
+    }
+
     /// <summary>
     /// 按报表身份解析归属模块（报表编号 → <c>REPORT.M_IDX</c>），并带回模块名与报表名。
     /// </summary>

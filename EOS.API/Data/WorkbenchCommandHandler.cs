@@ -89,19 +89,80 @@ public sealed class WorkbenchCommandHandler(
             }
         }
         await ResolveChooserDisplaysAsync(connection, null, definition.ModuleId, definition.MasterTable, form.MasterFields, current, keyValues, token);
-        var detailRows = new List<Dictionary<string, object?>>();
-        if (definition.DetailTable is not null && form.DetailFields.Count > 0)
+        var detailBundles = new List<RecordDetailTableBundle>();
+        foreach (var detailTable in EffectiveDetailTables(definition))
         {
-            var detailFields = form.DetailFields.Where(field => !field.DisplayOnly && !field.IsVirtual).Select(field => field.Key).Concat(pkColumns).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+            var tableFields = DetailFormFields(form, detailTable.TableId);
+            if (tableFields.Count == 0)
+            {
+                detailBundles.Add(new RecordDetailTableBundle(detailTable.TableId, []));
+                continue;
+            }
+            var fkColumns = DetailForeignKeyColumns(detailTable, pkColumns);
+            var detailFields = tableFields.Where(field => !field.DisplayOnly && !field.IsVirtual).Select(field => field.Key).Concat(fkColumns).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
             var detailVirtual = await ResolveVirtualColumnsAsync(
-                connection, definition.DetailTable, VirtualFieldsFor(definition.DetailFields, form.DetailFields), token);
-            detailRows.AddRange(await WorkbenchSql.ReadRowsAsync(
-                connection, null, definition.DetailTable, pkColumns, keyValues,
-                detailFields, detailVirtual.SelectFragments, detailVirtual.JoinFragment, token));
-            await ResolveDetailChooserDisplaysAsync(connection, null, definition.ModuleId, definition.DetailTable, form.DetailFields, detailRows, keyValues, token);
+                connection, detailTable.TableId, VirtualFieldsFor(detailTable.Fields ?? definition.DetailFields, tableFields), token);
+            var rows = await WorkbenchSql.ReadRowsAsync(
+                connection, null, detailTable.TableId, fkColumns, keyValues,
+                detailFields, detailVirtual.SelectFragments, detailVirtual.JoinFragment, token);
+            await ResolveDetailChooserDisplaysAsync(connection, null, definition.ModuleId, detailTable.TableId, tableFields, rows, keyValues, token);
+            detailBundles.Add(new RecordDetailTableBundle(detailTable.TableId, rows));
         }
         var flowState = await ReadFlowStateAsync(connection, definition.ModuleId, WorkbenchKeyCondition.Build(pkColumns, keyValues), token);
-        return new(RecordAccessStatus.Ok, new RecordBundle(current, detailRows), flowState);
+        return new(RecordAccessStatus.Ok, new RecordBundle(current, detailBundles), flowState);
+    }
+
+    /// <summary>
+    /// 模块生效的明细表清单：优先按定义里的 DetailTables（按 SORT_NO 排序）；
+    /// 旧快照只带单明细投影时按主表主键同名列合成一张，保证读取/保存路径仍按统一模型循环。
+    /// </summary>
+    internal static IReadOnlyList<WorkbenchDetailTableDefinition> EffectiveDetailTables(WorkbenchDefinition definition)
+    {
+        if (definition.DetailTables is { Count: > 0 } tables)
+        {
+            return tables;
+        }
+        if (string.IsNullOrWhiteSpace(definition.DetailTable))
+        {
+            return [];
+        }
+        return
+        [
+            new WorkbenchDetailTableDefinition(
+                definition.ModuleId,
+                definition.DetailTable,
+                10,
+                null,
+                string.Join(';', definition.MasterPkOrder),
+                definition.MasterPkOrder,
+                definition.DetailNoFields,
+                definition.DetailNoSave,
+                null,
+                false,
+                definition.DetailTable,
+                definition.DetailFields)
+        ];
+    }
+
+    /// <summary>明细表承载主表主键的列清单：声明列数与主表主键列数一致时按声明，否则回落同名主键列。</summary>
+    internal static IReadOnlyList<string> DetailForeignKeyColumns(
+        WorkbenchDetailTableDefinition table, IReadOnlyList<string> masterPkColumns) =>
+        table.ForeignKeyColumns.Count == masterPkColumns.Count ? table.ForeignKeyColumns : masterPkColumns;
+
+    /// <summary>取某张明细表在表单定义里按权限/模式过滤后的字段集。</summary>
+    internal static IReadOnlyList<FormFieldDefinition> DetailFormFields(FormDefinition form, string tableId)
+    {
+        if (form.DetailTables is { Count: > 0 } tables)
+        {
+            var match = tables.FirstOrDefault(table => table.TableId.Equals(tableId, StringComparison.OrdinalIgnoreCase));
+            if (match is not null)
+            {
+                return match.Fields;
+            }
+        }
+        return form.DetailTable is not null && form.DetailTable.Equals(tableId, StringComparison.OrdinalIgnoreCase)
+            ? form.DetailFields
+            : [];
     }
 
     /// <summary>
@@ -265,7 +326,7 @@ public sealed class WorkbenchCommandHandler(
         }
         // 只读联动列（汇率/税率等）前端不会提交：在落库前补齐，INSERT 与明细判据读的是同一份值
         var derived = await MasterDerivedColumnFiller.FillAsync(
-            connection, transaction, definition, form.MasterFields, values, request.Details, token,
+            connection, transaction, definition, form.MasterFields, values, CarryRowsFor(definition, request), token,
             validation.Converted.Keys);
         if (derived.Error is { } derivedError)
         {
@@ -356,14 +417,14 @@ public sealed class WorkbenchCommandHandler(
 
         //  D1-d（WS-16）：档 2「建议」在**保存期**就给出并写入建议位置——草稿上看得见、改得动；
         // 档 3「强制」不在这里处理（保存期拒绝会让草稿存不下来，刻意不做），档 0/1 位置由人定。
-        var suggestion = await DepotLocationSuggestionService.FillAsync(
-            connection, transaction, definition, request.Details, depotPolicies, token);
-        var detailSave = await SaveDetailsAsync(connection, transaction, definition, form, pkColumns, keyValues, values, suggestion.Details, request.DetailSerials, employeeName, true, token);
+        var (detailRequests, suggestionWarnings) = await ApplyDepotLocationSuggestionsAsync(
+            connection, transaction, definition, request.DetailTables, depotPolicies, token);
+        var detailSave = await SaveDetailsAsync(connection, transaction, definition, form, pkColumns, keyValues, values, detailRequests, employeeName, true, token);
         if (detailSave.Errors is not null)
         {
             return DetailFailure(detailSave.Errors);
         }
-        await WriteChooserSourceMemoAsync(connection, transaction, definition, form, keyValues, detailSave.RowKeys, request, employeeName, token);
+        await WriteChooserSourceMemoAsync(connection, transaction, definition, form, keyValues, detailSave.Tables, request, employeeName, token);
         // 必须在 SAVE 效果链**之前**补主表价税合计：收款/付款单的冲抵效果按
         // "实收/实付 = 价税合计 − 折扣 − 冲抵合计"重算结算列，而 AMOUNT_TAX 只有在这里补上，
         // 否则效果里 NULL 参与算术、结算列被覆盖成 NULL（用户填的实收金额凭空消失）。
@@ -383,7 +444,7 @@ public sealed class WorkbenchCommandHandler(
         {
             return RecordSaveResult.Failed(RecordAccessStatus.ValidationFailed, "BUSINESS_VALIDATION_FAILED", effectRun.Error);
         }
-        if (await DetailRequirementAsync(connection, transaction, definition, pkColumns, keyValues, request.Details, token) is { } detailRequirement)
+        if (await DetailRequirementAsync(connection, transaction, definition, pkColumns, keyValues, detailRequests, token) is { } detailRequirement)
         {
             return RecordSaveResult.Failed(RecordAccessStatus.ValidationFailed, "VALIDATION_FAILED", "明细数据校验未通过。", detailRequirement);
         }
@@ -404,8 +465,8 @@ public sealed class WorkbenchCommandHandler(
         logger.LogInformation("统一表单新增 module={ModuleId} master={Master} key={Key} dryRun={DryRun}",
             definition.ModuleId, definition.MasterTable, string.Join(',', keyValues), dryRun);
         // 建议位置是"已保存但有说明"的一类结果：写在告警里回传前端，别让它悄悄发生
-        IReadOnlyList<SaveWarning>? warnings = numberWarnings.Count > 0 || suggestion.Warnings.Count > 0
-            ? [.. numberWarnings, .. suggestion.Warnings] : null;
+        IReadOnlyList<SaveWarning>? warnings = numberWarnings.Count > 0 || suggestionWarnings.Count > 0
+            ? [.. numberWarnings, .. suggestionWarnings] : null;
         // 预演到此为止：自动批核发生在提交之后（自带事务），回滚后执行它就会真的生效。
         if (dryRun)
         {
@@ -546,7 +607,7 @@ public sealed class WorkbenchCommandHandler(
         // 与新增路径同一落点、同一口径：只读联动列在写主表前补齐；来源列本次被改（换币别/税别）
         // 时按新来源重取，否则记录里既有的联动值会留在改过来源的单据上。
         var derivedUpdate = await MasterDerivedColumnFiller.FillAsync(
-            connection, transaction, definition, form.MasterFields, merged, request.Details, token,
+            connection, transaction, definition, form.MasterFields, merged, CarryRowsFor(definition, request), token,
             validation.Converted.Keys);
         if (derivedUpdate.Error is { } derivedUpdateError)
         {
@@ -672,14 +733,14 @@ public sealed class WorkbenchCommandHandler(
         }
 
         // 与新增路径同一落点、同一口径：档 2 的建议位置在保存期写入（见 DepotLocationSuggestionService）
-        var suggestion = await DepotLocationSuggestionService.FillAsync(
-            connection, transaction, definition, request.Details, depotPolicies, token);
-        var detailSave = await SaveDetailsAsync(connection, transaction, definition, form, pkColumns, keyValues, merged, suggestion.Details, request.DetailSerials, employeeName, false, token);
+        var (detailRequests, updateSuggestionWarnings) = await ApplyDepotLocationSuggestionsAsync(
+            connection, transaction, definition, request.DetailTables, depotPolicies, token);
+        var detailSave = await SaveDetailsAsync(connection, transaction, definition, form, pkColumns, keyValues, merged, detailRequests, employeeName, false, token);
         if (detailSave.Errors is not null)
         {
             return DetailFailure(detailSave.Errors);
         }
-        await WriteChooserSourceMemoAsync(connection, transaction, definition, form, keyValues, detailSave.RowKeys, request, employeeName, token);
+        await WriteChooserSourceMemoAsync(connection, transaction, definition, form, keyValues, detailSave.Tables, request, employeeName, token);
         var businessRule = definition.BusinessRule;
         // 与新增路径同一落点与同一理由：价税合计必须在 SAVE 效果链之前补齐。
         await FillMasterAmountTaxFromDetailAsync(connection, transaction, definition, token);
@@ -697,7 +758,7 @@ public sealed class WorkbenchCommandHandler(
         {
             return RecordSaveResult.Failed(RecordAccessStatus.ValidationFailed, "BUSINESS_VALIDATION_FAILED", effectRun.Error);
         }
-        if (await DetailRequirementAsync(connection, transaction, definition, pkColumns, keyValues, request.Details, token) is { } detailRequirement)
+        if (await DetailRequirementAsync(connection, transaction, definition, pkColumns, keyValues, detailRequests, token) is { } detailRequirement)
         {
             return RecordSaveResult.Failed(RecordAccessStatus.ValidationFailed, "VALIDATION_FAILED", "明细数据校验未通过。", detailRequirement);
         }
@@ -729,7 +790,7 @@ public sealed class WorkbenchCommandHandler(
         await FinishAsync(transaction, dryRun, token);
         logger.LogInformation("统一表单修改 module={ModuleId} master={Master} key={Key} dryRun={DryRun}",
             definition.ModuleId, definition.MasterTable, string.Join(',', keyValues), dryRun);
-        IReadOnlyList<SaveWarning>? updateWarnings = suggestion.Warnings.Count > 0 ? suggestion.Warnings : null;
+        IReadOnlyList<SaveWarning>? updateWarnings = updateSuggestionWarnings.Count > 0 ? updateSuggestionWarnings : null;
         // 预演到此为止：自动批核在提交之后执行（自带事务），回滚后执行它就会真的生效。
         if (dryRun)
         {
@@ -814,9 +875,10 @@ public sealed class WorkbenchCommandHandler(
         {
             return RecordSaveResult.Failed(RecordAccessStatus.ValidationFailed, "BUSINESS_VALIDATION_FAILED", deleteValidation);
         }
-        if (definition.DetailTable is not null)
+        foreach (var detailTable in EffectiveDetailTables(definition))
         {
-            await WorkbenchSql.DeleteDetailRowsAsync(connection, transaction, definition.DetailTable, pkColumns, keyValues, token);
+            var fkColumns = DetailForeignKeyColumns(detailTable, pkColumns);
+            await WorkbenchSql.DeleteDetailRowsAsync(connection, transaction, detailTable.TableId, fkColumns, keyValues, token);
         }
         // 从属行处置：仓库这类主档的自动生成从属行（库位哨兵行）在**未被库存使用**时随宿主清理，
         // 已被使用时在这里以可读码拦下——否则外键冲突会冒泡成 500（见 WorkbenchDeleteCascades）。
@@ -874,9 +936,9 @@ public sealed class WorkbenchCommandHandler(
     }
 
     /// <summary>
-    /// 保存期效果的明细兜底判定：模块声明"无明细不可保存"且调用方提交了空明细时，效果动作
-    /// 可能已经把明细派生出来了（见 DetailGeneratorKeys）。效果跑完后明细表仍为空才判失败，
-    /// 语义是"保存结束时这张单据必须有明细"，而不是"调用方必须提交明细"。
+    /// 保存期效果的明细兜底判定：某张明细表声明"无明细不可保存"且调用方对该表提交了空明细时，
+    /// 效果动作可能已经把明细派生出来了（见 DetailGeneratorKeys）。效果跑完后该明细表仍为空才判失败，
+    /// 语义是"保存结束时这张明细表必须有明细"，而不是"调用方必须提交明细"。
     /// 仅对声明了明细生成者的模块生效，其它模块仍在 SaveDetailsAsync 里就地拒绝。
     /// </summary>
     private async Task<IReadOnlyList<FieldError>?> DetailRequirementAsync(
@@ -885,18 +947,30 @@ public sealed class WorkbenchCommandHandler(
         WorkbenchDefinition definition,
         IReadOnlyList<string> pkColumns,
         IReadOnlyList<string> keyValues,
-        IReadOnlyList<IReadOnlyDictionary<string, string?>>? submittedDetails,
+        IReadOnlyList<DetailTableSaveRequest>? detailSections,
         CancellationToken token)
     {
-        if (definition.DetailTable is null || submittedDetails is not { Count: 0 })
+        if (detailSections is not { Count: > 0 })
             return null;
-        if (EmptyDetailPolicyFor(definition.DetailNoSave, effectEngine.GeneratesDetailRows(definition))
-            != EmptyDetailPolicy.RejectAfterEffects)
-            return null;
-        if (await WorkbenchSql.HasDetailRowsAsync(connection, transaction, definition.DetailTable, pkColumns, keyValues, token))
-            return null;
-        return [new FieldError("", "该模块无明细资料不可保存。", "DETAIL_REQUIRED")];
+        var detailTables = EffectiveDetailTables(definition);
+        var generatesDetailRows = effectEngine.GeneratesDetailRows(definition);
+        foreach (var section in detailSections)
+        {
+            if (section.Rows is not { Count: 0 })
+                continue;
+            var table = detailTables.FirstOrDefault(item => item.TableId.Equals(section.TableId, StringComparison.OrdinalIgnoreCase));
+            if (table is null)
+                continue;
+            if (EmptyDetailPolicyFor(table.DetailNoSave, generatesDetailRows) != EmptyDetailPolicy.RejectAfterEffects)
+                continue;
+            var fkColumns = DetailForeignKeyColumns(table, pkColumns);
+            if (await WorkbenchSql.HasDetailRowsAsync(connection, transaction, table.TableId, fkColumns, keyValues, token))
+                continue;
+            return [new FieldError("", "该模块无明细资料不可保存。", "DETAIL_REQUIRED", Table: table.TableId)];
+        }
+        return null;
     }
+
 
     /// <summary>提交了空明细时，模块的"无明细不可保存"该如何处置。</summary>
     internal enum EmptyDetailPolicy
@@ -932,12 +1006,14 @@ public sealed class WorkbenchCommandHandler(
             : RecordSaveResult.Failed(RecordAccessStatus.ValidationFailed, "VALIDATION_FAILED",
                 "明细数据校验未通过。", errors);
 
+    /// <summary>一张明细表的保存结果：RowKeys 按提交行下标对齐（未写入的行占位 null）。</summary>
+    private sealed record DetailTableOutcome(string TableId, IReadOnlyList<string?> RowKeys);
+
     /// <summary>
-    /// 明细保存结果：Errors 非空即失败；RowKeys 与提交的明细行**按下标一一对应**
-    /// （未写入的行占位 null），来源记忆据此把来源记到正确的行上。
-    /// null 表示"本次未提交明细"（既有明细行未被触碰，相关记忆保持原样）。
+    /// 明细保存结果：Errors 非空即失败；Tables 仅包含本次实际提交（Rows 非 null）的明细表。
+    /// null 表示"本次未提交任何明细表"（既有明细行未被触碰，相关记忆保持原样）。
     /// </summary>
-    private sealed record DetailSaveOutcome(IReadOnlyList<FieldError>? Errors, IReadOnlyList<string?>? RowKeys);
+    private sealed record DetailSaveOutcome(IReadOnlyList<FieldError>? Errors, IReadOnlyList<DetailTableOutcome>? Tables);
 
     private async Task<DetailSaveOutcome> SaveDetailsAsync(
         SqlConnection connection,
@@ -947,8 +1023,7 @@ public sealed class WorkbenchCommandHandler(
         IReadOnlyList<string> pkColumns,
         IReadOnlyList<string> keyValues,
         IReadOnlyDictionary<string, object?> masterValues,
-        IReadOnlyList<IReadOnlyDictionary<string, string?>>? details,
-        IReadOnlyList<string?>? submittedSerials,
+        IReadOnlyList<DetailTableSaveRequest>? detailSections,
         string employeeName,
         bool isNew,
         CancellationToken token)
@@ -957,42 +1032,87 @@ public sealed class WorkbenchCommandHandler(
         // update that only touches master fields must leave existing detail rows alone,
         // while an empty list is the caller asking to clear (or, on modules that require
         // details, a rejected save). Collapsing the two would silently wipe details.
-        if (details is null)
+        if (detailSections is null)
         {
             return new(null, null);
         }
-        // 模块收不下明细时，把提交上来的明细静默丢掉会返回一个"成功"的假象——调用方以为
-        // 明细已保存，实际什么都没写。纯主表模块允许省略明细（null 或空数组），但不允许
-        // 提交了明细还被无声丢弃。
-        if (definition.DetailTable is null)
+        var detailTables = EffectiveDetailTables(definition);
+        if (detailTables.Count == 0)
         {
-            return details.Count == 0
-                ? new(null, [])
-                : new([new FieldError("", "该模块没有明细资料，不能提交明细。", "DETAIL_NOT_SUPPORTED")], null);
+            // 模块收不下明细时，把提交上来的明细静默丢掉会返回一个"成功"的假象——调用方以为
+            // 明细已保存，实际什么都没写。纯主表模块允许省略明细（null 或空数组），但不允许
+            // 提交了明细还被无声丢弃。
+            return detailSections.Any(section => section.Rows is { Count: > 0 })
+                ? new([new FieldError("", "该模块没有明细资料，不能提交明细。", "DETAIL_NOT_SUPPORTED")], null)
+                : new(null, []);
         }
-        if (form.DetailFields.Count == 0)
+        var unknown = detailSections.FirstOrDefault(section =>
+            !detailTables.Any(table => table.TableId.Equals(section.TableId, StringComparison.OrdinalIgnoreCase)));
+        if (unknown is not null)
         {
-            return details.Count == 0
-                ? new(null, [])
-                : new([new FieldError("", "该模块的明细字段未开放，无法保存明细。", "DETAIL_NOT_SUPPORTED")], null);
+            return new([new FieldError("", $"该模块没有明细表：{unknown.TableId}。", "DETAIL_NOT_SUPPORTED")], null);
         }
-        if (details.Count == 0)
+        var outcomes = new List<DetailTableOutcome>(detailSections.Count);
+        foreach (var section in detailSections)
+        {
+            // Rows 为 null 表示本次不触碰该表明细（修改主表时保持既有明细行）
+            if (section.Rows is null)
+            {
+                continue;
+            }
+            var detailTable = detailTables.First(table => table.TableId.Equals(section.TableId, StringComparison.OrdinalIgnoreCase));
+            var outcome = await SaveDetailTableAsync(connection, transaction, definition, form, pkColumns, keyValues,
+                masterValues, detailTable, section, employeeName, isNew, token);
+            if (outcome.Errors is not null)
+            {
+                return new(outcome.Errors, null);
+            }
+            outcomes.Add(new DetailTableOutcome(detailTable.TableId, outcome.RowKeys ?? []));
+        }
+        return new(null, outcomes);
+    }
+
+    private async Task<(IReadOnlyList<FieldError>? Errors, IReadOnlyList<string?>? RowKeys)> SaveDetailTableAsync(
+        SqlConnection connection,
+        SqlTransaction transaction,
+        WorkbenchDefinition definition,
+        FormDefinition form,
+        IReadOnlyList<string> pkColumns,
+        IReadOnlyList<string> keyValues,
+        IReadOnlyDictionary<string, object?> masterValues,
+        WorkbenchDetailTableDefinition detailTable,
+        DetailTableSaveRequest section,
+        string employeeName,
+        bool isNew,
+        CancellationToken token)
+    {
+        var tableId = detailTable.TableId;
+        var fkColumns = DetailForeignKeyColumns(detailTable, pkColumns);
+        var submittedRows = section.Rows ?? [];
+        var detailFields = DetailFormFields(form, tableId);
+        if (detailFields.Count == 0)
+        {
+            return submittedRows.Count == 0
+                ? (null, [])
+                : ([new FieldError("", "该模块的明细字段未开放，无法保存明细。", "DETAIL_NOT_SUPPORTED", Table: tableId)], null);
+        }
+        if (submittedRows.Count == 0)
         {
             // 明细可以由保存期的效果动作自行派生（如盘点单按库区范围展开明细）。此时
             // "调用方没提交明细"不等于"这张单据最终没有明细"，不能在这里直接拒绝——
             // 真正的判据是效果跑完后明细表里有没有行，由 DetailRequirementAsync 复核。
-            if (EmptyDetailPolicyFor(definition.DetailNoSave, effectEngine.GeneratesDetailRows(definition))
+            if (EmptyDetailPolicyFor(detailTable.DetailNoSave, effectEngine.GeneratesDetailRows(definition))
                 == EmptyDetailPolicy.Reject)
             {
-                return new([new FieldError("", "该模块无明细资料不可保存。", "DETAIL_REQUIRED")], null);
+                return ([new FieldError("", "该模块无明细资料不可保存。", "DETAIL_REQUIRED", Table: tableId)], null);
             }
-            await WorkbenchSql.DeleteDetailRowsAsync(connection, transaction, definition.DetailTable, pkColumns, keyValues, token);
-            return new(null, []);
+            await WorkbenchSql.DeleteDetailRowsAsync(connection, transaction, tableId, fkColumns, keyValues, token);
+            return (null, []);
         }
 
         // 判据读的是**补齐后的主表值**（调用方在此之前已按 MasterDerivedColumnFiller 补齐只读联动列）：
         // 这些列前端不会提交，但"有明细就必须有值"的语义不变，确实没有值的仍在这里拒绝。
-        if (!string.IsNullOrWhiteSpace(definition.DetailNoFields))
+        if (!string.IsNullOrWhiteSpace(detailTable.DetailNoFields))
         {
             // 只校验**主表录入面上真实存在的字段**。DETAIL_NO_FIELDS 是随模块一起维护的历史元数据，
             // 里面可能留着本模块录入面根本没有的键——典型是会计日记帐（3203）的 ACCOUNT_ID：
@@ -1002,17 +1122,17 @@ public sealed class WorkbenchCommandHandler(
             var entryKeys = new HashSet<string>(
                 form.MasterFields.Where(field => field.IsVisible).Select(field => field.Key),
                 StringComparer.OrdinalIgnoreCase);
-            var missing = definition.DetailNoFields.Split(';', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)
+            var missing = detailTable.DetailNoFields.Split(';', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)
                 .Where(entryKeys.Contains)
                 .Where(field => !masterValues.TryGetValue(field, out var value) || value is null || value is string text && string.IsNullOrWhiteSpace(text))
                 .ToList();
             if (missing.Count > 0)
             {
-                return new(missing.Select(field => new FieldError(field, "新增明细前必须填写该主表字段。", "DETAIL_NO_FIELDS_MISSING")).ToList(), null);
+                return (missing.Select(field => new FieldError(field, "新增明细前必须填写该主表字段。", "DETAIL_NO_FIELDS_MISSING", Table: tableId)).ToList(), null);
             }
         }
 
-        var detailIdentity = await WorkbenchSql.GetIdentityColumnsAsync(connection, transaction, definition.DetailTable, token);
+        var detailIdentity = await WorkbenchSql.GetIdentityColumnsAsync(connection, transaction, tableId, token);
         var errors = new List<FieldError>();
         var rows = new List<Dictionary<string, object?>>();
         // 金额精度跟单据币别走（ADR-037）：整单取一次，明细行沿用主表币别
@@ -1023,20 +1143,20 @@ public sealed class WorkbenchCommandHandler(
             token);
         // 数量精度跟计量单位走（ADR-037）：整表 27 行，一次载入比逐行查库划算
         var unitPrecisions = await LoadUnitPrecisionsAsync(connection, transaction, token);
-        for (var rowIndex = 0; rowIndex < details.Count; rowIndex++)
+        for (var rowIndex = 0; rowIndex < submittedRows.Count; rowIndex++)
         {
-            var rowUnitId = details[rowIndex].TryGetValue("UNIT_ID", out var unitValue) ? unitValue?.Trim() : null;
+            var rowUnitId = submittedRows[rowIndex].TryGetValue("UNIT_ID", out var unitValue) ? unitValue?.Trim() : null;
             var quantityDecimals = rowUnitId is not null && unitPrecisions.TryGetValue(rowUnitId, out var unitDp)
                 ? unitDp
                 : (int?)null;
             var validation = RecordPayloadValidator.ValidateSubmitted(
-                form.DetailFields, details[rowIndex], amountDecimals, quantityDecimals);
-            // Detail row errors carry the row index so the front end can locate the exact row
-            errors.AddRange(validation.Errors.Select(error => error with { RowIndex = rowIndex }));
+                detailFields, submittedRows[rowIndex], amountDecimals, quantityDecimals);
+            // Detail row errors carry the table and row index so the front end can locate the exact row
+            errors.AddRange(validation.Errors.Select(error => error with { RowIndex = rowIndex, Table = tableId }));
             var row = new Dictionary<string, object?>(validation.Converted, StringComparer.OrdinalIgnoreCase);
-            RecordPayloadValidator.ApplyDefaults(form.DetailFields, row);
+            RecordPayloadValidator.ApplyDefaults(detailFields, row);
             // 明细中未提供的字段，若主表存在同名值（如 CURR_ID/CURR_RATE/TAX_ID），由服务端从主表带入
-            foreach (var detailField in form.DetailFields)
+            foreach (var detailField in detailFields)
             {
                 if (row.ContainsKey(detailField.Key))
                 {
@@ -1047,89 +1167,90 @@ public sealed class WorkbenchCommandHandler(
                     row[detailField.Key] = masterValue;
                 }
             }
-            for (var i = 0; i < pkColumns.Count; i++)
+            for (var i = 0; i < fkColumns.Count; i++)
             {
-                var pkField = form.DetailFields.FirstOrDefault(field => field.Key.Equals(pkColumns[i], StringComparison.OrdinalIgnoreCase));
+                var pkField = detailFields.FirstOrDefault(field => field.Key.Equals(fkColumns[i], StringComparison.OrdinalIgnoreCase));
                 if (pkField is null)
                 {
-                    errors.Add(new FieldError(pkColumns[i], "明细表缺少主表关联字段。", "MASTER_KEY_NOT_IN_DETAIL", rowIndex));
+                    errors.Add(new FieldError(fkColumns[i], "明细表缺少主表关联字段。", "MASTER_KEY_NOT_IN_DETAIL", rowIndex, tableId));
                     continue;
                 }
                 if (RecordPayloadValidator.TryConvert(pkField.DataType, keyValues[i], out var keyValue))
                 {
-                    row[pkColumns[i]] = keyValue;
+                    row[fkColumns[i]] = keyValue;
                 }
             }
             // 服务端复算明细行金额（金额以服务端为权威）
-            RecalculateDetailAmounts(form.DetailFields, row, masterValues, amountDecimals, amountRounding);
+            RecalculateDetailAmounts(detailFields, row, masterValues, amountDecimals, amountRounding);
             rows.Add(row);
         }
         // 回传的既有项次必须互不相同：同一行身份被用两次会让第二行撞主键（库层拒绝外，先给可读的 400）
-        if (submittedSerials is not null)
+        if (section.Serials is not null)
         {
             var seenSerials = new HashSet<int>();
-            for (var index = 0; index < submittedSerials.Count && index < rows.Count; index++)
+            for (var index = 0; index < section.Serials.Count && index < rows.Count; index++)
             {
-                if (!int.TryParse(submittedSerials[index]?.Trim(), out var serial) || serial <= 0)
+                if (!int.TryParse(section.Serials[index]?.Trim(), out var serial) || serial <= 0)
                 {
                     continue;
                 }
                 if (!seenSerials.Add(serial))
                 {
-                    return new([new FieldError("SERIAL_NO", "明细项次重复，无法保存。", "DUPLICATE_DETAIL_SERIAL", index)], null);
+                    return ([new FieldError("SERIAL_NO", "明细项次重复，无法保存。", "DUPLICATE_DETAIL_SERIAL", index, tableId)], null);
                 }
             }
         }
-        RecordPayloadValidator.AssignSerialNumbers(rows, form.DetailFields, submittedSerials);
+        RecordPayloadValidator.AssignSerialNumbers(rows, detailFields, section.Serials);
         // 引用来源带出的**成本/输入列**（如应付明细的对账单价）必须先于金额复算补齐：
         // 复算按 QTY×PRICE 算金额，先算后补会让金额丢掉刚带出来的单价。补齐是服务端的事——
         // 这些列在界面上仍是只读，客户端构造请求也提交不进来。
         var referenceError = await DetailReferenceColumnFiller.FillAsync(
-            connection, transaction, definition.DetailTable, form.DetailFields, rows, token);
+            connection, transaction, tableId, detailFields, rows, token);
         if (referenceError is not null)
         {
-            return new([referenceError], null);
+            return ([referenceError with { Table = referenceError.Table ?? tableId }], null);
         }
         foreach (var row in rows)
         {
-            RecalculateDetailAmounts(form.DetailFields, row, masterValues, amountDecimals, amountRounding);
+            RecalculateDetailAmounts(detailFields, row, masterValues, amountDecimals, amountRounding);
         }
         // 应收货款单（170101）等引用单据的明细：金额/数量从送货（退货）单明细带出
-        await FillReferencedAmountsAsync(connection, transaction, form.DetailFields, rows, token);
+        await FillReferencedAmountsAsync(connection, transaction, detailFields, rows, token);
         for (var rowIndex = 0; rowIndex < rows.Count; rowIndex++)
         {
-            errors.AddRange(RecordPayloadValidator.CheckRequiredAndRegex(form.DetailFields, rows[rowIndex])
-                .Select(error => error with { RowIndex = rowIndex }));
+            errors.AddRange(RecordPayloadValidator.CheckRequiredAndRegex(detailFields, rows[rowIndex])
+                .Select(error => error with { RowIndex = rowIndex, Table = tableId }));
         }
         if (errors.Count == 0)
         {
-            errors.AddRange(await ReferenceGuardService.ValidateRowsAsync(connection, transaction, form.DetailFields, rows, token));
+            errors.AddRange((await ReferenceGuardService.ValidateRowsAsync(connection, transaction, detailFields, rows, token))
+                .Select(error => error.Table is null ? error with { Table = tableId } : error));
         }
         if (errors.Count > 0)
         {
-            return new(errors, null);
+            return (errors, null);
         }
 
-        if (DetailDuplicateGuard.FindDuplicate(form.DetailFields, rows) is { } duplicateRow)
+        if (DetailDuplicateGuard.FindDuplicate(detailFields, rows) is { } duplicateRow)
         {
-            return new([duplicateRow], null);
+            return ([duplicateRow with { Table = tableId }], null);
         }
 
-        await WorkbenchSql.DeleteDetailRowsAsync(connection, transaction, definition.DetailTable, pkColumns, keyValues, token);
-        var detailPhysical = await WorkbenchSql.GetPhysicalColumnsAsync(connection, transaction, definition.DetailTable, token);
+        await WorkbenchSql.DeleteDetailRowsAsync(connection, transaction, tableId, fkColumns, keyValues, token);
+        var detailPhysical = await WorkbenchSql.GetPhysicalColumnsAsync(connection, transaction, tableId, token);
         // 明细行键取自明细表主键列（含主表键与行号列）：来源记忆按它定位，行增删后不会串行。
         // 行键**按提交下标对齐**（未写入的行占位 null），否则跳过的行会让后续行的记忆记到别人身上。
-        var detailPkColumns = await WorkbenchSql.GetPrimaryKeyColumnsAsync(connection, transaction, definition.DetailTable, token);
+        var detailPkColumns = await WorkbenchSql.GetPrimaryKeyColumnsAsync(connection, transaction, tableId, token);
         var rowKeys = new List<string?>(rows.Count);
         for (var rowIndex = 0; rowIndex < rows.Count; rowIndex++)
         {
             var row = rows[rowIndex];
-            var fillErrors = await FillServerColumnsAsync(connection, transaction, definition.DetailTable, form.DetailFields, row, employeeName, isNew, token);
+            var fillErrors = await FillServerColumnsAsync(connection, transaction, tableId, detailFields, row, employeeName, isNew, token);
             if (fillErrors.Count > 0)
             {
-                return new(fillErrors.Select(error => error with { RowIndex = rowIndex }).ToList(), null);
+                return (fillErrors.Select(error => error with { RowIndex = rowIndex, Table = tableId }).ToList(), null);
             }
-            var detailFormKeys = form.DetailFields.Where(field => !field.IsVirtual && row.ContainsKey(field.Key) && !detailIdentity.Contains(field.Key)).Select(field => field.Key).ToList();
+            var detailFormKeys = detailFields.Where(field => !field.IsVirtual && row.ContainsKey(field.Key) && !detailIdentity.Contains(field.Key)).Select(field => field.Key).ToList();
             var detailColumns = BuildInsertColumns(detailFormKeys, row, detailPhysical, detailIdentity);
             if (detailColumns.Count == 0)
             {
@@ -1138,23 +1259,64 @@ public sealed class WorkbenchCommandHandler(
             }
             try
             {
-                await InsertRowAsync(connection, transaction, definition.DetailTable, detailColumns, row, detailIdentity, token);
+                await InsertRowAsync(connection, transaction, tableId, detailColumns, row, detailIdentity, token);
             }
             // 明细行被库拒绝（必填列为空 / 编号重复 / 超长 / 外键不存在）属用户可预期的输入问题：
-            // 转成带行号的字段级 400，不再穿透成 500，也不把库错误原文透出。
+            // 转成带表名与行号的字段级 400，不再穿透成 500，也不把库错误原文透出。
             catch (SqlException ex) when (WriteFailureTranslator.IsExpectedWriteFailure(ex))
             {
-                var detailFailure = WriteFailureTranslator.Translate(ex, definition.DetailTable, rowIndex);
+                var detailFailure = WriteFailureTranslator.Translate(ex, tableId, rowIndex);
                 logger.LogWarning(ex, "明细写入被拒 module={ModuleId} table={Table} row={Row} code={Code}",
-                    definition.ModuleId, definition.DetailTable, rowIndex, detailFailure.Code);
-                return new([detailFailure], null);
+                    definition.ModuleId, tableId, rowIndex, detailFailure.Code);
+                return ([detailFailure with { Table = detailFailure.Table ?? tableId }], null);
             }
             rowKeys.Add(detailPkColumns.Count == 0
                 ? null
                 : FormChooserSourceMemo.SerializeKey(detailPkColumns.Select(column => ValueToString(row.GetValueOrDefault(column)))));
         }
-        return new(null, rowKeys);
+        return (null, rowKeys);
     }
+
+    /// <summary>按明细表分区调用档 2「建议位置」填充：输入与输出同形，行仍由各表独立保存。</summary>
+    private static async Task<(IReadOnlyList<DetailTableSaveRequest>? Sections, IReadOnlyList<SaveWarning> Warnings)> ApplyDepotLocationSuggestionsAsync(
+        SqlConnection connection,
+        SqlTransaction transaction,
+        WorkbenchDefinition definition,
+        IReadOnlyList<DetailTableSaveRequest>? sections,
+        DepotStockPolicyService depotPolicies,
+        CancellationToken token)
+    {
+        if (sections is not { Count: > 0 })
+        {
+            return (sections, []);
+        }
+        var warnings = new List<SaveWarning>();
+        var updated = new List<DetailTableSaveRequest>(sections.Count);
+        foreach (var section in sections)
+        {
+            if (section.Rows is not { Count: > 0 })
+            {
+                updated.Add(section);
+                continue;
+            }
+            var suggestion = await DepotLocationSuggestionService.FillAsync(connection, transaction, definition, section.Rows, depotPolicies, token);
+            warnings.AddRange(suggestion.Warnings);
+            updated.Add(suggestion.Details is null ? section : section with { Rows = suggestion.Details });
+        }
+        return (updated, warnings);
+    }
+
+    /// <summary>主表派生列「从明细携带」读取的明细行：取模块首张明细表本次提交的行。</summary>
+    private static IReadOnlyList<IReadOnlyDictionary<string, string?>>? CarryRowsFor(
+        WorkbenchDefinition definition, SaveRecordRequest request)
+    {
+        if (request.DetailTables is not { Count: > 0 } sections || definition.DetailTable is null)
+        {
+            return null;
+        }
+        return sections.FirstOrDefault(section => section.TableId.Equals(definition.DetailTable, StringComparison.OrdinalIgnoreCase))?.Rows;
+    }
+
 
     /// <summary>引用单据金额带出：明细含 S_R_TYPE/S_R_NO/S_R_SERIAL_NO 时从 COP_SEND_D 读取金额填充。</summary>
     private static async Task FillReferencedAmountsAsync(
@@ -1422,14 +1584,15 @@ public sealed class WorkbenchCommandHandler(
         WorkbenchDefinition definition,
         CancellationToken token)
     {
-        if (definition.DetailTable is null || definition.MasterPkOrder.Count < 2)
+        var detailTable = EffectiveDetailTables(definition).FirstOrDefault()?.TableId;
+        if (detailTable is null || definition.MasterPkOrder.Count < 2)
         {
             return;
         }
         if (!await WorkbenchSql.ColumnExistsAsync(connection, transaction, definition.MasterTable, "AMOUNT_TAX", token)
-            || !await WorkbenchSql.ColumnExistsAsync(connection, transaction, definition.DetailTable, "AMOUNT", token)
-            || await WorkbenchSql.ColumnExistsAsync(connection, transaction, definition.DetailTable, "AMOUNT_TAX", token)
-            || await WorkbenchSql.ColumnExistsAsync(connection, transaction, definition.DetailTable, "TAX_SUM", token))
+            || !await WorkbenchSql.ColumnExistsAsync(connection, transaction, detailTable, "AMOUNT", token)
+            || await WorkbenchSql.ColumnExistsAsync(connection, transaction, detailTable, "AMOUNT_TAX", token)
+            || await WorkbenchSql.ColumnExistsAsync(connection, transaction, detailTable, "TAX_SUM", token))
         {
             return;
         }
@@ -1440,7 +1603,7 @@ public sealed class WorkbenchCommandHandler(
             UPDATE m SET m.[AMOUNT_TAX]=d.[AMOUNT]
             FROM dbo.[{definition.MasterTable}] m
             INNER JOIN (SELECT [{typeColumn}],[{noColumn}],SUM([AMOUNT]) AS [AMOUNT]
-                        FROM dbo.[{definition.DetailTable}]
+                        FROM dbo.[{detailTable}]
                         GROUP BY [{typeColumn}],[{noColumn}]) d
               ON m.[{typeColumn}]=d.[{typeColumn}] AND m.[{noColumn}]=d.[{noColumn}];
             """, connection, transaction);
@@ -1459,12 +1622,13 @@ public sealed class WorkbenchCommandHandler(
         WorkbenchDefinition definition,
         CancellationToken token)
     {
-        if (definition.DetailTable is null || definition.MasterPkOrder.Count < 2)
+        var detailTable = EffectiveDetailTables(definition).FirstOrDefault()?.TableId;
+        if (detailTable is null || definition.MasterPkOrder.Count < 2)
         {
             return;
         }
         await MasterAmountRollup.ApplyAsync(connection, transaction, definition.MasterTable,
-            definition.DetailTable, definition.MasterPkOrder, keyValues: null, token);
+            detailTable, definition.MasterPkOrder, keyValues: null, token);
         if (await WorkbenchSql.ColumnExistsAsync(connection, transaction, definition.MasterTable, "PREPAY_AMOUNT", token)
             && await WorkbenchSql.ColumnExistsAsync(connection, transaction, definition.MasterTable, "AMOUNT", token))
         {
@@ -1621,7 +1785,7 @@ public sealed class WorkbenchCommandHandler(
 
     /// <summary>
     /// 记录「本次提交里用户选过的来源」，供读取回显决定用哪个来源解析同组伴生字段。
-    /// 只写本次提交涉及的字段：主表逐字段替换；明细按行键增删（行已不存在的记忆一并清理）。
+    /// 只写本次提交涉及的字段：主表逐字段替换；明细按「明细表 × 行键」增删（行已不存在的记忆一并清理）。
     /// 未携带来源时不触碰既有记忆——其它调用方与未重选来源的编辑保存行为不变。
     /// </summary>
     private async Task WriteChooserSourceMemoAsync(
@@ -1630,12 +1794,12 @@ public sealed class WorkbenchCommandHandler(
         WorkbenchDefinition definition,
         FormDefinition form,
         IReadOnlyList<string> keyValues,
-        IReadOnlyList<string?>? detailRowKeys,
+        IReadOnlyList<DetailTableOutcome>? detailOutcomes,
         SaveRecordRequest request,
         string employeeName,
         CancellationToken token)
     {
-        if (request.ChooserSources is null && request.DetailChooserSources is null)
+        if (request.ChooserSources is null && request.DetailTables is not { Count: > 0 })
         {
             return;
         }
@@ -1656,45 +1820,50 @@ public sealed class WorkbenchCommandHandler(
                 }
             }
         }
-        var detailEntries = new List<(string Field, string KeyValues, int Serial)>();
-        if (request.DetailChooserSources is not null && detailRowKeys is not null)
+
+        await ReplaceMemoEntriesAsync(connection, transaction, definition.ModuleId, definition.MasterTable, masterEntries, masterKeyValues, employeeName, token);
+        if (detailOutcomes is not { Count: > 0 } || request.DetailTables is not { Count: > 0 } sections)
         {
-            for (var index = 0; index < request.DetailChooserSources.Count && index < detailRowKeys.Count; index++)
+            return;
+        }
+        foreach (var outcome in detailOutcomes)
+        {
+            var section = sections.FirstOrDefault(item => item.TableId.Equals(outcome.TableId, StringComparison.OrdinalIgnoreCase));
+            if (section?.ChooserSources is null)
+            {
+                continue;
+            }
+            var detailFields = DetailFormFields(form, outcome.TableId);
+            var detailRowKeys = outcome.RowKeys;
+            var detailEntries = new List<(string Field, string KeyValues, int Serial)>();
+            for (var index = 0; index < section.ChooserSources.Count && index < detailRowKeys.Count; index++)
             {
                 // 未写入的行（占位 null）没有行键可记，跳过；下标仍与提交行对齐
-                if (request.DetailChooserSources[index] is not { } rowSources || detailRowKeys[index] is not { } rowKey
+                if (section.ChooserSources[index] is not { } rowSources || detailRowKeys[index] is not { } rowKey
                     || !FormChooserSourceMemo.KeyFits(rowKey))
                 {
                     continue;
                 }
                 foreach (var (fieldKey, serial) in rowSources)
                 {
-                    if (TryResolveRememberedSource(form.DetailFields, fieldKey, serial, out var field))
+                    if (TryResolveRememberedSource(detailFields, fieldKey, serial, out var field))
                     {
                         detailEntries.Add((field!.Key, rowKey, serial));
                     }
                 }
             }
             // 明细行整体重写：清理已不存在行的记忆，避免记忆指向不存在的明细行。
-            if (definition.DetailTable is not null)
+            var live = detailRowKeys.Where(key => key is not null).Select(key => key!).ToHashSet(StringComparer.Ordinal);
+            var existing = await FormChooserSourceMemo.ReadAsync(connection, transaction, definition.ModuleId, outcome.TableId, masterKeyValues, token);
+            var stale = existing.Keys
+                .Select(FormChooserSourceMemo.ParseEntryKey)
+                .Where(entry => !live.Contains(entry.KeyValues))
+                .ToList();
+            if (stale.Count > 0)
             {
-                var live = detailRowKeys.Where(key => key is not null).Select(key => key!).ToHashSet(StringComparer.Ordinal);
-                var existing = await FormChooserSourceMemo.ReadAsync(connection, transaction, definition.ModuleId, definition.DetailTable, masterKeyValues, token);
-                var stale = existing.Keys
-                    .Select(FormChooserSourceMemo.ParseEntryKey)
-                    .Where(entry => !live.Contains(entry.KeyValues))
-                    .ToList();
-                if (stale.Count > 0)
-                {
-                    await FormChooserSourceMemo.DeleteEntriesAsync(connection, transaction, definition.ModuleId, definition.DetailTable, stale, token);
-                }
+                await FormChooserSourceMemo.DeleteEntriesAsync(connection, transaction, definition.ModuleId, outcome.TableId, stale, token);
             }
-        }
-
-        await ReplaceMemoEntriesAsync(connection, transaction, definition.ModuleId, definition.MasterTable, masterEntries, masterKeyValues, employeeName, token);
-        if (definition.DetailTable is not null)
-        {
-            await ReplaceMemoEntriesAsync(connection, transaction, definition.ModuleId, definition.DetailTable, detailEntries, masterKeyValues, employeeName, token);
+            await ReplaceMemoEntriesAsync(connection, transaction, definition.ModuleId, outcome.TableId, detailEntries, masterKeyValues, employeeName, token);
         }
     }
 

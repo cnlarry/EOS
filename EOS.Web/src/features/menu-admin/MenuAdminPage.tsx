@@ -124,6 +124,21 @@ export interface MenuAdminModule {
    * 而不是把真正要配的东西藏起来。
    */
   NODE_KIND?: string | null
+  /** 明细表清单（MODULE_DETAIL_TABLES）：多明细表模型；提供时保存按清单全量替换。 */
+  DETAIL_TABLES?: MenuAdminDetailTable[] | null
+}
+
+/** 模块管理的明细表条目（对应 MODULE_DETAIL_TABLES 一行）。 */
+export interface MenuAdminDetailTable {
+  T_ID: string
+  SORT_NO?: number
+  TITLE?: string | null
+  FOREIGN_KEY?: string | null
+  DETAIL_NO_FIELDS?: string | null
+  DETAIL_NO_SAVE?: boolean
+  NOT_BACK_FIELDS?: string | null
+  DETAIL_IMPORT_ENABLED?: boolean
+  DISPLAY_TITLE?: string | null
 }
 
 /** 发布校验结果与发布结果（与后端 WorkbenchPublishResult 对应）。 */
@@ -355,7 +370,7 @@ export function MenuAdminPage() {
   const [contextMenu, setContextMenu] = useState<{ x: number; y: number; module: MenuAdminModule } | null>(null)
   const [editingId, setEditingId] = useState<number | null>(null)
   const [renameValue, setRenameValue] = useState('')
-  const [tableChooser, setTableChooser] = useState<'master' | 'detail' | null>(null)
+  const [tableChooser, setTableChooser] = useState<'master' | 'detail' | 'detailExtra' | null>(null)
   const [iconPickerModule, setIconPickerModule] = useState<MenuAdminModule | null>(null)
   const [fieldPicker, setFieldPicker] = useState<null | { target: 'sortFields' | 'detailNoFields' | 'notBackM' | 'notBack' }>(null)
   const [filterBuilderOpen, setFilterBuilderOpen] = useState(false)
@@ -838,7 +853,29 @@ export function MenuAdminPage() {
 
   const iconEntries = useMemo(() => Object.entries(navigationIcons), [])
 
-  const pickTable = (kind: 'master' | 'detail', tableId: string, tableDesc: string | null) => {
+  const pickTable = (kind: 'master' | 'detail' | 'detailExtra', tableId: string, tableDesc: string | null) => {
+    if (kind === 'detailExtra') {
+      // 多明细清单：追加一张明细表（同一张表不重复加入）
+      patch((d) => {
+        const tables = d.DETAIL_TABLES ?? []
+        if (tables.some(table => table.T_ID.toUpperCase() === tableId.toUpperCase())) return d
+        return {
+          ...d,
+          DETAIL_TABLES: [...tables, {
+            T_ID: tableId,
+            SORT_NO: (tables.length + 1) * 10,
+            TITLE: null,
+            DETAIL_NO_FIELDS: null,
+            DETAIL_NO_SAVE: false,
+            NOT_BACK_FIELDS: null,
+            DETAIL_IMPORT_ENABLED: false,
+            DISPLAY_TITLE: tableDesc ?? tableId,
+          }],
+        }
+      })
+      setTableChooser(null)
+      return
+    }
     patch((d) => ({
       ...d,
       ...(kind === 'master'
@@ -848,7 +885,16 @@ export function MenuAdminPage() {
     setTableChooser(null)
   }
 
-  const openTableChooser = (kind: 'master' | 'detail') => {
+  const patchDetailTable = (index: number, changes: Partial<MenuAdminDetailTable>) => {
+    patch((d) => {
+      const tables = [...(d.DETAIL_TABLES ?? [])]
+      if (!tables[index]) return d
+      tables[index] = { ...tables[index], ...changes }
+      return { ...d, DETAIL_TABLES: tables }
+    })
+  }
+
+  const openTableChooser = (kind: 'master' | 'detail' | 'detailExtra') => {
     setTableChooser(kind)
   }
 
@@ -1264,12 +1310,14 @@ export function MenuAdminPage() {
                             <div className="d-flex flex-wrap gap-3 mt-2">
                               <Checkbox label="统一表单（浏览、新增、编辑）" disabled={!editing} checked={draft.UNIFIED_FORM_ENABLED} onChange={(checked) => patch((d) => ({ ...d, UNIFIED_FORM_ENABLED: checked, UNIFIED_FORM_EDIT_ENABLED: checked ? d.UNIFIED_FORM_EDIT_ENABLED : false }))} />
                               <Checkbox label="允许写入（新增、修改、删除）" disabled={!editing || !draft.UNIFIED_FORM_ENABLED} checked={draft.UNIFIED_FORM_EDIT_ENABLED} onChange={(checked) => patch((d) => ({ ...d, UNIFIED_FORM_EDIT_ENABLED: checked, UNIFIED_FORM_ENABLED: checked ? true : d.UNIFIED_FORM_ENABLED, DETAIL_IMPORT_ENABLED: checked ? d.DETAIL_IMPORT_ENABLED : false }))} />
+                              {!Array.isArray(draft.DETAIL_TABLES) && (
                               <Checkbox
                                 label="明细导入（统一表单明细网格）"
                                 disabled={!editing || !draft.UNIFIED_FORM_EDIT_ENABLED || !draft.DETAIL_TABLE}
                                 checked={draft.DETAIL_IMPORT_ENABLED === true}
                                 onChange={(checked) => patch((d) => ({ ...d, DETAIL_IMPORT_ENABLED: checked }))}
                               />
+                              )}
                             </div>
                             <div className="text-secondary small mt-1">
                                            </div>
@@ -1283,6 +1331,48 @@ export function MenuAdminPage() {
                       </>
                     )}
                     {activeFormTab === 'detail' && (
+                      Array.isArray(draft.DETAIL_TABLES) ? (
+                        <div>
+                          <div className="d-flex align-items-center gap-2 mb-2">
+                            <span className="text-secondary small fw-semibold">明细表清单（多明细）</span>
+                            <Button size="sm" title="新增明细表" disabled={!editing || !draft.MASTER_TABLE} onClick={() => openTableChooser('detailExtra')}>新增明细表</Button>
+                          </div>
+                          {draft.DETAIL_TABLES.length === 0 && (
+                            <div className="text-secondary small mb-2">暂无明细表：点「新增明细表」从表清单选择，可配置多张。</div>
+                          )}
+                          {draft.DETAIL_TABLES.map((table, index) => (
+                            <div key={`${table.T_ID}-${index}`} className="border rounded p-2 mb-2">
+                              <div className="d-flex align-items-center gap-2 mb-1">
+                                <span className="small fw-semibold">{table.T_ID}</span>
+                                {table.DISPLAY_TITLE && <span className="small text-secondary">{table.DISPLAY_TITLE}</span>}
+                                <span className="small text-secondary">顺序 {index + 1}</span>
+                                <Button size="sm" variant="ghost" disabled={!editing} title="移除该明细表" onClick={() => patch((d) => ({ ...d, DETAIL_TABLES: (d.DETAIL_TABLES ?? []).filter((_, i) => i !== index) }))}>移除</Button>
+                              </div>
+                              <div className="row g-2">
+                                <div className="col-6">
+                                  <Input label="页签标题" readOnly value={table.TITLE ?? ''} onChange={(value) => patchDetailTable(index, { TITLE: value || null })} />
+                                </div>
+                                <div className="col-6">
+                                  <Input label="关联列（按主键顺序，; 分隔；留空取同名）" readOnly value={table.FOREIGN_KEY ?? ''} onChange={(value) => patchDetailTable(index, { FOREIGN_KEY: value || null })} />
+                                </div>
+                                <div className="col-6">
+                                  <Input label="新增明细时必需字段" readOnly value={table.DETAIL_NO_FIELDS ?? ''} onChange={(value) => patchDetailTable(index, { DETAIL_NO_FIELDS: value || null })} />
+                                </div>
+                                <div className="col-6">
+                                  <Input label="不可解批字段（副表）" readOnly value={table.NOT_BACK_FIELDS ?? ''} onChange={(value) => patchDetailTable(index, { NOT_BACK_FIELDS: value || null })} />
+                                </div>
+                              </div>
+                              <div className="d-flex flex-wrap gap-3 mt-2">
+                                <Checkbox label="无明细资料不可保存" disabled={!editing} checked={table.DETAIL_NO_SAVE === true} onChange={(checked) => patchDetailTable(index, { DETAIL_NO_SAVE: checked })} />
+                                <Checkbox label="明细导入（该表）" disabled={!editing || !draft.UNIFIED_FORM_EDIT_ENABLED} checked={table.DETAIL_IMPORT_ENABLED === true} onChange={(checked) => patchDetailTable(index, { DETAIL_IMPORT_ENABLED: checked })} />
+                              </div>
+                            </div>
+                          ))}
+                          <div className="d-flex flex-wrap gap-3 my-2">
+                            <Checkbox label="通用查询（副表）" disabled={!editing} checked={draft.SEARCH_2} onChange={(checked) => patch((d) => ({ ...d, SEARCH_2: checked }))} />
+                          </div>
+                        </div>
+                      ) : (
                       <>
                         <div className="row g-2">
                           <div className="col-6">
@@ -1330,6 +1420,7 @@ export function MenuAdminPage() {
                           )}
                         </div>
                       </>
+                      )
                     )}
                     {/* 行为配置面已迁出本页（ADR-033）：自定义按钮 → 230103，行为动作 → 230104。
                         本页只留发布与版本历史——它们是模块级事实，结构性改动仍从这里统一发布。 */}
@@ -1411,7 +1502,7 @@ export function MenuAdminPage() {
       </ErpListCard>
       <UnifiedChooser
         open={tableChooser !== null}
-        title={tableChooser === 'master' ? '选择操作主表' : '选择操作副表'}
+        title={tableChooser === 'master' ? '选择操作主表' : tableChooser === 'detail' ? '选择操作副表' : '选择明细表'}
         source={{ kind: 'sourceKey', key: 'menu-admin.tables' }}
         getRowId={(row) => String(row.T_ID)}
         mode="single"

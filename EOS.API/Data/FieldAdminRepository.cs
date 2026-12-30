@@ -327,7 +327,9 @@ public sealed class FieldAdminRepository(
             SELECT
               (SELECT COUNT(*) FROM dbo.FIELDS f WITH (NOLOCK) WHERE f.T_ID=@TableId) AS Fields,
               (SELECT COUNT(*) FROM dbo.MODULES m WITH (NOLOCK)
-                WHERE LTRIM(RTRIM(ISNULL(m.MASTER_TABLE,''))) = @TableId OR LTRIM(RTRIM(ISNULL(m.DETAIL_TABLE,''))) = @TableId) AS Modules,
+                WHERE LTRIM(RTRIM(ISNULL(m.MASTER_TABLE,''))) = @TableId
+                   OR EXISTS (SELECT 1 FROM dbo.MODULE_DETAIL_TABLES d WITH (NOLOCK)
+                              WHERE d.M_IDX = m.M_IDX AND LTRIM(RTRIM(ISNULL(d.T_ID,''))) = @TableId)) AS Modules,
               (SELECT COUNT(*) FROM dbo.TABLES t2 WITH (NOLOCK)
                 WHERE @TableId IN (LTRIM(RTRIM(ISNULL(t2.FK_T_ID_1,''))),LTRIM(RTRIM(ISNULL(t2.FK_T_ID_2,''))),
                                    LTRIM(RTRIM(ISNULL(t2.FK_T_ID_3,''))),LTRIM(RTRIM(ISNULL(t2.FK_T_ID_4,''))),

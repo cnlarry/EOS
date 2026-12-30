@@ -42,7 +42,8 @@ public sealed class ReportAdminRepository(DbConnectionFactory connections)
                    LTRIM(RTRIM(ISNULL(ISO_NO,''))),LTRIM(RTRIM(ISNULL(HEADER_ID,''))),LTRIM(RTRIM(ISNULL(TAIL_ID,''))),
                    LTRIM(RTRIM(ISNULL(FOOTER_TEXT,''))),ISNULL(IS_DEFAULT,0),
                    LTRIM(RTRIM(ISNULL(REPORT_FILTER,''))),LTRIM(RTRIM(ISNULL(REMARK,''))),
-                   LTRIM(RTRIM(ISNULL(FORMAT_ID,''))),LTRIM(RTRIM(ISNULL(COMPANY_ID,'')))
+                   LTRIM(RTRIM(ISNULL(FORMAT_ID,''))),LTRIM(RTRIM(ISNULL(COMPANY_ID,''))),
+                   LTRIM(RTRIM(ISNULL(DETAIL_TABLE,'')))
             FROM dbo.REPORT WITH (NOLOCK) WHERE M_IDX=@ModuleId ORDER BY IS_DEFAULT DESC,REPORT_ID;
             """;
         await using var connection = connections.Create();
@@ -58,7 +59,7 @@ public sealed class ReportAdminRepository(DbConnectionFactory connections)
                 EmptyToNull(reader.GetString(3)), EmptyToNull(reader.GetString(4)), EmptyToNull(reader.GetString(5)),
                 EmptyToNull(reader.GetString(6)), reader.GetBoolean(7),
                 EmptyToNull(reader.GetString(8)), EmptyToNull(reader.GetString(9)), EmptyToNull(reader.GetString(10)),
-                EmptyToNull(reader.GetString(11))));
+                EmptyToNull(reader.GetString(11)), DetailTable: EmptyToNull(reader.GetString(12))));
         }
         return result;
     }
@@ -72,7 +73,8 @@ public sealed class ReportAdminRepository(DbConnectionFactory connections)
                    LTRIM(RTRIM(ISNULL(ISO_NO,''))),LTRIM(RTRIM(ISNULL(HEADER_ID,''))),LTRIM(RTRIM(ISNULL(TAIL_ID,''))),
                    LTRIM(RTRIM(ISNULL(FOOTER_TEXT,''))),ISNULL(IS_DEFAULT,0),
                    LTRIM(RTRIM(ISNULL(REPORT_FILTER,''))),LTRIM(RTRIM(ISNULL(REMARK,''))),
-                   LTRIM(RTRIM(ISNULL(FORMAT_ID,''))),LTRIM(RTRIM(ISNULL(COMPANY_ID,'')))
+                   LTRIM(RTRIM(ISNULL(FORMAT_ID,''))),LTRIM(RTRIM(ISNULL(COMPANY_ID,''))),
+                   LTRIM(RTRIM(ISNULL(DETAIL_TABLE,'')))
             FROM dbo.REPORT WITH (NOLOCK) ORDER BY M_IDX,IS_DEFAULT DESC,REPORT_ID;
             """;
         await using var connection = connections.Create();
@@ -87,7 +89,7 @@ public sealed class ReportAdminRepository(DbConnectionFactory connections)
                 EmptyToNull(reader.GetString(3)), EmptyToNull(reader.GetString(4)), EmptyToNull(reader.GetString(5)),
                 EmptyToNull(reader.GetString(6)), reader.GetBoolean(7),
                 EmptyToNull(reader.GetString(8)), EmptyToNull(reader.GetString(9)), EmptyToNull(reader.GetString(10)),
-                EmptyToNull(reader.GetString(11))));
+                EmptyToNull(reader.GetString(11)), DetailTable: EmptyToNull(reader.GetString(12))));
         }
         return result;
     }
@@ -97,10 +99,10 @@ public sealed class ReportAdminRepository(DbConnectionFactory connections)
         const string sql = """
             INSERT INTO dbo.REPORT
                 (REPORT_ID,REPORT_NAME,M_IDX,ISO_NO,HEADER_ID,FOOTER_TEXT,TAIL_ID,FORMAT_ID,COMPANY_ID,
-                 IS_DEFAULT,REMARK,REPORT_FILTER,CREATED_BY,CREATED_TIME,MODIFIED_BY,MODIFIED_TIME)
+                 IS_DEFAULT,REMARK,REPORT_FILTER,DETAIL_TABLE,CREATED_BY,CREATED_TIME,MODIFIED_BY,MODIFIED_TIME)
             VALUES
                 (@ReportId,@ReportName,@ModuleId,@IsoNo,@HeaderId,@FooterText,@TailId,@FormatId,@CompanyId,
-                 @IsDefault,@Remark,@ReportFilter,@User,GETDATE(),@User,GETDATE());
+                 @IsDefault,@Remark,@ReportFilter,@DetailTable,@User,GETDATE(),@User,GETDATE());
             """;
         await using var connection = connections.Create();
         await connection.OpenAsync(token);
@@ -114,7 +116,7 @@ public sealed class ReportAdminRepository(DbConnectionFactory connections)
         const string sql = """
             UPDATE dbo.REPORT
             SET REPORT_NAME=@ReportName,ISO_NO=@IsoNo,HEADER_ID=@HeaderId,FOOTER_TEXT=@FooterText,TAIL_ID=@TailId,
-                FORMAT_ID=@FormatId,COMPANY_ID=@CompanyId,
+                FORMAT_ID=@FormatId,COMPANY_ID=@CompanyId,DETAIL_TABLE=@DetailTable,
                 IS_DEFAULT=@IsDefault,REMARK=@Remark,REPORT_FILTER=@ReportFilter,
                 MODIFIED_BY=@User,MODIFIED_TIME=GETDATE()
             WHERE REPORT_ID=@ReportId;
@@ -240,6 +242,30 @@ public sealed class ReportAdminRepository(DbConnectionFactory connections)
         await command.ExecuteNonQueryAsync(token);
     }
 
+    /// <summary>模块的明细表清单（MODULE_DETAIL_TABLES，供报表绑定明细表下拉）。</summary>
+    public async Task<List<ReportAdminFieldOption>> DetailTablesAsync(int moduleId, CancellationToken token)
+    {
+        const string sql = """
+            SELECT LTRIM(RTRIM(d.T_ID)),
+                   COALESCE(NULLIF(LTRIM(RTRIM(d.TITLE)),''),
+                            NULLIF(LTRIM(RTRIM(t.T_DESC)),''), LTRIM(RTRIM(d.T_ID)))
+            FROM dbo.MODULE_DETAIL_TABLES d WITH (NOLOCK)
+            LEFT JOIN dbo.TABLES t WITH (NOLOCK) ON LTRIM(RTRIM(t.T_ID)) = LTRIM(RTRIM(d.T_ID))
+            WHERE d.M_IDX = @ModuleId ORDER BY d.SORT_NO, d.T_ID;
+            """;
+        await using var connection = connections.Create();
+        await connection.OpenAsync(token);
+        await using var command = new SqlCommand(sql, connection);
+        command.Parameters.Add("@ModuleId", SqlDbType.Int).Value = moduleId;
+        await using var reader = await command.ExecuteReaderAsync(token);
+        var result = new List<ReportAdminFieldOption>();
+        while (await reader.ReadAsync(token))
+        {
+            result.Add(new ReportAdminFieldOption(reader.GetString(0), string.Empty, reader.GetString(1)));
+        }
+        return result;
+    }
+
     public async Task<List<ReportAdminFieldOption>> FieldOptionsAsync(int moduleId, CancellationToken token)
     {
         const string sql = """
@@ -247,8 +273,8 @@ public sealed class ReportAdminRepository(DbConnectionFactory connections)
             FROM (
                 SELECT LTRIM(RTRIM(MASTER_TABLE)) T_ID FROM dbo.MODULES WHERE M_IDX=@ModuleId
                 UNION ALL
-                SELECT LTRIM(RTRIM(DETAIL_TABLE)) FROM dbo.MODULES
-                WHERE M_IDX=@ModuleId AND LTRIM(RTRIM(ISNULL(DETAIL_TABLE,'')))<>''
+                SELECT LTRIM(RTRIM(T_ID)) FROM dbo.MODULE_DETAIL_TABLES WITH (NOLOCK)
+                WHERE M_IDX=@ModuleId AND LTRIM(RTRIM(ISNULL(T_ID,'')))<>''
             ) t
             INNER JOIN dbo.FIELDS c WITH (NOLOCK) ON c.T_ID=t.T_ID AND COALESCE(c.IS_VIRTUAL,0)=0
             WHERE EXISTS (SELECT 1 FROM sys.columns col
@@ -341,6 +367,7 @@ public sealed class ReportAdminRepository(DbConnectionFactory connections)
         command.Parameters.Add("@ReportId", SqlDbType.NChar, 100).Value = draft.ReportId.Trim();
         command.Parameters.AddWithNullable("ReportName", SqlDbType.NVarChar, 200, draft.ReportName);
         if (includeModule) command.Parameters.Add("@ModuleId", SqlDbType.Int).Value = draft.ModuleId ?? 0;
+        command.Parameters.AddWithNullable("DetailTable", SqlDbType.NVarChar, 100, string.IsNullOrWhiteSpace(draft.DetailTable) ? null : draft.DetailTable.Trim());
         command.Parameters.AddWithNullable("IsoNo", SqlDbType.NVarChar, 100, draft.IsoNo);
         command.Parameters.AddWithNullable("HeaderId", SqlDbType.NChar, 20, draft.HeaderId);
         command.Parameters.AddWithNullable("FooterText", SqlDbType.NVarChar, 4000, draft.FooterText);

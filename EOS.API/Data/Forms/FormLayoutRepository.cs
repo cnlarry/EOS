@@ -48,7 +48,7 @@ public sealed class FormLayoutRepository(
         }
 
         var layout = await FormLayoutReader.ReadAsync(
-            connection, moduleId, module.MasterTable, module.DetailTable, token);
+            connection, moduleId, module.MasterTable, module.DetailTables, token);
         // 主表字段池含虚拟列：它们是选择器回写的伴生显示列，能排进版式（运行态按只读字段渲染）
         var masterFields = await WorkbenchDefinitionBuilder.ReadFormFieldRows(
             connection, module.MasterTable, module.MasterTable, token, includeVirtual: true);
@@ -70,16 +70,26 @@ public sealed class FormLayoutRepository(
             .Where(row => !FormLayoutFactsBuilder.IsLifecycleSystemColumn(row.Key))
             .ToList();
 
-        IReadOnlyList<FormFieldRow> detailFields = [];
-        IReadOnlyDictionary<string, FormLayoutFieldFact> detailFacts =
-            new Dictionary<string, FormLayoutFieldFact>(StringComparer.OrdinalIgnoreCase);
-        if (!string.IsNullOrWhiteSpace(module.DetailTable))
+        // 每张明细表各自装配设计态：版式段（MODULE_FORM_LAYOUT.T_ID 归属）+ 字段池 + 字段事实
+        var detailDesigns = new List<FormLayoutTableDesign>();
+        foreach (var detailTable in module.DetailTables)
         {
-            detailFields = await WorkbenchDefinitionBuilder.ReadFormFieldRows(
-                connection, module.MasterTable, module.DetailTable, token, includeVirtual: true);
-            detailFacts = await FormLayoutFactsBuilder.BuildAsync(
-                connection, module.MasterTable, module.DetailTable, token);
+            var detailFields = await WorkbenchDefinitionBuilder.ReadFormFieldRows(
+                connection, module.MasterTable, detailTable, token, includeVirtual: true);
+            var detailFacts = await FormLayoutFactsBuilder.BuildAsync(
+                connection, module.MasterTable, detailTable, token);
+            var section = layout.DetailTables?
+                .FirstOrDefault(item => item.TableId.Equals(detailTable, StringComparison.OrdinalIgnoreCase));
+            var sectionRows = section?.Rows ?? [];
+            detailDesigns.Add(BuildTableDesign(
+                detailTable,
+                sectionRows.Select(row => new FormLayoutRow(
+                    row.Key, 1, row.OrderNo, 1, 1, false, null, row.CellGroup, row.CellRole, row.Hidden, row.CellTitle)).ToList(),
+                detailFields, detailFacts, rights, isDetail: true, customized: section?.Customized ?? false));
         }
+        var firstDetailDesign = detailDesigns.Count > 0
+            ? detailDesigns[0]
+            : new FormLayoutTableDesign(string.Empty, [], []);
 
         var stamp = await ReadStampAsync(connection, null, moduleId, token);
         // 呈现配置与运行态同口径下发：非法/未配置回落本页签；宽高只在弹窗方式下有意义，
@@ -90,20 +100,17 @@ public sealed class FormLayoutRepository(
             moduleId,
             module.Title,
             module.MasterTable,
-            string.IsNullOrWhiteSpace(module.DetailTable) ? null : module.DetailTable,
+            module.DetailTable,
             EffectiveTabs(layout),
             BuildTableDesign(module.MasterTable, businessMasterRows, businessMasterFields, masterFacts, rights,
                 isDetail: false, customized: layout.MasterCustomized && businessMasterRows.Count > 0),
-            BuildTableDesign(
-                module.DetailTable ?? string.Empty,
-                layout.Detail.Select(row => new FormLayoutRow(
-                    row.Key, 1, row.OrderNo, 1, 1, false, null, null, 0, row.Hidden)).ToList(),
-                detailFields, detailFacts, rights, isDetail: true, customized: layout.DetailCustomized),
+            firstDetailDesign,
             stamp,
             openMode,
             isDialog ? module.DialogWidth : null,
             isDialog ? module.DialogHeight : null,
-            SystemFields: systemFields);
+            SystemFields: systemFields,
+            DetailTables: detailDesigns);
     }
 
     /// <summary>可套用来源：只列共用同一主表的模块（跨主表套用会把业务上不该出现的同名字段排进表单）。</summary>
@@ -118,7 +125,7 @@ public sealed class FormLayoutRepository(
         }
         const string sql = """
             SELECT m.M_IDX, LTRIM(RTRIM(ISNULL(m.M_DESC,''))),
-                   CASE WHEN LTRIM(RTRIM(ISNULL(m.DETAIL_TABLE,''))) = '' THEN 0 ELSE 1 END
+                   CASE WHEN EXISTS (SELECT 1 FROM dbo.MODULE_DETAIL_TABLES d WITH (NOLOCK) WHERE d.M_IDX=m.M_IDX) THEN 1 ELSE 0 END
             FROM dbo.MODULES m WITH (NOLOCK)
             WHERE LTRIM(RTRIM(ISNULL(m.MASTER_TABLE,''))) = @MasterTable AND m.M_IDX <> @ModuleId
             ORDER BY m.M_IDX;
@@ -158,13 +165,31 @@ public sealed class FormLayoutRepository(
         // 列跨度按**该行所属页签的列数**夹取（页签级事实，未给则落兜底 4 列）：
         // 设计器与运行态必须同源，否则设计态排 3 段、运行态按 2 列渲染会把格子挤到下一行
         var layout = FormLayoutSubmission.Normalize(request);
+        // 旧单明细保存契约（未提交 detailTables）只覆盖首张明细表，其余明细表的版式行原样保留：
+        // 否则多明细模块用旧版设计器保存一次，会把其它明细表的版式全部删光。
+        if (layout.DetailTables is null && module.DetailTables.Count > 1 && module.DetailTable is { } firstDetailTable)
+        {
+            var existing = await FormLayoutReader.ReadAsync(
+                connection, moduleId, module.MasterTable, module.DetailTables, token);
+            var preserved = new List<FormDetailTableLayout>
+            {
+                new(firstDetailTable, layout.Detail, layout.DetailCustomized && layout.Detail.Count > 0),
+            };
+            preserved.AddRange(existing.DetailTables?
+                .Where(section => !section.TableId.Equals(firstDetailTable, StringComparison.OrdinalIgnoreCase))
+                ?? []);
+            layout = layout with { DetailTables = preserved };
+        }
         var masterFacts = await FormLayoutFactsBuilder.BuildAsync(
             connection, module.MasterTable, module.MasterTable, token);
-        var detailFacts = string.IsNullOrWhiteSpace(module.DetailTable)
-            ? new Dictionary<string, FormLayoutFieldFact>(StringComparer.OrdinalIgnoreCase)
-            : await FormLayoutFactsBuilder.BuildAsync(connection, module.MasterTable, module.DetailTable!, token);
+        var detailFactsByTable = new Dictionary<string, IReadOnlyDictionary<string, FormLayoutFieldFact>>(StringComparer.OrdinalIgnoreCase);
+        foreach (var detailTable in module.DetailTables)
+        {
+            detailFactsByTable[detailTable] = await FormLayoutFactsBuilder.BuildAsync(
+                connection, module.MasterTable, detailTable, token);
+        }
 
-        var issues = FormLayoutValidator.Validate(layout, masterFacts, detailFacts);
+        var issues = FormLayoutValidator.Validate(layout, masterFacts, detailFactsByTable);
         if (issues.Count > 0)
         {
             return new FormLayoutSaveOutcome(
@@ -253,7 +278,7 @@ public sealed class FormLayoutRepository(
                     isReset
                         ? $"重置模块 {moduleId} 的表单版式为默认版式。"
                         : $"保存模块 {moduleId} 的表单版式（页签 {layout!.Tabs.Count} 个〔{DescribeTabColumns(layout.Tabs)}〕、"
-                          + $"主表 {layout.Master.Count} 行、明细 {layout.Detail.Count} 行）。"
+                          + $"主表 {layout.Master.Count} 行、明细 {DetailRowCount(layout)} 行）。"
                           + DescribePresentation(module, presentation),
                     executor, ResourceType, result: 1, fieldChanges: null, token,
                     detailJson: layout is null ? null : JsonSerializer.Serialize(layout));
@@ -341,30 +366,43 @@ public sealed class FormLayoutRepository(
             await command.ExecuteNonQueryAsync(token);
         }
 
-        if (string.IsNullOrWhiteSpace(module.DetailTable))
+        var detailSections = layout.DetailTables is { Count: > 0 } configuredSections
+            ? configuredSections
+            : !string.IsNullOrWhiteSpace(module.DetailTable) && layout.Detail.Count > 0
+                ? [new FormDetailTableLayout(module.DetailTable, layout.Detail, layout.DetailCustomized)]
+                : [];
+        foreach (var section in detailSections)
         {
-            return;
-        }
-        foreach (var row in layout.Detail)
-        {
-            await using var command = new SqlCommand(rowSql, connection, transaction);
-            command.Parameters.Add("@ModuleId", SqlDbType.Int).Value = module.ModuleId;
-            command.Parameters.Add("@Table", SqlDbType.NVarChar, 100).Value = module.DetailTable;
-            command.Parameters.Add("@Field", SqlDbType.NVarChar, 100).Value = row.Key;
-            command.Parameters.Add("@TabNo", SqlDbType.Int).Value = 1;
-            command.Parameters.Add("@OrderNo", SqlDbType.Int).Value = row.OrderNo;
-            command.Parameters.Add("@Span", SqlDbType.TinyInt).Value = (byte)1;
-            command.Parameters.Add("@RowSpan", SqlDbType.TinyInt).Value = (byte)1;
-            command.Parameters.Add("@NewLine", SqlDbType.Bit).Value = false;
-            command.Parameters.Add("@SectionId", SqlDbType.NVarChar, 50).Value = DBNull.Value;
-            command.Parameters.Add("@CellGroup", SqlDbType.NVarChar, 50).Value = DBNull.Value;
-            command.Parameters.Add("@CellRole", SqlDbType.TinyInt).Value = (byte)0;
-            command.Parameters.Add("@Hidden", SqlDbType.Bit).Value = row.Hidden;
-            command.Parameters.Add("@CellTitle", SqlDbType.NVarChar, 200).Value = DBNull.Value;
-            command.Parameters.Add("@UpdatedBy", SqlDbType.NVarChar, 50).Value = (object?)userId ?? DBNull.Value;
-            await command.ExecuteNonQueryAsync(token);
+            if (!WorkbenchSql.Identifier.IsMatch(section.TableId))
+            {
+                continue;
+            }
+            foreach (var row in section.Rows)
+            {
+                await using var command = new SqlCommand(rowSql, connection, transaction);
+                command.Parameters.Add("@ModuleId", SqlDbType.Int).Value = module.ModuleId;
+                command.Parameters.Add("@Table", SqlDbType.NVarChar, 100).Value = section.TableId;
+                command.Parameters.Add("@Field", SqlDbType.NVarChar, 100).Value = row.Key;
+                command.Parameters.Add("@TabNo", SqlDbType.Int).Value = 1;
+                command.Parameters.Add("@OrderNo", SqlDbType.Int).Value = row.OrderNo;
+                command.Parameters.Add("@Span", SqlDbType.TinyInt).Value = (byte)1;
+                command.Parameters.Add("@RowSpan", SqlDbType.TinyInt).Value = (byte)1;
+                command.Parameters.Add("@NewLine", SqlDbType.Bit).Value = false;
+                command.Parameters.Add("@SectionId", SqlDbType.NVarChar, 50).Value = DBNull.Value;
+                command.Parameters.Add("@CellGroup", SqlDbType.NVarChar, 50).Value = (object?)row.CellGroup ?? DBNull.Value;
+                command.Parameters.Add("@CellRole", SqlDbType.TinyInt).Value = (byte)row.CellRole;
+                command.Parameters.Add("@Hidden", SqlDbType.Bit).Value = row.Hidden;
+                command.Parameters.Add("@CellTitle", SqlDbType.NVarChar, 200).Value = (object?)row.CellTitle ?? DBNull.Value;
+                command.Parameters.Add("@UpdatedBy", SqlDbType.NVarChar, 50).Value = (object?)userId ?? DBNull.Value;
+                await command.ExecuteNonQueryAsync(token);
+            }
         }
     }
+
+    private static int DetailRowCount(FormLayoutDefinition layout) =>
+        layout.DetailTables is { Count: > 0 } sections
+            ? sections.Sum(section => section.Rows.Count)
+            : layout.Detail.Count;
 
     private static async Task DeleteRowsAsync(
         SqlConnection connection, SqlTransaction? transaction, int moduleId, CancellationToken token)
@@ -622,10 +660,9 @@ public sealed class FormLayoutRepository(
         SqlConnection connection, int moduleId, CancellationToken token)
     {
         // 呈现配置取模块声明（FORM_OPEN_MODE / FORM_DIALOG_WIDTH / FORM_DIALOG_HEIGHT）；
-        // 页签与一行几列都只来自 MODULE_FORM_TAB（迁移 322 起模块级列数已删）
+        // 明细表清单取 MODULE_DETAIL_TABLES；页签与一行几列都只来自 MODULE_FORM_TAB
         const string sql = """
             SELECT LTRIM(RTRIM(ISNULL(M_DESC,''))), LTRIM(RTRIM(ISNULL(MASTER_TABLE,''))),
-                   LTRIM(RTRIM(ISNULL(DETAIL_TABLE,''))),
                    FORM_OPEN_MODE, FORM_DIALOG_WIDTH, FORM_DIALOG_HEIGHT
             FROM dbo.MODULES WITH (NOLOCK) WHERE M_IDX=@ModuleId;
             """;
@@ -641,12 +678,15 @@ public sealed class FormLayoutRepository(
         {
             return null;
         }
-        var detailTable = reader.GetString(2);
-        var openMode = reader.IsDBNull(3) ? null : reader.GetString(3);
-        var dialogWidth = reader.IsDBNull(4) ? (int?)null : reader.GetInt32(4);
-        var dialogHeight = reader.IsDBNull(5) ? (int?)null : reader.GetInt32(5);
-        return new ModuleInfo(moduleId, reader.GetString(0), masterTable,
-            detailTable.Length == 0 ? null : detailTable, openMode, dialogWidth, dialogHeight);
+        var title = reader.GetString(0);
+        var openMode = reader.IsDBNull(2) ? null : reader.GetString(2);
+        var dialogWidth = reader.IsDBNull(3) ? (int?)null : reader.GetInt32(3);
+        var dialogHeight = reader.IsDBNull(4) ? (int?)null : reader.GetInt32(4);
+        await reader.CloseAsync();
+        var detailTables = (await ModuleDetailTableRepository.ReadAsync(connection, null, moduleId, token))
+            .Select(item => item.TableId)
+            .ToList();
+        return new ModuleInfo(moduleId, title, masterTable, detailTables, openMode, dialogWidth, dialogHeight);
     }
 
     /// <summary>
@@ -763,8 +803,12 @@ public sealed class FormLayoutRepository(
     }
 
     private sealed record ModuleInfo(
-        int ModuleId, string Title, string MasterTable, string? DetailTable,
-        string? OpenMode = null, int? DialogWidth = null, int? DialogHeight = null);
+        int ModuleId, string Title, string MasterTable, IReadOnlyList<string> DetailTables,
+        string? OpenMode = null, int? DialogWidth = null, int? DialogHeight = null)
+    {
+        /// <summary>首张明细表（旧单明细设计态/运行态的投影点）。</summary>
+        public string? DetailTable => DetailTables.Count > 0 ? DetailTables[0] : null;
+    }
 
     private sealed record LayoutBackup(
         IReadOnlyList<FormTabDefinition> Tabs,

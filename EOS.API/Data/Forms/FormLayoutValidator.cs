@@ -36,16 +36,51 @@ public static class FormLayoutValidator
         FormLayoutDefinition layout,
         IReadOnlyDictionary<string, FormLayoutFieldFact> masterFields,
         IReadOnlyDictionary<string, FormLayoutFieldFact> detailFields)
+        => Validate(layout, masterFields,
+            new Dictionary<string, IReadOnlyDictionary<string, FormLayoutFieldFact>>(StringComparer.OrdinalIgnoreCase)
+            {
+                [layout.DetailTables?.FirstOrDefault()?.TableId ?? string.Empty] = detailFields,
+            });
+
+    /// <summary>
+    /// 多明细表校验：<paramref name="detailTables"/> 为「明细表名 → 字段事实」。
+    /// 版式里出现不属于本模块的明细表或字段都按 fail-closed 报问题。
+    /// </summary>
+    public static IReadOnlyList<FormLayoutValidationIssue> Validate(
+        FormLayoutDefinition layout,
+        IReadOnlyDictionary<string, FormLayoutFieldFact> masterFields,
+        IReadOnlyDictionary<string, IReadOnlyDictionary<string, FormLayoutFieldFact>> detailTables)
     {
         var issues = new List<FormLayoutValidationIssue>();
 
         ValidateTabs(layout, issues);
-        ValidateRows(layout.Master, masterFields, layout, isMaster: true, issues);
-        ValidateRows(
-            layout.Detail.Select(row => new FormLayoutRow(row.Key, 1, row.OrderNo, 1, 1, false, null, null, 0, row.Hidden)).ToList(),
-            detailFields, layout, isMaster: false, issues);
+        ValidateRows(layout.Master, masterFields, layout, isMaster: true, layout.MasterCustomized, issues);
+        if (layout.DetailTables is { Count: > 0 } sections)
+        {
+            foreach (var section in sections)
+            {
+                if (!detailTables.TryGetValue(section.TableId, out var tableFields))
+                {
+                    issues.Add(new FormLayoutValidationIssue(
+                        "FORM_LAYOUT_DETAIL_TABLE_UNKNOWN",
+                        $"版式引用的明细表 {section.TableId} 不属于该模块。"));
+                    continue;
+                }
+                ValidateRows(ToLayoutRows(section.Rows), tableFields, layout, isMaster: false, section.Customized, issues);
+            }
+        }
+        else
+        {
+            var firstFields = detailTables.Count > 0
+                ? detailTables.First().Value
+                : new Dictionary<string, FormLayoutFieldFact>(StringComparer.OrdinalIgnoreCase);
+            ValidateRows(ToLayoutRows(layout.Detail), firstFields, layout, isMaster: false, layout.DetailCustomized, issues);
+        }
         return issues;
     }
+
+    private static IReadOnlyList<FormLayoutRow> ToLayoutRows(IReadOnlyList<FormDetailLayoutRow> rows) =>
+        rows.Select(row => new FormLayoutRow(row.Key, 1, row.OrderNo, 1, 1, false, null, null, 0, row.Hidden)).ToList();
 
     /// <summary>该行所属页签的列数上限（页签级事实；历史快照缺该值时兜底 4 列）。</summary>
     private static int ColumnsOf(FormLayoutDefinition layout, int tabNo) =>
@@ -70,6 +105,7 @@ public static class FormLayoutValidator
         IReadOnlyDictionary<string, FormLayoutFieldFact> fields,
         FormLayoutDefinition layout,
         bool isMaster,
+        bool customized,
         List<FormLayoutValidationIssue> issues)
     {
         var tabNumbers = layout.Tabs.Select(tab => tab.No).ToHashSet();
@@ -159,7 +195,6 @@ public static class FormLayoutValidator
 
 
         // 已定制的表：未列出的字段即"未加入表单"，与隐藏同效，故不可移除类字段必须出现
-        var customized = isMaster ? layout.MasterCustomized : layout.DetailCustomized;
         if (!customized) return;
         foreach (var fact in fields.Values)
         {

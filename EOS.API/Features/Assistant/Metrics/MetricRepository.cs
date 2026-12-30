@@ -106,11 +106,12 @@ public sealed class MetricRepository(DbConnectionFactory connections) : IMetricR
     public async Task<IReadOnlyList<int>> FindModuleIdsByTableAsync(string table, CancellationToken token)
     {
         const string sql = """
-            SELECT M_IDX
-            FROM dbo.MODULES WITH (NOLOCK)
-            WHERE LTRIM(RTRIM(ISNULL(MASTER_TABLE, ''))) = @Table
-               OR LTRIM(RTRIM(ISNULL(DETAIL_TABLE, ''))) = @Table
-            ORDER BY CASE WHEN LTRIM(RTRIM(ISNULL(MASTER_TABLE, ''))) = @Table THEN 0 ELSE 1 END, M_IDX;
+            SELECT m.M_IDX
+            FROM dbo.MODULES m WITH (NOLOCK)
+            WHERE LTRIM(RTRIM(ISNULL(m.MASTER_TABLE, ''))) = @Table
+               OR EXISTS (SELECT 1 FROM dbo.MODULE_DETAIL_TABLES d WITH (NOLOCK)
+                          WHERE d.M_IDX = m.M_IDX AND LTRIM(RTRIM(ISNULL(d.T_ID, ''))) = @Table)
+            ORDER BY CASE WHEN LTRIM(RTRIM(ISNULL(m.MASTER_TABLE, ''))) = @Table THEN 0 ELSE 1 END, m.M_IDX;
             """;
         await using var connection = connections.Create();
         await connection.OpenAsync(token);

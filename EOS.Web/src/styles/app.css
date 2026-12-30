@@ -3502,3 +3502,23 @@ button.erp-catalog-group-title:hover { background: var(--tblr-primary-lt); }
 .erp-detail-pair-static { display: flex; flex-direction: column; padding: 2px 8px; line-height: 1.2; min-width: 0; }
 .erp-detail-pair-static .erp-pair-cell-main,
 .erp-detail-pair-static .erp-pair-cell-sub { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* 统一表单多明细页签（detailTables 多张时显示在明细网格上方） */
+.erp-detail-tabs { display: flex; flex-wrap: wrap; gap: 4px; padding: 0 10px; margin-bottom: 4px; }
+.erp-detail-tab { padding: 4px 12px; font-size: var(--erp-font-md); color: var(--tblr-body-color); background: transparent; border: 1px solid var(--tblr-border-color); border-radius: var(--tblr-border-radius); cursor: pointer; }
+.erp-detail-tab:hover { background: var(--tblr-border-color); }
+.erp-detail-tab.is-active { color: var(--tblr-primary); border-color: var(--tblr-primary); background: var(--tblr-bg-surface); font-weight: 600; }
+
+/* 明细卡标题栏与明细表页签（工作台 / 统一表单 / 表单设计器共用，几何对齐参考实现） */
+.erp-detail-card .card-header.erp-detail-tabs-header { align-items: stretch; gap: 10px; min-height: 44px; padding: 0 10px 0 12px; }
+.erp-detail-tabs-header .erp-detail-tabs { align-self: flex-end; display: flex; flex-wrap: nowrap; gap: 0; min-width: 0; margin: 10px 0 -1px; padding: 0; border: 0; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
+.erp-detail-tabs-header .erp-detail-tabs::-webkit-scrollbar { display: none; }
+.erp-detail-tabs-header .erp-detail-tabs .nav-item { flex: 0 0 auto; }
+.erp-detail-tabs-header .erp-detail-tabs .nav-item + .nav-item { margin-left: -1px; }
+.erp-detail-tabs-header .erp-detail-tabs .nav-link { display: inline-flex; align-items: center; height: 34px; padding: 0 16px; margin-bottom: 0; font-size: var(--erp-font-sm); font-weight: 500; line-height: 1; white-space: nowrap; color: var(--tblr-secondary); background: transparent; border: 1px solid transparent; border-bottom: 0; border-radius: var(--erp-radius-md) var(--erp-radius-md) 0 0; }
+.erp-detail-tabs-header .erp-detail-tabs .nav-link:hover { color: var(--tblr-body-color); background: var(--tblr-bg-surface-secondary); }
+.erp-detail-tabs-header .erp-detail-tabs .nav-link:focus-visible { outline: 2px solid var(--tblr-primary); outline-offset: -2px; }
+.erp-detail-tabs-header .erp-detail-tabs .nav-link.active { position: relative; z-index: 1; color: var(--tblr-body-color); font-weight: 600; background: var(--erp-table-header-bg); border-color: var(--tblr-border-color); border-bottom-color: var(--erp-table-header-bg); box-shadow: 0 1px 0 var(--erp-table-header-bg); }
+.erp-detail-tabs-lead { display: flex; align-items: center; align-self: center; min-width: 0; }
+.erp-detail-tabs-single { align-self: center; display: inline-flex; align-items: center; height: 34px; padding-left: 2px; font-size: var(--erp-font-sm); font-weight: 600; white-space: nowrap; color: var(--tblr-secondary); }
+.erp-detail-tabs-content { display: flex; align-items: center; gap: 8px; flex: 1 1 auto; min-width: 0; min-height: 44px; }

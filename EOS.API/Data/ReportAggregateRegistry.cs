@@ -505,7 +505,13 @@ public static class ReportAggregateRegistry
     private static readonly ReportAggregate SysModulesList = new(
         "SYS_Modules_List",
         """
-        SELECT M_IDX, M_ALIAS, M_DESC, M_P_IDX, SORT_IDX, M_TAG, M_URL, MASTER_TABLE, DETAIL_TABLE, REMARK
+        SELECT M_IDX, M_ALIAS, M_DESC, M_P_IDX, SORT_IDX, M_TAG, M_URL, MASTER_TABLE,
+               ISNULL(STUFF((SELECT N',' + LTRIM(RTRIM(d.T_ID))
+                             FROM dbo.MODULE_DETAIL_TABLES d WITH (NOLOCK)
+                             WHERE d.M_IDX=dbo.MODULES.M_IDX
+                             ORDER BY d.SORT_NO, d.T_ID
+                             FOR XML PATH(''), TYPE).value('.', 'nvarchar(max)'), 1, 1, N''), N'') AS DETAIL_TABLE,
+               REMARK
         FROM dbo.MODULES WITH (NOLOCK)
         """,
         "M_IDX",

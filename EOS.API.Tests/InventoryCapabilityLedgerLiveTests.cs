@@ -150,7 +150,7 @@ public sealed class InventoryCapabilityLedgerLiveTests
     {
         const string sql = """
             SELECT COUNT(*) FROM (
-                SELECT 1 AS X FROM dbo.MODULES WHERE MASTER_TABLE = @n OR DETAIL_TABLE = @n
+                SELECT 1 AS X FROM dbo.MODULES m WHERE MASTER_TABLE = @n OR EXISTS (SELECT 1 FROM dbo.MODULE_DETAIL_TABLES d WITH (NOLOCK) WHERE d.M_IDX=m.M_IDX AND d.T_ID=@n)
                 UNION ALL
                 SELECT 1 FROM dbo.MODULE_BUSINESS_ACTION_OP
                     WHERE SOURCE_TABLE = @n OR TARGET_TABLE = @n OR TARGET_FIELD = @n

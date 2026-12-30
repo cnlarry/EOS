@@ -16,9 +16,10 @@ internal static class ReferenceGuardService
 {
     internal const string Code = "REFERENCE_NOT_FOUND";
     internal const string Message = "只能选择已存在的数据。";
+    internal const string ApprovedMessage = "只能引用已审核的数据。";
 
     private sealed record Check(string FieldKey, string Value, int? RowIndex);
-    private sealed record Target(string Table, string Column);
+    private sealed record Target(string Table, string Column, bool RequireApproved);
 
     public static Task<IReadOnlyList<FieldError>> ValidateAsync(
         SqlConnection connection,
@@ -90,10 +91,11 @@ internal static class ReferenceGuardService
             {
                 existing.UnionWith(await QueryExistingAsync(connection, transaction, target, distinctValues, token));
             }
+            var requireApproved = targets.All(target => target.RequireApproved);
             foreach (var check in fieldGroup)
             {
                 if (existing.Contains(check.Value)) continue;
-                errors.Add(new FieldError(check.FieldKey, Message, Code, check.RowIndex));
+                errors.Add(new FieldError(check.FieldKey, requireApproved ? ApprovedMessage : Message, Code, check.RowIndex));
             }
         }
         return errors;
@@ -146,7 +148,9 @@ internal static class ReferenceGuardService
             }
             if (column is null) continue;
             if (!await ColumnExistsAsync(connection, transaction, table, column, token)) continue;
-            if (seen.Add(table + "\u001f" + column)) targets.Add(new Target(table, column));
+            // 与选择器同口径：目标表带 APPROVED 列时只允许引用已批核数据
+            var requireApproved = await ColumnExistsAsync(connection, transaction, table, "APPROVED", token);
+            if (seen.Add(table + "\u001f" + column)) targets.Add(new Target(table, column, requireApproved));
         }
         return targets;
     }
@@ -191,7 +195,8 @@ internal static class ReferenceGuardService
                 parameterNames.Add(name);
                 command.Parameters.Add(name, SqlDbType.NVarChar, 4000).Value = chunk[index];
             }
-            command.CommandText = $"SELECT DISTINCT CONVERT(NVARCHAR(4000), [{target.Column}]) FROM dbo.[{target.Table}] WHERE [{target.Column}] IN ({string.Join(',', parameterNames)});";
+            var approvedFilter = target.RequireApproved ? " AND ISNULL([APPROVED],0)=1" : string.Empty;
+            command.CommandText = $"SELECT DISTINCT CONVERT(NVARCHAR(4000), [{target.Column}]) FROM dbo.[{target.Table}] WHERE [{target.Column}] IN ({string.Join(',', parameterNames)}){approvedFilter};";
             await using var reader = await command.ExecuteReaderAsync(token);
             while (await reader.ReadAsync(token))
             {

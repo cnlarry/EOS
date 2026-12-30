@@ -33,6 +33,7 @@ import { assistantPrefillKey } from '../../lib/storageKeys'
 import { FormFieldRenderer, type ChooserAnchor } from './FormFieldRenderer'
 import { FieldHelp } from './FieldHelp'
 import { pairDisplayLines, pairFields, pairHeaderLabel } from './listPairing'
+import { ErpDetailTabsHeader } from '../../components/common/ErpDetailTabs'
 import { DetailImportDialog } from './DetailImportDialog'
 import { ChooserSourceMenu } from './ChooserSourceMenu'
 import { LifecycleInfoBlock, LifecycleStatusBar, type LifecycleHistoryEntry } from './LifecycleInfo'
@@ -48,9 +49,9 @@ import { useDocumentActionRunner } from './documentActionRunner'
 import { AMOUNT_COLUMN_KEYS, AMOUNT_TRIGGER_KEYS, previewDetailAmount, previewMasterAmounts } from './amountCalculator'
 import { describeApiError } from '../../lib/errors'
 import {
-  buildKey, canonicalizeDecimalValue, chooserTitle, describeError, detailControlMinWidth, emptyValue, extractDocNo, newIdempotencyKey,
+  buildKey, canonicalizeDecimalValue, chooserTitle, describeError, detailControlMinWidth, detailTableRows, emptyValue, extractDocNo, newIdempotencyKey,
   parseReturnItems, readDetailChooserSources,
-  summarizeFieldErrors, withDetailChooserSource, writableFields, type DetailGridRow, type RecordBundle, type RecordSaveResponse, type SaveRecordRequest,
+  summarizeFieldErrors, withDetailChooserSource, writableFields, type DetailGridRow, type DetailTableSaveRequest, type RecordBundle, type RecordSaveResponse, type SaveRecordRequest,
 } from './formEditorUtils'
 
 /** 明细视图排序（快照）：返回按字段排序的物理行序。仅在切换排序/增删行时重算，编辑中不随值漂移。 */
@@ -218,7 +219,42 @@ function withNumericRoles(
     ...definition,
     masterFields: definition.masterFields.map(attach),
     detailFields: definition.detailFields.map(attach),
+    detailTables: definition.detailTables?.map(table => ({ ...table, fields: table.fields.map(attach) })),
   }
+}
+
+/** 当前表单的一张明细表（渲染/校验/保存要用的最小元数据） */
+interface DetailTableMeta {
+  tableId: string
+  displayTitle: string
+  fields: FormFieldDefinition[]
+  detailNoFields: string
+  detailImportEnabled: boolean
+}
+
+/**
+ * 明细表清单：优先 detailTables（多明细表模型）；旧服务端或测试桩只有单明细旧字段时按首表合成一份，
+ * 让单明细模块与多明细模块走同一套按表状态与提交分区。
+ */
+function resolveDetailTables(form: FormDefinition | undefined | null): DetailTableMeta[] {
+  if (!form) return []
+  if (form.detailTables && form.detailTables.length > 0) {
+    return form.detailTables.map(table => ({
+      tableId: table.tableId,
+      displayTitle: table.displayTitle || table.title || table.tableId,
+      fields: table.fields,
+      detailNoFields: table.detailNoFields ?? '',
+      detailImportEnabled: table.detailImportEnabled,
+    }))
+  }
+  if (!form.detailTable) return []
+  return [{
+    tableId: form.detailTable,
+    displayTitle: form.detailTable,
+    fields: form.detailFields,
+    detailNoFields: form.detailNoFields ?? '',
+    detailImportEnabled: form.detailImportEnabled ?? false,
+  }]
 }
 
 interface MasterFieldProps {
@@ -532,6 +568,9 @@ interface DetailFormGridProps {
   /** 子表标题栏右侧的扩展位：浏览态放明细级自定义按钮，编辑态该位置是「新增一行/删除所选」。 */
   actions?: ReactNode
   storageKey: string
+  detailTabs?: { table: string; title: string }[]
+  activeDetailTable?: string | null
+  onSelectDetailTable?: (table: string) => void
   onAddRow: () => void
   onImportDetail?: () => void
   onRemoveSelected: () => void
@@ -610,7 +649,7 @@ function gridMoveOf(event: ReactKeyboardEvent, target: HTMLElement): GridMove | 
 }
 
 /** 明细卡（memo）：主表字段输入等不涉及明细行的状态变化时不重渲染；浏览态只读展示，不提供增删入口 */
-const DetailFormGrid = memo(function DetailFormGrid({ form, detailRows, detailErrors, sortedIndices, detailSort, selectedDetailRows, viewing, actions, storageKey, onAddRow, onImportDetail, onRemoveSelected, chooserMenuKey, chooserMenuDirection, onFieldChange, onChoose, onFieldBlur, onSortChange, onSelectionChange, onResize, onPasteRange, onClearRange, onFillDown }: DetailFormGridProps) {
+const DetailFormGrid = memo(function DetailFormGrid({ form, detailRows, detailErrors, sortedIndices, detailSort, selectedDetailRows, viewing, actions, storageKey, detailTabs, activeDetailTable, onSelectDetailTable, onAddRow, onImportDetail, onRemoveSelected, chooserMenuKey, chooserMenuDirection, onFieldChange, onChoose, onFieldBlur, onSortChange, onSelectionChange, onResize, onPasteRange, onClearRange, onFillDown }: DetailFormGridProps) {
   /**
    * 明细网格键盘：Enter/Shift+Enter 上下格、Tab/Shift+Tab 左右格（行尾折行）、
    * 上下方向键在单行文本框里也走格子；Enter 越过末行时新增一行并落光标。
@@ -799,11 +838,16 @@ const DetailFormGrid = memo(function DetailFormGrid({ form, detailRows, detailEr
     }),
   ], [pairedDetail, viewing])
   // 浏览态默认不显示这一排；有明细级自定义按钮（或视图排序提示）时它才是自定义按钮的落点。
-  const showToolbar = !viewing || Boolean(detailSort) || Boolean(actions)
+  const showToolbar = !viewing || Boolean(detailSort) || Boolean(actions) || Boolean(detailTabs && detailTabs.length > 1)
   return (
     <section className="card erp-detail-card">
-      {showToolbar ? (
-        <div className="card-header erp-card-toolbar">
+      <ErpDetailTabsHeader
+        tabs={(detailTabs ?? []).map(tab => ({ key: tab.table, label: tab.title || tab.table }))}
+        activeKey={activeDetailTable ?? null}
+        onChange={key => onSelectDetailTable?.(key)}
+        leading={<span className="erp-detail-tabs-single">{detailTabs?.[0]?.title || '明细'}</span>}
+      >
+        {showToolbar ? (
           <div className="d-flex gap-2 w-100 align-items-center">
             {!viewing ? (
               <>
@@ -816,8 +860,8 @@ const DetailFormGrid = memo(function DetailFormGrid({ form, detailRows, detailEr
             {/* 子表标题栏右侧：编辑态是「新增一行/删除所选」，浏览态改为明细级自定义按钮 */}
             {actions ? <div className="ms-auto d-flex gap-2">{actions}</div> : null}
           </div>
-        </div>
-      ) : null}
+        ) : null}
+      </ErpDetailTabsHeader>
       <div className="table-responsive" onKeyDown={handleKeyDown} onPaste={handlePaste}>
         <DetailEditContext.Provider value={editContext}>
           <ErpTable
@@ -923,6 +967,12 @@ export function FormEditorPage() {
   const numberConsumedRef = useRef(false)
   const [masterValues, setMasterValues] = useState<Record<string, string>>({})
   const [detailRows, setDetailRows] = useState<Record<string, string>[]>([])
+  /** 多明细页签：当前激活的明细表下标（单明细恒为 0） */
+  const [activeDetailIndex, setActiveDetailIndex] = useState(0)
+  /** 非激活明细表的行与错误缓存（切页签时与当前 detailRows/detailErrors 互换） */
+  const detailRowsByTableRef = useRef<Record<string, Record<string, string>[]>>({})
+  const detailErrorsByTableRef = useRef<Record<string, FieldErrors[]>>({})
+  const lastDetailIndexMapByTableRef = useRef<Record<string, number[]>>({})
   const [chooserField, setChooserField] = useState<FormFieldDefinition | null>(null)
   const [chooserSerial, setChooserSerial] = useState<number | null>(null)
   // 本次打开的是哪一个来源：`sourceKey` 非空即走服务端注册数据源（列与排序由服务端给）。
@@ -979,6 +1029,28 @@ export function FormEditorPage() {
     () => withNumericRoles(formQuery.data, numericContextQuery.data?.fieldRoles),
     [formQuery.data, numericContextQuery.data?.fieldRoles],
   )
+  const detailTables = useMemo(() => resolveDetailTables(formWithRoles ?? formQuery.data), [formWithRoles, formQuery.data])
+  const detailTablesRef = useRef<DetailTableMeta[]>(detailTables)
+  detailTablesRef.current = detailTables
+  const effectiveDetailIndex = detailTables.length === 0 ? 0 : Math.min(activeDetailIndex, detailTables.length - 1)
+  const activeDetail = detailTables[effectiveDetailIndex] ?? null
+  const activeDetailId = activeDetail?.tableId ?? null
+  const activeDetailFields = activeDetail?.fields ?? []
+  const activeDetailIndexRef = useRef(effectiveDetailIndex)
+  activeDetailIndexRef.current = effectiveDetailIndex
+  /** 当前激活明细表的表单视图：明细相关回调统一经 formDefRef 读取，切页签即换字段集 */
+  const activeForm = useMemo<FormDefinition | null>(() => {
+    const base = formWithRoles ?? formQuery.data ?? null
+    if (!base) return null
+    if (!activeDetail) return detailTables.length === 0 ? base : { ...base, detailTable: null, detailFields: [], detailNoFields: '' }
+    return {
+      ...base,
+      detailTable: activeDetail.tableId,
+      detailFields: activeDetail.fields,
+      detailNoFields: activeDetail.detailNoFields,
+      detailImportEnabled: activeDetail.detailImportEnabled,
+    }
+  }, [formWithRoles, formQuery.data, activeDetail, detailTables.length])
   const [lifecycleHistoryOpen, setLifecycleHistoryOpen] = useState(false)
   useEffect(() => { setLifecycleHistoryOpen(false) }, [keyParam, moduleId])
   const lifecycleHistoryQuery = useQuery({
@@ -1023,6 +1095,11 @@ export function FormEditorPage() {
   useEffect(() => {
     setDetailRows([])
     setDetailErrors([])
+    detailRowsByTableRef.current = {}
+    detailErrorsByTableRef.current = {}
+    lastDetailIndexMapByTableRef.current = {}
+    lastDetailIndexMapRef.current = []
+    setActiveDetailIndex(0)
     setSelectedDetailRows(new Set())
     setSortedIndices(null)
     setDetailSort(null)
@@ -1096,12 +1173,13 @@ export function FormEditorPage() {
         }
 
         const detailPrefill = Array.isArray(envelope.details) ? envelope.details : []
-        if (detailPrefill.length > 0 && formQuery.data.detailFields.length > 0) {
+        const firstTableFields = detailTablesRef.current[0]?.fields ?? []
+        if (detailPrefill.length > 0 && firstTableFields.length > 0) {
           const detailDefaults = formQuery.data.defaultValues ?? {}
           setDetailRows(detailPrefill.slice(0, 50).map(item => {
             const source = item !== null && typeof item === 'object' ? item as Record<string, unknown> : {}
             const row: Record<string, string> = {}
-            for (const field of formQuery.data.detailFields) {
+            for (const field of firstTableFields) {
               if (!field.isVisible) continue
               const value = source[field.key]
               row[field.key] = value == null
@@ -1147,19 +1225,32 @@ export function FormEditorPage() {
     for (const field of writableFields(formQuery.data.masterFields)) originalRef.current[field.key] = master[field.key] ?? ''
     setMasterValues(master)
     setSortedIndices(null)
-    setDetailRows(recordQuery.data.details.map(detail => {
-      const row: Record<string, string> = {}
-      for (const field of formQuery.data?.detailFields ?? []) {
-        if (!field.isVisible) continue
-        // 复制时：主表主键关联列（服务端从主表带入）与 CAN_COPY=0 字段不带出
-        if (isCopy && (formQuery.data.masterPkOrder.some(pk => pk.toLowerCase() === field.key.toLowerCase()) || !field.canCopy)) {
-          row[field.key] = ''
-          continue
+    // 明细按表从读取结果分区灌入缓存，首表进入当前网格（多明细页签切换时再互换）
+    const tables = detailTablesRef.current
+    const cache: Record<string, Record<string, string>[]> = {}
+    for (const table of tables) {
+      cache[table.tableId] = detailTableRows(recordQuery.data, table.tableId).map(detail => {
+        const row: Record<string, string> = {}
+        for (const field of table.fields) {
+          if (!field.isVisible) continue
+          // 复制时：主表主键关联列（服务端从主表带入）与 CAN_COPY=0 字段不带出
+          if (isCopy && (formQuery.data.masterPkOrder.some(pk => pk.toLowerCase() === field.key.toLowerCase()) || !field.canCopy)) {
+            row[field.key] = ''
+            continue
+          }
+          row[field.key] = detail[field.key] == null ? '' : String(detail[field.key])
         }
-        row[field.key] = detail[field.key] == null ? '' : String(detail[field.key])
-      }
-      return row
-    }))
+        return row
+      })
+    }
+    detailRowsByTableRef.current = cache
+    detailErrorsByTableRef.current = {}
+    lastDetailIndexMapByTableRef.current = {}
+    setActiveDetailIndex(0)
+    const firstRows = tables[0] ? cache[tables[0].tableId] ?? [] : []
+    detailRowsRef.current = firstRows
+    setDetailRows(firstRows)
+    setDetailErrors([])
   }, [formQuery.data, recordQuery.data, isCopy])
 
   // 未保存改动登记给外壳：关闭标签、离开当前标签时的确认与保存由外壳统一处理
@@ -1216,40 +1307,52 @@ export function FormEditorPage() {
       // 那个空行会被服务端逐行必填校验拒掉（"该字段必填"），可用户其实什么都没录错。
       // 只滤"无项次 + 可写字段全空"的行：既有行（带项次）一律保留、交回项次机制处理，
       // 免得把"清空既有行"误当成"删行"。
-      const writableDetailFields = writableFields(formQuery.data.detailFields)
       const submitDetailValue = (field: FormFieldDefinition, raw: string | undefined): string =>
         fieldVariant(field) === 'decimal' ? canonicalizeDecimalValue(raw ?? '') : (raw ?? '').trim()
-      const isBlankNewRow = (row: (typeof detailRows)[number]): boolean =>
-        !(row.SERIAL_NO && String(row.SERIAL_NO).trim()) &&
-        !writableDetailFields.some(field => submitDetailValue(field, row[field.key]) !== '')
-      const keptRows = detailRows.filter(row => !isBlankNewRow(row))
-      const details = keptRows.map(row => {
-        const detail: Record<string, string> = {}
-        for (const field of writableDetailFields) detail[field.key] = submitDetailValue(field, row[field.key])
-        return detail
-      })
-      // 新增模式下明细为空就**不带 details**：服务端把"提交了空明细"与"没提交明细"当两条路走——
-      // 要求明细的模块（MODULES.DETAIL_NO_SAVE=1）只拒绝前者（"该模块无明细资料不可保存"），
-      // 而这类模块的明细往往由动作生成（月结单的「生成快照」就是），新增时本就该是空的。
-      // 编辑模式保留 details:[] 的"清空明细"语义，不动。
       const body: SaveRecordRequest = { values, idempotencyKey: idempotencyRef.current }
-      if (details.length > 0 || isEdit) body.details = details
+      const sections: DetailTableSaveRequest[] = []
+      const activeId = activeDetailId
+      const activeTableRows = detailRowsRef.current
+      for (const table of detailTablesRef.current) {
+        const tableRows = table.tableId === activeId ? activeTableRows : (detailRowsByTableRef.current[table.tableId] ?? [])
+        if (table.tableId === activeId) detailRowsByTableRef.current[table.tableId] = tableRows
+        const writableDetailFields = writableFields(table.fields)
+        const isBlankNewRow = (row: Record<string, string>): boolean =>
+          !(row.SERIAL_NO && String(row.SERIAL_NO).trim()) &&
+          !writableDetailFields.some(field => submitDetailValue(field, row[field.key]) !== '')
+        const keptRows = tableRows.filter(row => !isBlankNewRow(row))
+        lastDetailIndexMapByTableRef.current[table.tableId] = tableRows
+          .map((row, index) => (isBlankNewRow(row) ? -1 : index))
+          .filter(index => index >= 0)
+        if (table.tableId === activeId) lastDetailIndexMapRef.current = lastDetailIndexMapByTableRef.current[table.tableId]
+        const details = keptRows.map(row => {
+          const detail: Record<string, string> = {}
+          for (const field of writableDetailFields) detail[field.key] = submitDetailValue(field, row[field.key])
+          return detail
+        })
+        // 新增模式下某表明细为空就**不带该表分区**：服务端把"提交了空明细"与"没提交明细"当两条路走——
+        // 要求明细的明细表（MODULE_DETAIL_TABLES.DETAIL_NO_SAVE=1）只拒绝前者（"该模块无明细资料不可保存"），
+        // 而这类模块的明细往往由动作生成（月结单的「生成快照」就是），新增时本就该是空的。
+        // 编辑模式保留 rows:[] 的"清空该表明细"语义，不动。
+        if (details.length > 0 || isEdit) {
+          // 项次/来源与 rows 必须**按同一批行**下发：被滤掉的行若留下占位，
+          // 服务端就会拿到错位的项次/来源，把值写到别的行上。
+          const section: DetailTableSaveRequest = { tableId: table.tableId, rows: details }
+          const detailChooserSources = keptRows.map(row => readDetailChooserSources(row))
+          // 明细项次是行身份：把各行**原有的**项次回传（新行没有则给 null），
+          // 服务端据此保留既有号、只给新行分配未占用的号——删行不再让其余行静默改号。
+          const detailSerials = keptRows.map(row => (row.SERIAL_NO && String(row.SERIAL_NO).trim()) || null)
+          // 只在本会话确实选过来源时才下发，未重选的字段保持服务端既有记忆
+          if (detailChooserSources.some(item => item !== null)) section.chooserSources = detailChooserSources
+          if (detailSerials.some(item => item !== null)) section.serials = detailSerials
+          sections.push(section)
+        }
+      }
+      if (sections.length > 0) body.detailTables = sections
       const chooserSources = Object.keys(masterChooserSourcesRef.current).length > 0
         ? { ...masterChooserSourcesRef.current }
         : null
-      // 这两组与 details 必须**按同一批行**下发：被滤掉的行若在这里留下占位，
-      // 服务端就会拿到错位的项次/来源，把值写到别的行上。
-      const detailChooserSources = keptRows.map(row => readDetailChooserSources(row))
-      // 明细项次是行身份：把各行**原有的**项次回传（新行没有则给 null），
-      // 服务端据此保留既有号、只给新行分配未占用的号——删行不再让其余行静默改号。
-      const detailSerials = keptRows.map(row => (row.SERIAL_NO && String(row.SERIAL_NO).trim()) || null)
-      // 只在本会话确实选过来源时才下发，未重选的字段保持服务端既有记忆
       if (chooserSources) body.chooserSources = chooserSources
-      if (detailChooserSources.some(item => item !== null)) body.detailChooserSources = detailChooserSources
-      if (detailSerials.some(item => item !== null)) body.detailSerials = detailSerials
-      lastDetailIndexMapRef.current = detailRows
-        .map((row, index) => (isBlankNewRow(row) ? -1 : index))
-        .filter(index => index >= 0)
       if (isEdit) {
         body.original = originalRef.current
         return apiClient.put<RecordSaveResponse>(`/document-workbench/${moduleId}/record?key=${encodeURIComponent(recordKey())}`, body)
@@ -1271,32 +1374,70 @@ export function FormEditorPage() {
     },
     onError: cause => {
       if (cause instanceof ApiError && cause.status === 400 && Array.isArray(cause.body.fieldErrors) && cause.body.fieldErrors.length > 0) {
+        const tables = detailTablesRef.current
+        const activeId = tables[activeDetailIndexRef.current]?.tableId ?? null
+        const tableIndex = new Map(tables.map((table, index) => [table.tableId.toLowerCase(), index]))
         const masterKeys = new Set((formQuery.data?.masterFields ?? []).map(field => field.key))
-        const detailKeys = new Set((formQuery.data?.detailFields ?? []).map(field => field.key))
+        const detailKeys = new Set((tables[activeDetailIndexRef.current]?.fields ?? []).map(field => field.key))
         const master: FieldErrors = {}
-        const detailBuckets: FieldErrors[] = detailRows.map(() => ({}))
-        for (const rawError of cause.body.fieldErrors as ({ field?: string; message?: string; rowIndex?: number | null }[]) ) {
+        const bucketsByTable: Record<string, FieldErrors[]> = {}
+        const rowsForTable = (tableId: string | null): Record<string, string>[] => {
+          if (!tableId) return []
+          return tableId === activeId ? detailRowsRef.current : (detailRowsByTableRef.current[tableId] ?? [])
+        }
+        const bucketsFor = (tableId: string): FieldErrors[] => {
+          if (!bucketsByTable[tableId]) bucketsByTable[tableId] = rowsForTable(tableId).map(() => ({}))
+          return bucketsByTable[tableId]
+        }
+        for (const rawError of cause.body.fieldErrors as ({ field?: string; message?: string; rowIndex?: number | null; table?: string | null }[]) ) {
           if (!rawError.field) continue
           const message = rawError.message ?? '校验失败。'
-          if (rawError.rowIndex != null) {
-            const physical = lastDetailIndexMapRef.current[rawError.rowIndex] ?? rawError.rowIndex
-            if (detailBuckets[physical]) detailBuckets[physical][rawError.field] = message
+          // 按服务端带出的明细表定位：不属于本模块任何明细表的错误落到整单提示里
+          const requestedTable = rawError.table ? tables[tableIndex.get(rawError.table.toLowerCase()) ?? -1]?.tableId ?? null : null
+          const errorTableId = requestedTable ?? (rawError.table ? null : activeId)
+          if (rawError.table && errorTableId === null) {
+            master[rawError.field] = message
+            continue
+          }
+          if (rawError.rowIndex != null && errorTableId) {
+            const map = lastDetailIndexMapByTableRef.current[errorTableId]
+            const physical = map ? (map[rawError.rowIndex] ?? rawError.rowIndex) : rawError.rowIndex
+            const buckets = bucketsFor(errorTableId)
+            if (buckets[physical]) buckets[physical][rawError.field] = message
             else master[rawError.field] = message
             continue
           }
           if (masterKeys.has(rawError.field)) {
             master[rawError.field] = message
-          } else if (detailKeys.has(rawError.field)) {
-            const physical = lastDetailIndexMapRef.current[0] ?? 0
-            if (detailBuckets[physical]) detailBuckets[physical][rawError.field] = message
+          } else if (detailKeys.has(rawError.field) && activeId) {
+            const physical = lastDetailIndexMapByTableRef.current[activeId]?.[0] ?? 0
+            const buckets = bucketsFor(activeId)
+            if (buckets[physical]) buckets[physical][rawError.field] = message
             else master[rawError.field] = message
           } else {
             master[rawError.field] = message
           }
         }
+        const erroredTable = tables.find(table => (bucketsByTable[table.tableId] ?? []).some(row => Object.keys(row).length > 0)) ?? null
+        const errorRows = erroredTable ? bucketsByTable[erroredTable.tableId] : []
         setFieldErrors(master)
-        setDetailErrors(detailBuckets.some(row => Object.keys(row).length > 0) ? detailBuckets : [])
-        const summary = `数据校验未通过：${summarizeFieldErrors(master, detailBuckets.filter(row => Object.keys(row).length > 0))}`
+        if (erroredTable && erroredTable.tableId !== activeId) {
+          // 错误落在非当前页签：切到该表展示行错误，当前表缓存保留原处
+          if (activeId) {
+            detailRowsByTableRef.current[activeId] = detailRowsRef.current
+            detailErrorsByTableRef.current[activeId] = []
+          }
+          const targetRows = rowsForTable(erroredTable.tableId)
+          const targetIndex = tableIndex.get(erroredTable.tableId.toLowerCase()) ?? 0
+          detailRowsRef.current = targetRows
+          setDetailRows(targetRows)
+          setDetailErrors(errorRows)
+          setActiveDetailIndex(targetIndex)
+        } else {
+          setDetailErrors(errorRows)
+          if (activeId) detailErrorsByTableRef.current[activeId] = errorRows
+        }
+        const summary = `数据校验未通过：${summarizeFieldErrors(master, errorRows.filter(row => Object.keys(row).length > 0))}`
         setSaveError(summary)
         reportSaveRejection(cause, summary)
         return
@@ -1413,6 +1554,26 @@ export function FormEditorPage() {
     },
   })
 
+  /** 多明细页签切换：当前表行/错误存入缓存，目标表行/错误取出（单明细恒为 0，不触发）。 */
+  const switchDetailTable = (index: number) => {
+    const tables = detailTablesRef.current
+    const target = tables[index]
+    if (!target || index === activeDetailIndexRef.current) return
+    const currentId = tables[activeDetailIndexRef.current]?.tableId ?? null
+    if (currentId) {
+      detailRowsByTableRef.current[currentId] = detailRowsRef.current
+      detailErrorsByTableRef.current[currentId] = detailErrors
+    }
+    const nextRows = detailRowsByTableRef.current[target.tableId] ?? []
+    detailRowsRef.current = nextRows
+    setDetailRows(nextRows)
+    setDetailErrors(detailErrorsByTableRef.current[target.tableId] ?? [])
+    setSelectedDetailRows(new Set())
+    setSortedIndices(null)
+    setDetailSort(null)
+    setActiveDetailIndex(index)
+  }
+
   const validateClient = (): boolean => {
     if (!formQuery.data) return false
     const context = numericContextQuery.data
@@ -1420,13 +1581,46 @@ export function FormEditorPage() {
     const amountDecimals = context && currId ? context.currencyDecimals[currId] : undefined
     const scope = context ? { context, amountDecimals } : undefined
     const master = validateMasterFields(formQuery.data.masterFields, masterValues, scope)
-    const details = validateDetailRows(formQuery.data.detailFields, detailRows, formQuery.data.detailDfVerify, scope)
+    const tables = detailTablesRef.current
+    let hasDetailErrors = false
+    let firstInvalid: { index: number; rows: Record<string, string>[]; errors: FieldErrors[] } | null = null
+    const activeErrors = validateDetailRows(tables[activeDetailIndexRef.current]?.fields ?? [], detailRows, formQuery.data.detailDfVerify, scope)
+    const allErrorRows: FieldErrors[] = []
+    for (let index = 0; index < tables.length; index++) {
+      const table = tables[index]
+      const rows = index === activeDetailIndexRef.current ? detailRows : (detailRowsByTableRef.current[table.tableId] ?? [])
+      const errors = index === activeDetailIndexRef.current
+        ? activeErrors
+        : validateDetailRows(table.fields, rows, formQuery.data.detailDfVerify, scope)
+      if (errors.some(row => Object.keys(row).length > 0)) {
+        hasDetailErrors = true
+        allErrorRows.push(...errors)
+        if (!firstInvalid) firstInvalid = { index, rows, errors }
+      }
+    }
     setFieldErrors(master)
-    setDetailErrors(details)
-    const hasErrors = Object.keys(master).length > 0 || details.some(row => Object.keys(row).length > 0)
+    const hasErrors = Object.keys(master).length > 0 || hasDetailErrors
+    if (firstInvalid && firstInvalid.index !== activeDetailIndexRef.current) {
+      const currentId = tables[activeDetailIndexRef.current]?.tableId ?? null
+      if (currentId) {
+        detailRowsByTableRef.current[currentId] = detailRowsRef.current
+        detailErrorsByTableRef.current[currentId] = activeErrors
+      }
+      const target = tables[firstInvalid.index]
+      detailRowsByTableRef.current[target.tableId] = firstInvalid.rows
+      detailRowsRef.current = firstInvalid.rows
+      setDetailRows(firstInvalid.rows)
+      setDetailErrors(firstInvalid.errors)
+      detailErrorsByTableRef.current[target.tableId] = firstInvalid.errors
+      setActiveDetailIndex(firstInvalid.index)
+    } else {
+      setDetailErrors(activeErrors)
+      const activeId = tables[activeDetailIndexRef.current]?.tableId ?? null
+      if (activeId) detailErrorsByTableRef.current[activeId] = activeErrors
+    }
     if (hasErrors) {
-      setSaveError(`数据校验未通过：${summarizeFieldErrors(master, details)}`)
-      focusFirstError(formQuery.data.masterFields, master, details)
+      setSaveError(`数据校验未通过：${summarizeFieldErrors(master, allErrorRows)}`)
+      focusFirstError(formQuery.data.masterFields, master, firstInvalid?.errors ?? activeErrors)
     } else setSaveError(null)
     return !hasErrors
   }
@@ -1530,7 +1724,7 @@ export function FormEditorPage() {
     [formQuery.data],
   )
   const formDefRef = useRef<FormDefinition | null>(null)
-  formDefRef.current = formQuery.data ?? null
+  formDefRef.current = activeForm ?? formQuery.data ?? null
   const hasMasterAmountColumnsRef = useRef(false)
   hasMasterAmountColumnsRef.current = hasMasterAmountColumns
   const selectedDetailRowsRef = useRef<Set<number>>(new Set())
@@ -2032,7 +2226,7 @@ export function FormEditorPage() {
   const form = (formWithRoles ?? formQuery.data)!
   if (!form) return inFormShell(null)
   // 明细走金额汇总（明细表有 AMOUNT 列）时，主表金额列强制只读展示（保存后服务端权威聚合）
-  const masterAmountLocked = form.detailFields.some(field => field.key.toUpperCase() === 'AMOUNT')
+  const masterAmountLocked = (activeForm ?? form).detailFields.some(field => field.key.toUpperCase() === 'AMOUNT')
   // 空页签不渲染：某个页签在当前用户的可见业务字段里一个都没有（例如原来只放生命周期字段，
   // 或字段全被字段级权限挡掉），运行态就不该留一个点进去什么都没的标签。
   const visibleTabs = form.tabs.filter(tab =>
@@ -2259,9 +2453,15 @@ export function FormEditorPage() {
           ) : null}
         </div>
       </section>
-      {form.detailFields.length > 0 ? (
+      {detailTables.length > 0 && activeDetailFields.length > 0 ? (
         <DetailFormGrid
-          form={form}
+          form={activeForm ?? form}
+          detailTabs={detailTables.map(table => ({ table: table.tableId, title: table.displayTitle }))}
+          activeDetailTable={activeDetailId}
+          onSelectDetailTable={tableId => {
+            const index = detailTables.findIndex(table => table.tableId === tableId)
+            if (index >= 0) switchDetailTable(index)
+          }}
           detailRows={detailRows}
           detailErrors={detailErrors}
           sortedIndices={sortedIndices}
@@ -2284,9 +2484,9 @@ export function FormEditorPage() {
               ))}
             </div>
           ) : null}
-          storageKey={`form-detail-${moduleId}`}
+          storageKey={detailTables.length > 1 ? `form-detail-${moduleId}-${activeDetailId ?? ''}` : `form-detail-${moduleId}`}
           onAddRow={addDetailRow}
-          onImportDetail={form.detailImportEnabled && detailRows.length >= 0 ? openDetailImport : undefined}
+          onImportDetail={(activeDetail?.detailImportEnabled ?? form.detailImportEnabled) ? openDetailImport : undefined}
           onRemoveSelected={removeSelectedDetailRows}
           chooserMenuKey={sourceMenu?.kind === 'detail' ? sourceMenu.field.key : null}
           chooserMenuDirection={sourceMenu?.direction ?? 'down'}
@@ -2305,6 +2505,7 @@ export function FormEditorPage() {
         <DetailImportDialog
           moduleId={moduleId}
           mode={isEdit ? 'edit' : 'new'}
+          tableId={activeDetailId}
           masterValues={masterValues}
           onClose={() => setDetailImportOpen(false)}
           onImport={importDetailRows}

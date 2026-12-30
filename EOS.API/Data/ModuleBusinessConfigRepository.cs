@@ -155,14 +155,15 @@ public sealed class ModuleBusinessConfigRepository(
         await using (var targetCommand = new SqlCommand(
             """
             SELECT m.M_IDX,LTRIM(RTRIM(ISNULL(m.M_DESC,''))),
-                   LTRIM(RTRIM(ISNULL(m.MASTER_TABLE,''))),LTRIM(RTRIM(ISNULL(m.DETAIL_TABLE,''))),
+                   LTRIM(RTRIM(ISNULL(m.MASTER_TABLE,''))),LTRIM(RTRIM(ISNULL(dt.T_ID,''))),
                    LTRIM(RTRIM(ISNULL((SELECT TOP 1 t.T_DESC FROM dbo.TABLES t WITH (NOLOCK)
                                         WHERE LTRIM(RTRIM(t.T_ID))=LTRIM(RTRIM(m.MASTER_TABLE))),''))),
                    LTRIM(RTRIM(ISNULL((SELECT TOP 1 t.T_DESC FROM dbo.TABLES t WITH (NOLOCK)
-                                        WHERE LTRIM(RTRIM(t.T_ID))=LTRIM(RTRIM(m.DETAIL_TABLE))),''))),
+                                        WHERE LTRIM(RTRIM(t.T_ID))=LTRIM(RTRIM(dt.T_ID))),''))),
                    LTRIM(RTRIM(ISNULL(n.NODE_KIND,'')))
             FROM dbo.MODULES m WITH (NOLOCK)
             INNER JOIN dbo.V_MODULE_NODE n WITH (NOLOCK) ON n.M_IDX=m.M_IDX
+            OUTER APPLY (SELECT TOP 1 T_ID FROM dbo.MODULE_DETAIL_TABLES WITH (NOLOCK) WHERE M_IDX=m.M_IDX ORDER BY SORT_NO,T_ID) dt
             WHERE NULLIF(LTRIM(RTRIM(ISNULL(m.MASTER_TABLE,''))),'') IS NOT NULL
             ORDER BY m.M_IDX;
             """, connection))
@@ -198,12 +199,13 @@ public sealed class ModuleBusinessConfigRepository(
     {
         const string sql = """
             SELECT TOP 1 m.M_IDX,LTRIM(RTRIM(ISNULL(m.M_DESC,''))),
-                   LTRIM(RTRIM(ISNULL(m.MASTER_TABLE,''))),LTRIM(RTRIM(ISNULL(m.DETAIL_TABLE,''))),
+                   LTRIM(RTRIM(ISNULL(m.MASTER_TABLE,''))),LTRIM(RTRIM(ISNULL(dt.T_ID,''))),
                    LTRIM(RTRIM(ISNULL((SELECT TOP 1 t.T_DESC FROM dbo.TABLES t WITH (NOLOCK)
                                         WHERE LTRIM(RTRIM(t.T_ID))=LTRIM(RTRIM(m.MASTER_TABLE))),''))),
                    LTRIM(RTRIM(ISNULL((SELECT TOP 1 t.T_DESC FROM dbo.TABLES t WITH (NOLOCK)
-                                        WHERE LTRIM(RTRIM(t.T_ID))=LTRIM(RTRIM(m.DETAIL_TABLE))),'')))
+                                        WHERE LTRIM(RTRIM(t.T_ID))=LTRIM(RTRIM(dt.T_ID))),'')))
             FROM dbo.MODULES m WITH (NOLOCK)
+            OUTER APPLY (SELECT TOP 1 T_ID FROM dbo.MODULE_DETAIL_TABLES WITH (NOLOCK) WHERE M_IDX=m.M_IDX ORDER BY SORT_NO,T_ID) dt
             WHERE m.M_IDX=@ModuleId;
             """;
         await using var connection = connections.Create();
@@ -537,7 +539,7 @@ public sealed class ModuleBusinessConfigRepository(
         const string sql = """
             ;WITH tabs AS (
                 SELECT MASTER_TABLE AS T_ID FROM dbo.MODULES WITH (NOLOCK) WHERE M_IDX=@ModuleId
-                UNION SELECT DETAIL_TABLE FROM dbo.MODULES WITH (NOLOCK) WHERE M_IDX=@ModuleId
+                UNION SELECT T_ID FROM dbo.MODULE_DETAIL_TABLES WITH (NOLOCK) WHERE M_IDX=@ModuleId
                 UNION SELECT o.TARGET_TABLE FROM dbo.MODULE_BUSINESS_ACTION_OP o WITH (NOLOCK)
                       JOIN dbo.MODULE_BUSINESS_ACTION a WITH (NOLOCK) ON a.ACTION_ID=o.ACTION_ID
                       WHERE a.M_IDX=@ModuleId
@@ -607,7 +609,9 @@ public sealed class ModuleBusinessConfigRepository(
             JOIN dbo.MODULES m WITH (NOLOCK) ON m.M_IDX=@ModuleId
             WHERE r.RELATION_KIND=N'EFFECT'
               AND r.TO_TABLE=@TargetTable
-              AND r.FROM_TABLE IN (ISNULL(m.MASTER_TABLE,N''),ISNULL(m.DETAIL_TABLE,N''),ISNULL(@ContextTable,N''))
+              AND (r.FROM_TABLE IN (ISNULL(m.MASTER_TABLE,N''),ISNULL(@ContextTable,N''))
+                   OR EXISTS (SELECT 1 FROM dbo.MODULE_DETAIL_TABLES d WITH (NOLOCK)
+                              WHERE d.M_IDX=m.M_IDX AND d.T_ID=r.FROM_TABLE))
             ORDER BY r.RELATION_ID,r.KEY_ORDINAL;
             """;
         await using var command = new SqlCommand(sql, connection);
@@ -863,7 +867,9 @@ public sealed class ModuleBusinessConfigRepository(
     {
         // 只取表形态与节点形态；能力位由 IUnifiedFormCapabilitySource 单独回答（唯一读取点）。
         const string sql = """
-            SELECT m.MASTER_TABLE, m.DETAIL_TABLE, n.NODE_KIND
+            SELECT m.MASTER_TABLE,
+                   (SELECT TOP 1 T_ID FROM dbo.MODULE_DETAIL_TABLES WITH (NOLOCK) WHERE M_IDX=m.M_IDX ORDER BY SORT_NO,T_ID),
+                   n.NODE_KIND
             FROM dbo.MODULES m WITH (NOLOCK)
             INNER JOIN dbo.V_MODULE_NODE n ON n.M_IDX=m.M_IDX
             WHERE m.M_IDX=@ModuleId;

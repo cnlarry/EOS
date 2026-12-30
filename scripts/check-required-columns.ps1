@@ -42,9 +42,10 @@ $ErrorActionPreference = 'Stop'
 # 明细表主键里「用户可填却未标必填」的列（棘轮口径）
 $ratchetSql = @'
 WITH det AS (
-    SELECT DISTINCT m.DETAIL_TABLE AS D_T, m.MASTER_TABLE AS M_T
+    SELECT DISTINCT d.T_ID AS D_T, m.MASTER_TABLE AS M_T
     FROM dbo.MODULES m
-    WHERE m.DETAIL_TABLE IS NOT NULL AND LTRIM(RTRIM(m.DETAIL_TABLE)) <> '' AND m.MASTER_TABLE IS NOT NULL),
+    JOIN dbo.MODULE_DETAIL_TABLES d ON d.M_IDX = m.M_IDX
+    WHERE LTRIM(RTRIM(ISNULL(d.T_ID,''))) <> '' AND m.MASTER_TABLE IS NOT NULL),
 mpk AS (
     SELECT DISTINCT d.D_T, c.name AS COL
     FROM det d

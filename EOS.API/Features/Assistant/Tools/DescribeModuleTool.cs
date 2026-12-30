@@ -1,5 +1,6 @@
 using System.Text;
 using System.Text.Json;
+using EOS.API.Data;
 using EOS.API.Models;
 using EOS.API.Security;
 
@@ -63,12 +64,31 @@ public sealed class DescribeModuleTool(
         limits ??= new AssistantToolLimitsOptions();
         var sb = new StringBuilder($"模块 #{definition.ModuleId} {definition.Title}");
         sb.AppendLine().Append("- 主表：").Append(definition.MasterTable);
-        if (!string.IsNullOrWhiteSpace(definition.DetailTable))
-            sb.AppendLine().Append("- 明细表：").Append(definition.DetailTable);
 
         AppendFields(sb, "主表字段", definition.MasterFields, limits);
-        if (definition.DetailFields.Count > 0)
-            AppendFields(sb, "明细字段", definition.DetailFields, limits);
+        var detailTables = WorkbenchCommandHandler.EffectiveDetailTables(definition);
+        if (detailTables.Count == 1)
+        {
+            var table = detailTables[0];
+            sb.AppendLine().Append("- 明细表：").Append(table.TableId);
+            var fields = table.Fields ?? definition.DetailFields;
+            if (fields.Count > 0)
+            {
+                AppendFields(sb, "明细字段", fields, limits);
+            }
+        }
+        else
+        {
+            foreach (var table in detailTables)
+            {
+                sb.AppendLine().Append("- 明细表：").Append(table.TableId)
+                    .Append(string.IsNullOrWhiteSpace(table.Title) ? string.Empty : $"（{table.Title}）");
+                if (table.Fields is { Count: > 0 } fields)
+                {
+                    AppendFields(sb, $"{table.TableId} 明细字段", fields, limits);
+                }
+            }
+        }
         return sb.ToString().TrimEnd();
     }
 

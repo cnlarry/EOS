@@ -15,6 +15,7 @@ import { apiClient } from '../../services/api'
 import type { FormDefinition, FormFieldDefinition } from '../document-workbench/formDefinition'
 import { FormFieldRenderer, type ChooserAnchor } from '../document-workbench/FormFieldRenderer'
 import {
+  detailTableRows,
   emptyValue,
   newIdempotencyKey,
   parseReturnItems,
@@ -108,7 +109,7 @@ export function BomProductEditorPage() {
     const values: Record<string, string> = {}
     for (const field of form.masterFields) values[field.key] = toText(record.master[field.key])
     setMasterValues(values)
-    setDetailRows(record.details.map(row => {
+    setDetailRows(detailTableRows(record).map(row => {
       const mapped: Record<string, string> = {}
       for (const field of form.detailFields) mapped[field.key] = toText(row[field.key])
       return mapped
@@ -232,7 +233,8 @@ export function BomProductEditorPage() {
         for (const field of editableDetailFields) detail[field.key] = row[field.key] ?? ''
         return detail
       })
-      const body: SaveRecordRequest = { values, details, idempotencyKey: newIdempotencyKey() }
+      const detailTableId = form.detailTables?.[0]?.tableId ?? form.detailTable
+      const body: SaveRecordRequest = { values, idempotencyKey: newIdempotencyKey() }
       if (record) {
         // `original` 是并发快照，服务端按 `Dictionary<string,string>` 收。
         // 直接透传 `record.master` 会把 int / decimal / bit 原样发过去（JSON number / boolean），
@@ -242,7 +244,13 @@ export function BomProductEditorPage() {
           Object.entries(record.master).map(([key, value]) => [key, value == null ? '' : String(value)]),
         )
       }
-      body.detailSerials = detailRows.map(row => (row.SERIAL_NO ?? '').trim() || null)
+      if (detailTableId) {
+        body.detailTables = [{
+          tableId: detailTableId,
+          rows: details,
+          serials: detailRows.map(row => (row.SERIAL_NO ?? '').trim() || null),
+        }]
+      }
 
       return apiClient.put<RecordSaveResponse>(
         `/document-workbench/${MODULE_ID}/record?key=${encodeURIComponent(keyParam)}`,

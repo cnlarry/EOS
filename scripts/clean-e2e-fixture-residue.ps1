@@ -369,7 +369,7 @@ foreach ($t in $plan) {
 $moduleIds = @($IncludeModules | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { $_ })
 if ($moduleIds.Count -gt 0) {
     $idList = (($moduleIds | ForEach-Object { "N'$_'" }) -join ',')
-    $modTables = @(Invoke-EosSqlQuery -Query "SELECT MASTER_TABLE + N'|' + ISNULL(DETAIL_TABLE, N'') AS TV FROM dbo.MODULES WITH (NOLOCK) WHERE CAST(M_IDX AS nvarchar(20)) IN ($idList);")
+    $modTables = @(Invoke-EosSqlQuery -Query "SELECT LTRIM(RTRIM(MASTER_TABLE)) FROM dbo.MODULES WITH (NOLOCK) WHERE CAST(M_IDX AS nvarchar(20)) IN ($idList) UNION SELECT LTRIM(RTRIM(d.T_ID)) FROM dbo.MODULE_DETAIL_TABLES d WITH (NOLOCK) WHERE CAST(d.M_IDX AS nvarchar(20)) IN ($idList);")
     $allow = @()
     foreach ($row in $modTables) { foreach ($p in ($row -split '\|')) { if ($p) { $allow += $p.Trim() } } }
     $allow = @($allow | Sort-Object -Unique)

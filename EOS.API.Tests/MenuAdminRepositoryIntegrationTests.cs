@@ -356,6 +356,41 @@ public sealed class MenuAdminRepositoryIntegrationTests : IDisposable
     }
 
     [Fact]
+    public async Task Save_DetailTablesList_PersistsAndLegacySavePreservesExtraTables()
+    {
+        if (ConnectionString.Value is null) return;
+        var input = new MenuAdminModule(
+            M_IDX: 0, M_ALIAS: null, M_DESC: "多明细表清单测试", M_URL: "/workbench",
+            DETAIL_NO_FIELDS: null, DETAIL_NO_SAVE: false, SEARCH_1: false, SEARCH_2: false, M_P_IDX: null,
+            SORT_IDX: 0, M_TAG: true, AUTO_APPROVE: false, IF_COPY: false, ERROR_NO_SAVE: false, SORT_FIELDS: null,
+            MASTER_TABLE: "DEPOT", FILTER: null, DETAIL_TABLE: null,
+            NOT_BACK_FIELDS_M: null, NOT_BACK_FIELDS: null, MODIFIED_BY: null, MODIFIED_TIME: null,
+            UnifiedFormEnabled: true, UnifiedFormEditEnabled: true,
+            DETAIL_TABLES:
+            [
+                new MenuAdminDetailTable("CUS_PRO_DEPOT", 10, "客户料号库位", null, null, false, null, true),
+                new MenuAdminDetailTable("CUS_PRO_DEPOT_LOG", 20, "料号库位日志", null, null, false, null, false),
+            ]);
+
+        var id = await _repository.SaveAsync(input, null, "IT", CancellationToken.None);
+        _createdIds.Add(id);
+        var created = await _repository.GetModuleAsync(id, CancellationToken.None);
+        Assert.NotNull(created?.DETAIL_TABLES);
+        Assert.Equal(2, created!.DETAIL_TABLES!.Count);
+        Assert.Equal("CUS_PRO_DEPOT", created.DETAIL_TABLES[0].T_ID);
+        Assert.True(created.DETAIL_TABLES[0].DETAIL_IMPORT_ENABLED);
+        Assert.Equal("料号库位日志", created.DETAIL_TABLES[1].TITLE);
+
+        // 旧单明细契约（不带 DETAIL_TABLES）只更新首表，额外明细表保留
+        var legacy = input with { M_IDX = id, DETAIL_TABLES = null, DETAIL_TABLE = "CUS_PRO_DEPOT" };
+        await _repository.SaveAsync(legacy, id, "IT", CancellationToken.None);
+        var afterLegacy = await _repository.GetModuleAsync(id, CancellationToken.None);
+        Assert.Equal(2, afterLegacy!.DETAIL_TABLES!.Count);
+        Assert.Equal("CUS_PRO_DEPOT", afterLegacy.DETAIL_TABLES[0].T_ID);
+        Assert.Equal("CUS_PRO_DEPOT_LOG", afterLegacy.DETAIL_TABLES[1].T_ID);
+    }
+
+    [Fact]
     public async Task Save_RejectsUnknownTable()
     {
         if (ConnectionString.Value is null)
@@ -495,10 +530,10 @@ public sealed class MenuAdminRepositoryIntegrationTests : IDisposable
             await using var insert = new SqlCommand(
                 """
                 INSERT INTO dbo.MODULES
-                    (M_IDX,M_DESC,M_P_IDX,SORT_IDX,M_TAG,SEARCH_1,SEARCH_2,IF_COPY,ERROR_NO_SAVE,DETAIL_NO_SAVE)
+                    (M_IDX,M_DESC,M_P_IDX,SORT_IDX,M_TAG,SEARCH_1,SEARCH_2,IF_COPY,ERROR_NO_SAVE)
                 VALUES
-                    (@Committed,N'空标志位（已提交 NULL）',NULL,0,NULL,NULL,NULL,NULL,NULL,NULL),
-                    (@Dirty,N'空标志位（未提交 NULL）',NULL,0,1,1,1,1,1,1);
+                    (@Committed,N'空标志位（已提交 NULL）',NULL,0,NULL,NULL,NULL,NULL,NULL),
+                    (@Dirty,N'空标志位（未提交 NULL）',NULL,0,1,1,1,1,1);
                 """, seed);
             insert.Parameters.Add("@Committed", SqlDbType.Int).Value = committedNullId;
             insert.Parameters.Add("@Dirty", SqlDbType.Int).Value = dirtyReadId;
@@ -551,7 +586,10 @@ public sealed class MenuAdminRepositoryIntegrationTests : IDisposable
             using var connection = new SqlConnection(ConnectionString.Value);
             connection.Open();
             using var command = connection.CreateCommand();
-            command.CommandText = $"DELETE FROM dbo.MODULES WHERE M_IDX IN ({string.Join(",", _createdIds)});";
+            var ids = string.Join(",", _createdIds);
+            command.CommandText =
+                $"DELETE FROM dbo.MODULE_DETAIL_TABLES WHERE M_IDX IN ({ids});"
+                + $" DELETE FROM dbo.MODULES WHERE M_IDX IN ({ids});";
             command.ExecuteNonQuery();
         }
         catch

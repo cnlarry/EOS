@@ -197,7 +197,7 @@ $cases = @(
     },
     @{
         Name = 'C2'; Desc = '明细门禁指向不存在的字段'
-        Mutation = "UPDATE dbo.MODULES SET DETAIL_TABLE = N'COP_ORDER_D', DETAIL_NO_FIELDS = N'ZZ_GHOST_FIELD' WHERE M_IDX = @new;"
+        Mutation = "UPDATE dbo.MODULES SET MASTER_TABLE = N'COP_ORDER_M' WHERE M_IDX = @new; DELETE FROM dbo.MODULE_DETAIL_TABLES WHERE M_IDX = @new; INSERT INTO dbo.MODULE_DETAIL_TABLES (M_IDX,T_ID,SORT_NO,FOREIGN_KEY,DETAIL_NO_FIELDS) VALUES (@new,N'COP_ORDER_D',10,N'ORDER_TYPE;ORDER_NO',N'ZZ_GHOST_FIELD');"
     },
     @{
         Name = 'C3'; Desc = '主表指向无主键的视图'
@@ -214,7 +214,7 @@ $cases = @(
     # 前四个用例都被校验挡在门外，只证明了"校验器不会 500"，没证明"渲染/写入不会 500"。
     @{
         Name = 'C5'; Desc = '主表有主键但零字段元数据（ATTACHMENT）'
-        Mutation = "UPDATE dbo.MODULES SET MASTER_TABLE = N'ATTACHMENT', DETAIL_TABLE = NULL, DETAIL_NO_FIELDS = NULL WHERE M_IDX = @new;"
+        Mutation = "UPDATE dbo.MODULES SET MASTER_TABLE = N'ATTACHMENT' WHERE M_IDX = @new; DELETE FROM dbo.MODULE_DETAIL_TABLES WHERE M_IDX = @new;"
     },
     @{
         Name = 'C6'; Desc = '过滤条件永不成立（发布的模块一条都录不进）'
@@ -230,7 +230,7 @@ $cases = @(
         # 于是"加明细"的前置条件永远不满足。要验的是：发布后的渲染与建单给的是
         # 结构化 400，而不是 500 或白屏。
         Name = 'C8'; Desc = '明细前置字段永不为空但新增时必为空'
-        Mutation = "UPDATE dbo.MODULES SET DETAIL_NO_FIELDS = N'CLIENT_ID' WHERE M_IDX = @new;"
+        Mutation = "UPDATE dbo.MODULE_DETAIL_TABLES SET DETAIL_NO_FIELDS = N'CLIENT_ID' WHERE M_IDX = @new;"
     }
 )
 if ($Case) { $cases = @($cases | Where-Object { $_.Name -eq $Case }) }

@@ -129,13 +129,14 @@ public sealed class ModuleGroupAdminRepository(
             await using var command = new SqlCommand(
                 """
                 SELECT m.M_IDX,LTRIM(RTRIM(ISNULL(m.M_DESC,''))),
-                       LTRIM(RTRIM(ISNULL(m.MASTER_TABLE,''))),LTRIM(RTRIM(ISNULL(m.DETAIL_TABLE,''))),
+                       LTRIM(RTRIM(ISNULL(m.MASTER_TABLE,''))),LTRIM(RTRIM(ISNULL(dt.T_ID,''))),
                        LTRIM(RTRIM(ISNULL((SELECT TOP 1 t.T_DESC FROM dbo.TABLES t
                                             WHERE LTRIM(RTRIM(t.T_ID))=LTRIM(RTRIM(m.MASTER_TABLE))),''))),
                        LTRIM(RTRIM(ISNULL((SELECT TOP 1 t.T_DESC FROM dbo.TABLES t
-                                            WHERE LTRIM(RTRIM(t.T_ID))=LTRIM(RTRIM(m.DETAIL_TABLE))),'')))
+                                            WHERE LTRIM(RTRIM(t.T_ID))=LTRIM(RTRIM(dt.T_ID))),'')))
                 FROM dbo.MODULES m
                 INNER JOIN dbo.V_MODULE_NODE n ON n.M_IDX=m.M_IDX AND n.NODE_KIND=N'WORKBENCH'
+                OUTER APPLY (SELECT TOP 1 T_ID FROM dbo.MODULE_DETAIL_TABLES WHERE M_IDX=m.M_IDX ORDER BY SORT_NO,T_ID) dt
                 WHERE NULLIF(LTRIM(RTRIM(ISNULL(m.MASTER_TABLE,''))),'') IS NOT NULL
                 ORDER BY m.M_IDX;
                 """, connection);

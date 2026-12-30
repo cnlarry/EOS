@@ -31,7 +31,8 @@ public sealed record ImportDefinitionInfo(
     string Title,
     string MasterTable,
     IReadOnlyList<ImportFieldInfo> Fields,
-    IReadOnlyList<string> RequiredKeys);
+    IReadOnlyList<string> RequiredKeys,
+    string? TableId = null);
 
 /// <summary>解析后的表格数据：列名、全部数据行、是否因超出上限被截断。</summary>
 public sealed record ImportFileData(

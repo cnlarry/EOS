@@ -78,12 +78,20 @@ public sealed class WorkbenchDefinitionValidator(
             ? new("master_table_exists", true, $"主表 {module.MasterTable} 存在。")
             : new("master_table_exists", false, $"主表 {module.MasterTable} 不存在或标识符非法。"));
 
-        if (module.DetailTable is { Length: > 0 })
+        if (module.DetailTables.Count > 0)
         {
-            var detailOk = WorkbenchSql.Identifier.IsMatch(module.DetailTable) && await WorkbenchSql.TableExistsAsync(connection, module.DetailTable, token);
-            checks.Add(detailOk
-                ? new("detail_table_exists", true, $"子表 {module.DetailTable} 存在。")
-                : new("detail_table_exists", false, $"子表 {module.DetailTable} 不存在或标识符非法。"));
+            var invalidDetails = new List<string>();
+            foreach (var detailTable in module.DetailTables)
+            {
+                if (!WorkbenchSql.Identifier.IsMatch(detailTable.TableId)
+                    || !await WorkbenchSql.TableExistsAsync(connection, detailTable.TableId, token))
+                {
+                    invalidDetails.Add(string.IsNullOrWhiteSpace(detailTable.TableId) ? "(空)" : detailTable.TableId);
+                }
+            }
+            checks.Add(invalidDetails.Count == 0
+                ? new("detail_table_exists", true, $"子表存在：{string.Join("、", module.DetailTables.Select(table => table.TableId))}。")
+                : new("detail_table_exists", false, $"子表不存在或标识符非法：{string.Join("、", invalidDetails)}。"));
         }
         else
         {
@@ -103,15 +111,30 @@ public sealed class WorkbenchDefinitionValidator(
             checks.Add(new("master_pk_exists", false, "主表不可用，跳过主键校验。"));
         }
 
-        if (module.DetailTable is { Length: > 0 } && masterOk && pkColumns.Count > 0)
+        if (module.DetailTables.Count > 0 && masterOk && pkColumns.Count > 0)
         {
-            var detailColumns = await GetTableColumnsAsync(connection, module.DetailTable, token);
-            var missing = pkColumns.Where(pk => !detailColumns.Contains(pk, StringComparer.OrdinalIgnoreCase)).ToList();
-            checks.Add(missing.Count == 0
-                ? new("detail_association_keys", true, "子表包含主表全部主键关联列。")
-                : new("detail_association_keys", false, $"子表缺少主表关联键：{string.Join(",", missing)}。"));
+            var associationErrors = new List<string>();
+            foreach (var detailTable in module.DetailTables)
+            {
+                if (detailTable.ForeignKeyColumns.Count != pkColumns.Count)
+                {
+                    associationErrors.Add($"{detailTable.TableId} 的 FOREIGN_KEY 列数（{detailTable.ForeignKeyColumns.Count}）与主表主键列数（{pkColumns.Count}）不一致");
+                    continue;
+                }
+                var detailColumns = await GetTableColumnsAsync(connection, detailTable.TableId, token);
+                var missing = detailTable.ForeignKeyColumns
+                    .Where(column => !detailColumns.Contains(column, StringComparer.OrdinalIgnoreCase))
+                    .ToList();
+                if (missing.Count > 0)
+                {
+                    associationErrors.Add($"{detailTable.TableId} 缺少关联列：{string.Join(",", missing)}");
+                }
+            }
+            checks.Add(associationErrors.Count == 0
+                ? new("detail_association_keys", true, "各子表均包含其 FOREIGN_KEY 声明的关联列。")
+                : new("detail_association_keys", false, $"子表关联键校验失败：{string.Join("；", associationErrors)}。"));
         }
-        else if (module.DetailTable is { Length: > 0 })
+        else if (module.DetailTables.Count > 0)
         {
             checks.Add(new("detail_association_keys", false, "主表不可用，无法校验子表关联键。"));
         }
@@ -152,9 +175,8 @@ public sealed class WorkbenchDefinitionValidator(
             ? new("group_expressions", true, "分组表达式经受控编译器校验。")
             : new("group_expressions", false, $"分组表达式无法编译：{string.Join(",", groupErrors)}。"));
 
-        var tables = module.DetailTable is { Length: > 0 }
-            ? new[] { module.MasterTable, module.DetailTable }
-            : new[] { module.MasterTable };
+        var tables = new List<string> { module.MasterTable };
+        tables.AddRange(module.DetailTables.Select(detailTable => detailTable.TableId));
         var virtualErrors = new List<string>();
         foreach (var table in tables)
         {
@@ -477,7 +499,7 @@ public sealed class WorkbenchDefinitionValidator(
     private static async Task<ModuleRow?> ReadModuleAsync(SqlConnection connection, int moduleId, CancellationToken token)
     {
         const string sql = """
-            SELECT LTRIM(RTRIM(M_DESC)),LTRIM(RTRIM(ISNULL(MASTER_TABLE,''))),LTRIM(RTRIM(ISNULL(DETAIL_TABLE,''))),
+            SELECT LTRIM(RTRIM(M_DESC)),LTRIM(RTRIM(ISNULL(MASTER_TABLE,''))),
                    LTRIM(RTRIM(ISNULL(M_URL,''))),
                    LTRIM(RTRIM(ISNULL(FILTER,'')))
             FROM dbo.MODULES WITH (NOLOCK) WHERE M_IDX=@ModuleId;
@@ -492,17 +514,18 @@ public sealed class WorkbenchDefinitionValidator(
 
         var title = reader.GetString(0);
         var master = reader.GetString(1);
-        var detail = reader.GetString(2);
-        var url = reader.GetString(3);
-        var filter = reader.GetString(4);
+        var url = reader.GetString(2);
+        var filter = reader.GetString(3);
         await reader.CloseAsync();
-        // 分组表达式在 MODULE_GROUPS（保存即生效、不进快照），发布校验时按当前配置读一遍
+        // 明细表清单来自 MODULE_DETAIL_TABLES（多明细表唯一真源）；分组表达式在 MODULE_GROUPS
+        // （保存即生效、不进快照），发布校验时按当前配置读一遍
+        var detailTables = await ModuleDetailTableRepository.ReadAsync(connection, null, moduleId, token);
         var expressions = await ReadGroupExpressionsAsync(connection, moduleId, token);
         return new ModuleRow(
             moduleId,
             title,
             master,
-            string.IsNullOrWhiteSpace(detail) ? null : detail,
+            detailTables,
             url,
             filter,
             expressions);
@@ -900,8 +923,12 @@ public sealed class WorkbenchDefinitionValidator(
         int ModuleId,
         string Title,
         string MasterTable,
-        string? DetailTable,
+        IReadOnlyList<ModuleDetailTableDefinition> DetailTables,
         string MUrl,
         string Filter,
-        IReadOnlyList<(int GroupId, string Expression)> GroupExpressions);
+        IReadOnlyList<(int GroupId, string Expression)> GroupExpressions)
+    {
+        /// <summary>首张明细表（旧单明细消费面如效果参数校验仍按首表取值）。</summary>
+        public string? DetailTable => DetailTables.Count > 0 ? DetailTables[0].TableId : null;
+    }
 }

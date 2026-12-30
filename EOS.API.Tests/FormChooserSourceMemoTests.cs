@@ -152,10 +152,9 @@ public sealed class FormChooserSourceMemoTests
         const string json = """
             {
               "values": { "PRO_NO": "P1" },
-              "details": [ { "ITEM": "X1" } ],
+              "detailTables": [ { "tableId": "DETAIL", "rows": [ { "ITEM": "X1" } ], "serials": ["1"], "chooserSources": [ { "PRO_NO": 3 }, null ] } ],
               "idempotencyKey": "k1",
-              "chooserSources": { "ORDER_TYPE": 2 },
-              "detailChooserSources": [ { "PRO_NO": 3 }, null ]
+              "chooserSources": { "ORDER_TYPE": 2 }
             }
             """;
 
@@ -164,9 +163,12 @@ public sealed class FormChooserSourceMemoTests
 
         Assert.NotNull(request);
         Assert.Equal(2, request!.ChooserSources!["ORDER_TYPE"]);
-        Assert.NotNull(request.DetailChooserSources);
-        Assert.Equal(2, request.DetailChooserSources!.Count);
-        Assert.Equal(3, request.DetailChooserSources[0]!["PRO_NO"]);
-        Assert.Null(request.DetailChooserSources[1]);
+        var section = Assert.Single(request.DetailTables!);
+        Assert.Equal("DETAIL", section.TableId);
+        Assert.Single(section.Rows!);
+        Assert.Equal("1", Assert.Single(section.Serials!));
+        Assert.Equal(2, section.ChooserSources!.Count);
+        Assert.Equal(3, section.ChooserSources[0]!["PRO_NO"]);
+        Assert.Null(section.ChooserSources[1]);
     }
 }

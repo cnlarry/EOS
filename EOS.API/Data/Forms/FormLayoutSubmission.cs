@@ -57,17 +57,34 @@ internal static class FormLayoutSubmission
             })
             .ToList();
 
-        var detail = (request.Detail ?? [])
-            .Where(row => !string.IsNullOrWhiteSpace(row.Key))
-            .Select((row, index) => new FormDetailLayoutRow(row.Key.Trim(), index + 1, row.Hidden, Trim(row.CellGroup), row.CellRole is 1 or 2 ? row.CellRole : 0, Trim(row.CellTitle)))
-            .ToList();
+        var detail = NormalizeDetailRows(request.Detail);
+        var detailTables = new List<FormDetailTableLayout>();
+        if (request.DetailTables is not null)
+        {
+            foreach (var entry in request.DetailTables)
+            {
+                var tableId = entry.TableId?.Trim() ?? string.Empty;
+                if (tableId.Length == 0)
+                {
+                    continue;
+                }
+                detailTables.Add(new FormDetailTableLayout(tableId, NormalizeDetailRows(entry.Rows), Customized: true));
+            }
+        }
 
         // 只剩生命周期行（或整段为空）时按"未定制"落库：运行时回落到全部业务字段，
         // 而不是存下一份"定制后一个字段都没有"的版式。
         // 明细不参与生命周期过滤，沿用原来的"提交即定制"口径。
         return new FormLayoutDefinition(
-            tabs, master, detail, MasterCustomized: master.Count > 0, DetailCustomized: true);
+            tabs, master, detail, MasterCustomized: master.Count > 0, DetailCustomized: true,
+            DetailTables: detailTables.Count > 0 ? detailTables : null);
     }
+
+    private static IReadOnlyList<FormDetailLayoutRow> NormalizeDetailRows(IReadOnlyList<FormDetailLayoutRowInput>? rows)
+        => (rows ?? [])
+            .Where(row => !string.IsNullOrWhiteSpace(row.Key))
+            .Select((row, index) => new FormDetailLayoutRow(row.Key.Trim(), index + 1, row.Hidden, Trim(row.CellGroup), row.CellRole is 1 or 2 ? row.CellRole : 0, Trim(row.CellTitle)))
+            .ToList();
 
     /// <summary>
     /// 呈现配置（打开方式 / 弹窗宽高）的写入侧解析：设计器与模块管理两侧同一条口径。

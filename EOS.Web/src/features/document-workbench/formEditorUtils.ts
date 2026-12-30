@@ -3,28 +3,37 @@ import { fieldVariant } from './formFieldKind'
 import type { FormDefinition, FormFieldDefinition } from './formDefinition'
 import { createId } from '../../lib/uuid'
 
-/** 统一表单保存载荷（主表 values + 明细 details，edit 时带 original 并发快照； 强制幂等键） */
+/**
+ * 一张明细表的提交内容（按 tableId 对应 MODULE_DETAIL_TABLES）。
+ * 省略该表即不触碰该表明细；传空 rows 数组表示清空该表明细。
+ */
+export interface DetailTableSaveRequest {
+  tableId: string
+  rows: Record<string, string>[]
+  /**
+   * 明细各行**原有的项次**（按行下标对齐 rows；新行给 null）。
+   * 项次是明细行的身份（下游单据按"单号 + 项次"引用明细），回传既有项次后，
+   * 删行/调序不会让其余行被服务端重编号。
+   */
+  serials?: (string | null)[]
+  /** 明细行同上，按行下标对齐 rows；无来源的行给 null */
+  chooserSources?: (Record<string, number> | null)[]
+}
+
+/** 统一表单保存载荷（主表 values + 按明细表分区的 detailTables，edit 时带 original 并发快照；强制幂等键） */
 export interface SaveRecordRequest {
   values: Record<string, string>
   /**
-   * 明细行。**可省略**——"没提交明细"与"提交了空明细"在服务端是两条路：
-   * 前者是"不碰明细"，后者是"把明细清空"，而要求明细的模块（`MODULES.DETAIL_NO_SAVE=1`）
+   * 明细表分区。**可省略**——"没提交明细"与"提交了空明细"在服务端是两条路：
+   * 前者是"不碰明细"，后者是"把该表明细清空"，而要求明细的明细表（`MODULE_DETAIL_TABLES.DETAIL_NO_SAVE=1`）
    * 只拒绝后者（`DETAIL_REQUIRED`「该模块无明细资料不可保存」）。新增且明细为空时省略，
    * 才不会把"建单"这一步堵死（月结单的明细本就由「生成快照」生成）。
    */
-  details?: Record<string, string>[]
+  detailTables?: DetailTableSaveRequest[]
   original?: Record<string, string>
   idempotencyKey?: string
   /** 本次提交里用户在界面上选过的来源（字段键 → 来源序号）；未重选的字段不下发 */
   chooserSources?: Record<string, number>
-  /** 明细行同上，按行下标对齐 submitted details；无来源的行给 null */
-  detailChooserSources?: (Record<string, number> | null)[]
-  /**
-   * 明细各行**原有的项次**（按行下标对齐 submitted details；新行给 null）。
-   * 项次是明细行的身份（下游单据按"单号 + 项次"引用明细），回传既有项次后，
-   * 删行/调序不会让其余行被服务端重编号。
-   */
-  detailSerials?: (string | null)[]
 }
 
 /**
@@ -71,11 +80,27 @@ export function newIdempotencyKey(): string {
   return createId()
 }
 
+/** 读取返回的一张明细表的行集（tableId 对应 MODULE_DETAIL_TABLES.T_ID） */
+export interface RecordDetailTableBundle {
+  tableId: string
+  rows: Record<string, unknown>[]
+}
+
 export interface RecordBundle {
   master: Record<string, unknown>
-  details: Record<string, unknown>[]
+  detailTables: RecordDetailTableBundle[]
   /** 在途流程状态（服务端 FlowState 投影）：None/InProgress/Completed/Withdrawn */
   flowState?: 'None' | 'InProgress' | 'Completed' | 'Withdrawn'
+}
+
+/** 取读取结果里某张明细表的行（缺省首表）；表不存在时返回空数组。 */
+export function detailTableRows(bundle: RecordBundle, tableId?: string | null): Record<string, unknown>[] {
+  const tables = bundle.detailTables ?? []
+  if (tableId) {
+    const match = tables.find(table => table.tableId.toLowerCase() === tableId.toLowerCase())
+    return match?.rows ?? []
+  }
+  return tables[0]?.rows ?? []
 }
 
 /** 明细网格行：__id 为表格行键，__index 映射 detailRows 原始行号 */

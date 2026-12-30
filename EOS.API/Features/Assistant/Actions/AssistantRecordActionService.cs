@@ -204,23 +204,25 @@ public sealed class AssistantRecordActionService(
         var definition = access.Definition;
         var form = access.Form;
         var dataFilter = access.Rights.DataFilter;
+        var detailTableId = definition.DetailTables?.FirstOrDefault()?.TableId ?? definition.DetailTable;
+        IReadOnlyList<DetailTableSaveRequest>? detailTables = row.Details is not null && detailTableId is not null
+            ? [new DetailTableSaveRequest(detailTableId, row.Details, row.DetailSerials)]
+            : null;
         return kind switch
         {
             AssistantRecordActionKind.Insert => repository.CreateRecordAsync(
                 definition, form,
                 new SaveRecordRequest(
                     row.Values ?? new Dictionary<string, string?>(),
-                    row.Details,
-                    IdempotencyKey: idempotencyKey,
-                    DetailSerials: row.DetailSerials),
+                    detailTables,
+                    IdempotencyKey: idempotencyKey),
                 employeeName, userId, dataFilter, token, dryRun),
             AssistantRecordActionKind.Update => repository.UpdateRecordAsync(
                 definition, form, row.Keys,
                 new SaveRecordRequest(
                     row.Values ?? new Dictionary<string, string?>(),
-                    row.Details,
-                    IdempotencyKey: idempotencyKey,
-                    DetailSerials: row.DetailSerials),
+                    detailTables,
+                    IdempotencyKey: idempotencyKey),
                 employeeName, userId, dataFilter, token, dryRun),
             AssistantRecordActionKind.Delete => repository.DeleteRecordAsync(
                 definition, form, row.Keys, userId, dataFilter, token, idempotencyKey, dryRun),

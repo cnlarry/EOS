@@ -42,11 +42,24 @@ public sealed class WorkbenchQueryComposer(
         string? sortDirection = null,
         int? groupId = null,
         string? groupValue = null,
-        string? dataFilter = null)
+        string? dataFilter = null,
+        string? detailTableId = null)
     {
         using var timing = DbTimingCollector.Instance.Measure();
-        var table = detail ? definition.DetailTable : definition.MasterTable;
-        var fields = detail ? definition.DetailFields : definition.MasterFields;
+        WorkbenchDetailTableDefinition? detailMeta = null;
+        if (detail)
+        {
+            var detailTables = WorkbenchCommandHandler.EffectiveDetailTables(definition);
+            detailMeta = string.IsNullOrWhiteSpace(detailTableId)
+                ? detailTables.FirstOrDefault()
+                : detailTables.FirstOrDefault(item => item.TableId.Equals(detailTableId.Trim(), StringComparison.OrdinalIgnoreCase));
+            if (detailMeta is null)
+            {
+                return new([], 0, detail ? Math.Max(1, page) : page, pageSize);
+            }
+        }
+        var table = detail ? detailMeta!.TableId : definition.MasterTable;
+        var fields = detail ? (detailMeta!.Fields ?? definition.DetailFields) : definition.MasterFields;
         page = Math.Max(1, page);
         pageSize = detail ? PageWindow.NormalizeDetailPageSize(pageSize) : PageWindow.NormalizePageSize(pageSize);
         if (table is null || fields.Count == 0)
@@ -54,8 +67,11 @@ public sealed class WorkbenchQueryComposer(
             return new([], 0, page, pageSize);
         }
         var selected = fields.Take(30).ToList();
-        // 行标识必须稳定：物理主键列无论是否可见/是否被截断，都强制包含在返回行中。
-        foreach (var pk in definition.MasterPkOrder)
+        // 行标识必须稳定：物理主键列（明细取 FOREIGN_KEY 声明的明细侧关联列）无论是否可见/被截断都强制包含。
+        var rowKeyColumns = detail
+            ? WorkbenchCommandHandler.DetailForeignKeyColumns(detailMeta!, definition.MasterPkOrder)
+            : definition.MasterPkOrder;
+        foreach (var pk in rowKeyColumns)
         {
             if (selected.Any(field => field.Key.Equals(pk, StringComparison.OrdinalIgnoreCase)))
             {
@@ -96,28 +112,47 @@ public sealed class WorkbenchQueryComposer(
         command.Connection = connection;
         if (detail)
         {
-            // 关联键与显示列解耦：键列只要求在子表物理存在，用户未勾选的键列仅用于关联，不渲染。
-            var detailKeyColumns = await WorkbenchSql.ResolveDetailKeyColumnsAsync(connection, definition, table, token);
-            foreach (var key in detailKeyColumns)
+            // 关联列来自明细表声明的 FOREIGN_KEY（按主表主键顺序），与显示列解耦：
+            // 键列只要求在子表物理存在，用户未勾选的键列仅用于关联，不渲染。
+            var physicalColumns = await WorkbenchSql.GetPhysicalColumnsAsync(connection, null, table, token);
+            var keyPairs = new List<(string Master, string Detail)>();
+            for (var index = 0; index < rowKeyColumns.Count && index < definition.MasterPkOrder.Count; index++)
             {
-                if (!keys.TryGetValue(key, out var value))
+                var detailColumn = rowKeyColumns[index];
+                if (!WorkbenchSql.Identifier.IsMatch(detailColumn) || !physicalColumns.Contains(detailColumn))
                 {
                     continue;
                 }
-                var name = $"@k{predicates.Count}";
-                predicates.Add($"[{key}]={name}");
-                command.Parameters.AddWithValue(name, value);
+                keyPairs.Add((definition.MasterPkOrder[index], detailColumn));
             }
-            if (predicates.Count == 0)
+            if (keyPairs.Count == 0)
             {
                 logger.LogDebug("子表查询缺少主表关联键，跳过 detail={Detail} table={Table}", detail, table);
                 return new([], 0, page, pageSize);
             }
-            foreach (var key in detailKeyColumns.Where(key => !selected.Any(field => field.Key.Equals(key, StringComparison.OrdinalIgnoreCase))))
+            var keyPredicateCount = 0;
+            foreach (var (masterKey, detailColumn) in keyPairs)
             {
-                selected.Add(new WorkbenchField(key, key, "nvarchar", 100, "left", true, false, false));
+                if (!keys.TryGetValue(masterKey, out var value) || value is null)
+                {
+                    continue;
+                }
+                var name = $"@k{predicates.Count}";
+                predicates.Add($"[{detailColumn}]={name}");
+                command.Parameters.AddWithValue(name, value);
+                keyPredicateCount++;
             }
-            scopeFilter.ApplyDetailScope(definition, dataFilter, table, detailKeyColumns, predicates, command);
+            if (keyPredicateCount == 0)
+            {
+                logger.LogDebug("子表查询缺少主表关联键，跳过 detail={Detail} table={Table}", detail, table);
+                return new([], 0, page, pageSize);
+            }
+            foreach (var (_, detailColumn) in keyPairs.Where(pair => !selected.Any(field => field.Key.Equals(pair.Detail, StringComparison.OrdinalIgnoreCase))))
+            {
+                selected.Add(new WorkbenchField(detailColumn, detailColumn, "nvarchar", 100, "left", true, false, false));
+            }
+            scopeFilter.ApplyDetailScope(definition, dataFilter, table!, keyPairs.Select(pair => pair.Master).ToList(), predicates, command,
+                keyPairs.Select(pair => pair.Detail).ToList());
         }
         if (!detail && query is not null)
         {
@@ -147,7 +182,7 @@ public sealed class WorkbenchQueryComposer(
         await reader.NextResultAsync(token);
         var rows = await WorkbenchSql.ReadRowsAsync(reader, token);
         // P4a：带 CONVERT_FUNCTION 的字段按受控函数转换为展示值（函数白名单 + 参数化）
-        await virtualColumns.ApplyConvertFunctionsAsync(connection, detail ? definition.DetailFields : definition.MasterFields, rows, token);
+        await virtualColumns.ApplyConvertFunctionsAsync(connection, fields, rows, token);
         logger.LogDebug("工作台查询完成 detail={Detail} table={Table} page={Page} pageSize={PageSize} total={Total} returned={Returned} elapsedMs={ElapsedMs:F0}",
             detail, table, page, pageSize, total, rows.Count, stopwatch.Elapsed.TotalMilliseconds);
         metrics.ObserveWorkbenchQuery(stopwatch.Elapsed.TotalMilliseconds);

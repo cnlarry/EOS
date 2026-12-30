@@ -39,7 +39,7 @@ public sealed class DocumentWorkbenchController(DocumentWorkbenchRepository repo
     public async Task<IActionResult> Query(int moduleId,[FromBody]WorkbenchQuery query,[FromQuery]int page=1,[FromQuery]int pageSize=20,[FromQuery]string? keyword=null,[FromQuery]string? sortField=null,[FromQuery]string? sortDirection=null,[FromQuery]string? sortFields=null,[FromQuery]string? sortDirections=null,[FromQuery]int? groupId=null,[FromQuery]string? groupValue=null,CancellationToken token=default){var decision=await policy.AuthorizeDefinitionAsync(UserId,moduleId,token);if(!decision.Allowed)return Denied(decision.Denial!);var dataFilter=await policy.GetDataFilterAsync(UserId,moduleId,token);return Ok(await repository.GetRowsAsync(decision.Value!.Definition,false,new Dictionary<string,string>(),page,pageSize,token,query,keyword,sortFields??sortField,sortDirections??sortDirection,groupId,groupValue,dataFilter));}
 
     [HttpGet("details")]
-    public async Task<IActionResult> Details(int moduleId,[FromQuery]string? sortField=null,[FromQuery]string? sortDirection=null,CancellationToken token=default){var decision=await policy.AuthorizeDefinitionAsync(UserId,moduleId,token);if(!decision.Allowed)return Denied(decision.Denial!);var keys=Request.Query.ToDictionary(item=>item.Key,item=>item.Value.ToString(),StringComparer.OrdinalIgnoreCase);var dataFilter=await policy.GetDataFilterAsync(UserId,moduleId,token);return Ok(await repository.GetRowsAsync(decision.Value!.Definition,true,keys,1,500,token,null,null,sortField,sortDirection,dataFilter:dataFilter));}
+    public async Task<IActionResult> Details(int moduleId,[FromQuery]string? sortField=null,[FromQuery]string? sortDirection=null,[FromQuery]string? tableId=null,CancellationToken token=default){var decision=await policy.AuthorizeDefinitionAsync(UserId,moduleId,token);if(!decision.Allowed)return Denied(decision.Denial!);var keys=Request.Query.Where(item=>!item.Key.Equals("tableId",StringComparison.OrdinalIgnoreCase)).ToDictionary(item=>item.Key,item=>item.Value.ToString(),StringComparer.OrdinalIgnoreCase);var dataFilter=await policy.GetDataFilterAsync(UserId,moduleId,token);return Ok(await repository.GetDetailRowsAsync(decision.Value!.Definition,tableId,keys,sortField,sortDirection,dataFilter,token));}
     [HttpPost("export")]
     public async Task<IActionResult> Export(int moduleId,[FromBody]WorkbenchQuery? query,[FromQuery]string? keyword=null,[FromQuery]string? sortField=null,[FromQuery]string? sortDirection=null,[FromQuery]string? sortFields=null,[FromQuery]string? sortDirections=null,[FromQuery]int? groupId=null,[FromQuery]string? groupValue=null,[FromQuery]string? format=null,[FromQuery]string? columns=null,CancellationToken token=default){var decision=await policy.AuthorizeDefinitionAsync(UserId,moduleId,token);if(!decision.Allowed)return Denied(decision.Denial!);var definition=decision.Value!.Definition;var dataFilter=await policy.GetDataFilterAsync(UserId,moduleId,token);var exportFields=DocumentWorkbenchRepository.ResolveExportFields(definition.MasterFields,ParseColumnKeys(columns));var rows=await repository.GetExportRowsAsync(definition,query,keyword,token,sortFields??sortField,sortDirections??sortDirection,groupId,groupValue,exportFields,dataFilter);await auditWriter.WriteBestEffortAsync(moduleId,$"export {format} rows={rows.Count}","EXPORT",$"导出 {definition.Title}",userContext.UserId,"EXPORT",1,null,token);return ExportFile(exportFields,rows,format,definition.Title);}
 
@@ -80,9 +80,15 @@ public sealed class DocumentWorkbenchController(DocumentWorkbenchRepository repo
 
         // 数值上下文（币别/单位精度、字段数值语义）的读取在 NumericContextReader：
         // 控制器只做授权与契约，不持有数据访问（ADR-036 批 1 第 5 项）。
-        var tables = definition.DetailTable is null
-            ? new[] { definition.MasterTable }
-            : new[] { definition.MasterTable, definition.DetailTable };
+        var tables = new List<string> { definition.MasterTable };
+        if (definition.DetailTables is { Count: > 0 } detailTables)
+        {
+            tables.AddRange(detailTables.Select(table => table.TableId));
+        }
+        else if (definition.DetailTable is not null)
+        {
+            tables.Add(definition.DetailTable);
+        }
         var context = await numericContext.ReadAsync(tables, token);
         return Ok(new
         {
@@ -190,7 +196,7 @@ public sealed class DocumentWorkbenchController(DocumentWorkbenchRepository repo
         // Form write path requires an idempotency key (request body or X-Idempotency-Key header)
         if(WorkbenchAccessPolicy.CheckIdempotencyKey(request.IdempotencyKey??headerIdempotencyKey) is { } idempotencyProblem)return Denied(idempotencyProblem);
         request=request with{IdempotencyKey=request.IdempotencyKey??headerIdempotencyKey};
-        logger.LogDebug("统一表单保存请求 module={ModuleId} mode=new fields={Fields} details={DetailCount}",moduleId,string.Join(',',request.Values.Keys),request.Details?.Count??0);
+        logger.LogDebug("统一表单保存请求 module={ModuleId} mode=new fields={Fields} details={DetailCount}",moduleId,string.Join(',',request.Values.Keys),DetailRowCount(request));
         var granted=access.Value!;
         var result=await repository.CreateRecordAsync(granted.Definition,granted.Form,request,userContext.EmployeeName,userContext.UserId,granted.Rights.DataFilter,token);
         LogValidationFailure(moduleId,result);
@@ -206,7 +212,7 @@ public sealed class DocumentWorkbenchController(DocumentWorkbenchRepository repo
         if(keyValues is null)return BadRequest(ApiProblem.Create(StatusCodes.Status400BadRequest,"INVALID_RECORD_KEY","key 必须是主键值数组的 JSON 编码（如 [\"A\",\"B\"]）。"));
         if(WorkbenchAccessPolicy.CheckIdempotencyKey(request.IdempotencyKey??headerIdempotencyKey) is { } idempotencyProblem)return Denied(idempotencyProblem);
         request=request with{IdempotencyKey=request.IdempotencyKey??headerIdempotencyKey};
-        logger.LogDebug("统一表单保存请求 module={ModuleId} mode=edit key={Key} fields={Fields} details={DetailCount}",moduleId,string.Join(',',keyValues),string.Join(',',request.Values.Keys),request.Details?.Count??0);
+        logger.LogDebug("统一表单保存请求 module={ModuleId} mode=edit key={Key} fields={Fields} details={DetailCount}",moduleId,string.Join(',',keyValues),string.Join(',',request.Values.Keys),DetailRowCount(request));
         var granted=access.Value!;
         var result=await repository.UpdateRecordAsync(granted.Definition,granted.Form,keyValues,request,userContext.EmployeeName,userContext.UserId,granted.Rights.DataFilter,token);
         LogValidationFailure(moduleId,result);
@@ -300,11 +306,17 @@ private async Task<IActionResult> RunWorkflow(int moduleId,bool approve,ApproveW
         if(!access.Allowed)access=await policy.AuthorizeFormAsync(UserId,moduleId,"edit",token);
         if(!access.Allowed)return NotFound();
         var (definition,form,rights)=(access.Value!.Definition,access.Value.Form,access.Value.Rights);
-        var field=form.MasterFields.Concat(form.DetailFields).FirstOrDefault(item=>item.Key.Equals(fieldKey,StringComparison.OrdinalIgnoreCase));
+        var detailTableIds = definition.DetailTables is { Count: > 0 } configuredDetailTables
+            ? configuredDetailTables.Select(table => table.TableId).ToArray()
+            : definition.DetailTable is { Length: > 0 } legacyDetailTable ? [legacyDetailTable] : [];
+        var formDetailFields = form.DetailTables is { Count: > 0 } formDetailTables
+            ? formDetailTables.SelectMany(table => table.Fields)
+            : form.DetailFields;
+        var field=form.MasterFields.Concat(formDetailFields).FirstOrDefault(item=>item.Key.Equals(fieldKey,StringComparison.OrdinalIgnoreCase));
         if(field is null)return NotFound();
         // When a field has multiple chooser sources, the front end picks by serialNo; default to the first active source
         // 来源定义（FILTER_STRUCT/RETURN_ITEMS）仅服务端持有，不从表单定义 DTO 读取。
-        var source=await chooser.GetChooserSourceAsync(definition.MasterTable,definition.DetailTable,fieldKey,serialNo,token);
+        var source=await chooser.GetChooserSourceAsync(definition.MasterTable,detailTableIds.Length>0?string.Join(',',detailTableIds):null,fieldKey,serialNo,token);
         if(source is null||!source.Active||string.IsNullOrWhiteSpace(source.Table))return NotFound();
         var chooserRights=rights;
         if(source.ModuleId is int moduleIndex&&moduleIndex>0)
@@ -438,9 +450,12 @@ private async Task<IActionResult> RunWorkflow(int moduleId,bool approve,ApproveW
         }
     }
 
+    private static int DetailRowCount(SaveRecordRequest request) =>
+        request.DetailTables?.Sum(section => section.Rows?.Count ?? 0) ?? 0;
+
     private IActionResult MapReadResult(RecordReadResult result)=>result.Status switch
     {
-        RecordAccessStatus.Ok=>Ok(new{master=result.Bundle!.Master,details=result.Bundle.Details,flowState=result.FlowState.ToString()}),
+        RecordAccessStatus.Ok=>Ok(new{master=result.Bundle!.Master,detailTables=result.Bundle.DetailTables.Select(table=>new{tableId=table.TableId,rows=table.Rows}),flowState=result.FlowState.ToString()}),
         RecordAccessStatus.NotFound=>NotFound(),
         RecordAccessStatus.OutOfScope=>StatusCode(StatusCodes.Status403Forbidden,ApiProblem.Create(StatusCodes.Status403Forbidden,"RECORD_OUT_OF_SCOPE","目标记录不在当前用户数据范围内。")),
         RecordAccessStatus.FilterUnsupported=>StatusCode(StatusCodes.Status403Forbidden,ApiProblem.Create(StatusCodes.Status403Forbidden,ApiErrorCodes.DataFilterUnsupported,"当前数据过滤条件尚不支持，已拒绝执行。")),
@@ -477,13 +492,13 @@ private async Task<IActionResult> RunWorkflow(int moduleId,bool approve,ApproveW
     public async Task<IActionResult> FieldSettingsLookups(int moduleId,string kind,CancellationToken token){if(!(await policy.AuthorizeSetupAsync(UserId,moduleId,token)).Allowed)return Forbid();return kind.ToLowerInvariant() switch{"tables"=>Ok(await repository.GetFieldSetupTablesAsync(token)),"modules"=>Ok(await repository.GetFieldSetupModulesAsync(token)),_=>NotFound()};}
 
     [HttpGet("field-settings")]
-    public async Task<IActionResult> FieldSettingsList(int moduleId,[FromQuery]bool detail=false,CancellationToken token=default){var decision=await policy.AuthorizeSetupAsync(UserId,moduleId,token);return decision.Allowed?Ok(await repository.GetFieldSummariesAsync(decision.Value!.Definition,detail,token)):Forbid();}
+    public async Task<IActionResult> FieldSettingsList(int moduleId,[FromQuery]bool detail=false,[FromQuery]string? tableId=null,CancellationToken token=default){var decision=await policy.AuthorizeSetupAsync(UserId,moduleId,token);return decision.Allowed?Ok(await repository.GetFieldSummariesAsync(decision.Value!.Definition,detail,token,tableId)):Forbid();}
 
     [HttpGet("field-settings/{fieldKey}")]
-    public async Task<IActionResult> FieldSettings(int moduleId,string fieldKey,[FromQuery]bool detail=false,CancellationToken token=default){var decision=await policy.AuthorizeSetupAsync(UserId,moduleId,token);if(!decision.Allowed)return Forbid();var field=await repository.GetFieldMetadataAsync(decision.Value!.Definition,detail,fieldKey,token);return field is null?NotFound():Ok(field);}
+    public async Task<IActionResult> FieldSettings(int moduleId,string fieldKey,[FromQuery]bool detail=false,[FromQuery]string? tableId=null,CancellationToken token=default){var decision=await policy.AuthorizeSetupAsync(UserId,moduleId,token);if(!decision.Allowed)return Forbid();var field=await repository.GetFieldMetadataAsync(decision.Value!.Definition,detail,fieldKey,token,tableId);return field is null?NotFound():Ok(field);}
 
     [HttpPut("field-settings/{fieldKey}")]
-    public async Task<IActionResult> UpdateFieldSettings(int moduleId,string fieldKey,[FromBody]UpdateWorkbenchFieldMetadata update,[FromQuery]bool detail=false,CancellationToken token=default){var decision=await policy.AuthorizeSetupAsync(UserId,moduleId,token);if(!decision.Allowed)return Forbid();await repository.UpdateFieldMetadataAsync(decision.Value!.Definition,detail,fieldKey,update,userContext.EmployeeName,token);return NoContent();}
+    public async Task<IActionResult> UpdateFieldSettings(int moduleId,string fieldKey,[FromBody]UpdateWorkbenchFieldMetadata update,[FromQuery]bool detail=false,[FromQuery]string? tableId=null,CancellationToken token=default){var decision=await policy.AuthorizeSetupAsync(UserId,moduleId,token);if(!decision.Allowed)return Forbid();await repository.UpdateFieldMetadataAsync(decision.Value!.Definition,detail,fieldKey,update,userContext.EmployeeName,token,tableId);return NoContent();}
 
     // 列宽是操作习惯：写个人层（SYS_USER_COLUMN.F_WIDTH，与"选择列"同一批行），有模块浏览权即可，不再要求设置权限。
     // 字段元数据里的 DISPLAY_LENGTH 是所有人的默认值，只在字段设置面（设置权限）改。

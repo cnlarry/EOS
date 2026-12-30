@@ -45,7 +45,7 @@ public sealed class AuditModuleGovernanceLiveTests
 
         await using (var command = new SqlCommand("""
             SELECT LTRIM(RTRIM(ISNULL(M_URL, N''))), LTRIM(RTRIM(ISNULL(MASTER_TABLE, N''))),
-                   LTRIM(RTRIM(ISNULL(DETAIL_TABLE, N''))), LTRIM(RTRIM(ISNULL(SORT_FIELDS, N''))),
+                   LTRIM(RTRIM(ISNULL((SELECT TOP 1 T_ID FROM dbo.MODULE_DETAIL_TABLES WITH (NOLOCK) WHERE M_IDX=MODULES.M_IDX ORDER BY SORT_NO,T_ID), N''))), LTRIM(RTRIM(ISNULL(SORT_FIELDS, N''))),
                    CAST(ISNULL(M_TAG, 0) AS bit), LTRIM(RTRIM(ISNULL(FILTER, N''))),
                    CAST(ISNULL(IF_COPY, 0) AS bit), CAST(ISNULL(AUTO_APPROVE, 0) AS bit),
                    CAST(ISNULL(UNIFIED_FORM_ENABLED, 0) AS bit), CAST(ISNULL(UNIFIED_FORM_EDIT_ENABLED, 0) AS bit)

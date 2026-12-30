@@ -855,7 +855,9 @@ public sealed class RightsAdminRepository(
         await using var connection = connections.Create();
         await connection.OpenAsync(token);
         const string sql = """
-            SELECT LTRIM(RTRIM(ISNULL(m.MASTER_TABLE,''))),LTRIM(RTRIM(ISNULL(m.DETAIL_TABLE,'')))
+            SELECT LTRIM(RTRIM(ISNULL(m.MASTER_TABLE,''))),
+                   ISNULL((SELECT TOP 1 LTRIM(RTRIM(T_ID)) FROM dbo.MODULE_DETAIL_TABLES WITH (NOLOCK)
+                           WHERE M_IDX=m.M_IDX ORDER BY SORT_NO,T_ID), N'')
             FROM dbo.MODULES m WITH (NOLOCK) WHERE m.M_IDX=@ModuleId;
             """;
         string master;
@@ -1043,7 +1045,9 @@ public sealed class RightsAdminRepository(
         await connection.OpenAsync(token);
         var placeholders = string.Join(',', moduleIds.Select((_, index) => $"@m{index}"));
         var sql = $"""
-            SELECT M_IDX,LTRIM(RTRIM(ISNULL(MASTER_TABLE,''))),LTRIM(RTRIM(ISNULL(DETAIL_TABLE,'')))
+            SELECT M_IDX,LTRIM(RTRIM(ISNULL(MASTER_TABLE,''))),
+                   ISNULL((SELECT TOP 1 LTRIM(RTRIM(T_ID)) FROM dbo.MODULE_DETAIL_TABLES WITH (NOLOCK)
+                           WHERE M_IDX=MODULES.M_IDX ORDER BY SORT_NO,T_ID), N'')
             FROM dbo.MODULES WITH (NOLOCK)
             WHERE M_IDX IN ({placeholders});
             """;

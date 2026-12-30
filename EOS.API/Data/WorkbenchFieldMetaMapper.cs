@@ -30,9 +30,32 @@ public sealed class WorkbenchFieldMetaMapper(
     {await using var connection=CreateConnection();await connection.OpenAsync(token);const string sql="SELECT CONVERT(nvarchar(20),M_IDX),COALESCE(NULLIF(LTRIM(RTRIM(M_DESC)),''),CONVERT(nvarchar(20),M_IDX)) FROM dbo.MODULES WITH (NOLOCK) ORDER BY M_DESC,M_IDX";await using var command=new SqlCommand(sql,connection);await using var reader=await command.ExecuteReaderAsync(token);var result=new List<FieldSetupLookup>();while(await reader.ReadAsync(token))result.Add(new(reader.GetString(0),reader.GetString(1)));return result;}
 
 
-    public async Task<IReadOnlyList<WorkbenchFieldSummary>> GetFieldSummariesAsync(WorkbenchDefinition definition,bool detail,CancellationToken token)
+    /// <summary>
+    /// 字段设置面定位表：显式 tableId 优先（只放行主表或本模块已登记的明细表）；
+    /// 未指定时 detail=false 取主表，detail=true 取首张明细表。
+    /// </summary>
+    private static string? ResolveFieldTable(WorkbenchDefinition definition, bool detail, string? tableId)
     {
-        var table=detail?definition.DetailTable:definition.MasterTable;if(table is null)return [];
+        if (!string.IsNullOrWhiteSpace(tableId))
+        {
+            var requested = tableId.Trim();
+            if (requested.Equals(definition.MasterTable, StringComparison.OrdinalIgnoreCase))
+            {
+                return definition.MasterTable;
+            }
+            return WorkbenchCommandHandler.EffectiveDetailTables(definition)
+                .FirstOrDefault(table => table.TableId.Equals(requested, StringComparison.OrdinalIgnoreCase))?.TableId;
+        }
+        if (!detail)
+        {
+            return definition.MasterTable;
+        }
+        return WorkbenchCommandHandler.EffectiveDetailTables(definition).FirstOrDefault()?.TableId;
+    }
+
+    public async Task<IReadOnlyList<WorkbenchFieldSummary>> GetFieldSummariesAsync(WorkbenchDefinition definition,bool detail,CancellationToken token,string? tableId=null)
+    {
+        var table=ResolveFieldTable(definition,detail,tableId);if(table is null)return [];
         await using var connection=CreateConnection();await connection.OpenAsync(token);const string sql="""
             SELECT LTRIM(RTRIM(F_ID)),COALESCE(NULLIF(NULLIF(NULLIF(LTRIM(RTRIM(F_DESC)),''),'NULL'),'&nbsp;'),LTRIM(RTRIM(F_ID))),CAST(COALESCE(IS_VISIBLE,1) AS bit),CAST(COALESCE(IS_DEFAULT_FIELDS,0) AS bit),CAST(COALESCE(IS_QUERY,1) AS bit),CAST(COALESCE(IS_READONLY,0) AS bit),CAST(COALESCE(IS_COST,0) AS bit),CAST(COALESCE(IS_SECRECY,0) AS bit),CAST(COALESCE(IS_VIRTUAL,0) AS bit)
             FROM dbo.FIELDS WITH (NOLOCK) WHERE T_ID=@Table ORDER BY COALESCE(VERIFY_INDEX,999),F_ID;
@@ -40,9 +63,9 @@ public sealed class WorkbenchFieldMetaMapper(
         await using var command=new SqlCommand(sql,connection);command.Parameters.Add("@Table",SqlDbType.NVarChar,100).Value=table;await using var reader=await command.ExecuteReaderAsync(token);var result=new List<WorkbenchFieldSummary>();while(await reader.ReadAsync(token)){var key=reader.GetString(0);if(WorkbenchSql.Identifier.IsMatch(key))result.Add(new(key,reader.GetString(1),reader.GetBoolean(2),reader.GetBoolean(3),reader.GetBoolean(4),reader.GetBoolean(5),reader.GetBoolean(6),reader.GetBoolean(7),reader.GetBoolean(8)));}return result;
     }
 
-    public async Task<WorkbenchFieldMetadata?> GetFieldMetadataAsync(WorkbenchDefinition definition,bool detail,string fieldKey,CancellationToken token)
+    public async Task<WorkbenchFieldMetadata?> GetFieldMetadataAsync(WorkbenchDefinition definition,bool detail,string fieldKey,CancellationToken token,string? tableId=null)
     {
-        var table=detail?definition.DetailTable:definition.MasterTable;if(table is null||!WorkbenchSql.Identifier.IsMatch(fieldKey))return null;
+        var table=ResolveFieldTable(definition,detail,tableId);if(table is null||!WorkbenchSql.Identifier.IsMatch(fieldKey))return null;
         var metadata=await fieldAdmin.GetMetadataAsync(table,fieldKey.Trim(),token);
         return metadata is null?null:MapMetadata(metadata);
     }
@@ -62,9 +85,9 @@ public sealed class WorkbenchFieldMetaMapper(
     private static FieldChooserSource MapChooser(FieldAdminChooser source)=>
         new(source.Active,source.Table,source.Description,source.ModuleId,source.Filter,source.ReturnMapping,source.SerialNo);
 
-    public async Task UpdateFieldMetadataAsync(WorkbenchDefinition definition,bool detail,string fieldKey,UpdateWorkbenchFieldMetadata update,string updatedBy,CancellationToken token)
+    public async Task UpdateFieldMetadataAsync(WorkbenchDefinition definition,bool detail,string fieldKey,UpdateWorkbenchFieldMetadata update,string updatedBy,CancellationToken token,string? tableId=null)
     {
-        var table=detail?definition.DetailTable:definition.MasterTable;if(table is null||!WorkbenchSql.Identifier.IsMatch(fieldKey))throw new ArgumentException("字段无效。");
+        var table=ResolveFieldTable(definition,detail,tableId);if(table is null||!WorkbenchSql.Identifier.IsMatch(fieldKey))throw new ArgumentException("字段无效。");
         var input=MapInput(update);
         var original=update.Original is null?null:MapInput(update.Original);
         await fieldAdmin.UpdateAsync(table,fieldKey.Trim(),input,original,updatedBy,token);
@@ -94,22 +117,44 @@ public sealed class WorkbenchFieldMetaMapper(
     /// </summary>
     public async Task SavePersonalColumnWidthsAsync(WorkbenchDefinition definition,string userId,UpdateColumnWidthsRequest request,CancellationToken token)
     {
+        var detailTables=WorkbenchCommandHandler.EffectiveDetailTables(definition);
         var masterAllowed=definition.MasterFields.Select(field=>field.Key).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        var detailAllowed=definition.DetailFields.Select(field=>field.Key).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var masterWidths=FilterColumnWidths(request.Master,masterAllowed);
-        var detailWidths=request.Detail is null?new Dictionary<string,int>(StringComparer.OrdinalIgnoreCase):FilterColumnWidths(request.Detail,detailAllowed);
+        var detailWidths=new List<(string TableId,IReadOnlyDictionary<string,int> Widths)>();
+        foreach(var table in detailTables)
+        {
+            IReadOnlyDictionary<string,int>? requested=null;
+            if(request.DetailTables is not null)
+            {
+                foreach(var (key,value) in request.DetailTables)
+                {
+                    if(key.Equals(table.TableId,StringComparison.OrdinalIgnoreCase)){requested=value;break;}
+                }
+            }
+            if(requested is null && table.TableId.Equals(detailTables[0].TableId,StringComparison.OrdinalIgnoreCase))
+            {
+                requested=request.Detail;
+            }
+            if(requested is null||requested.Count==0)continue;
+            var allowed=(table.Fields??[]).Select(field=>field.Key).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            var filtered=FilterColumnWidths(requested,allowed);
+            if(filtered.Count>0)detailWidths.Add((table.TableId,filtered));
+        }
         await using var connection=CreateConnection();
         await connection.OpenAsync(token);
         // 当前生效列在**开事务之前**读：连接一旦挂上事务，不带事务的命令就执行不了。
         // 它只用于"一行个人配置都没有"时物化（宽度挂在那些行上）。
         var masterColumns=await ReadColumnSettings(connection,userId,definition.MasterTable,definition.MasterTable,token);
-        var detailColumns=definition.DetailTable is null?[]:await ReadColumnSettings(connection,userId,definition.MasterTable,definition.DetailTable,token);
-        await using var transaction=(SqlTransaction)await connection.BeginTransactionAsync(token);
         var groups=new List<(string? TableId,IReadOnlyDictionary<string,int> Widths,IReadOnlyList<WorkbenchColumn> Columns)>
         {
             (definition.MasterTable,masterWidths,masterColumns),
-            (definition.DetailTable,detailWidths,detailColumns),
         };
+        foreach(var (tableId,widths) in detailWidths)
+        {
+            var columns=await ReadColumnSettings(connection,userId,definition.MasterTable,tableId,token);
+            groups.Add((tableId,widths,columns));
+        }
+        await using var transaction=(SqlTransaction)await connection.BeginTransactionAsync(token);
         foreach(var (tableId,widths,columns) in groups)
         {
             if(tableId is null||widths.Count==0)continue;
@@ -120,7 +165,7 @@ public sealed class WorkbenchFieldMetaMapper(
                 await UpdatePersonalWidthAsync(connection,transaction,userId,definition.MasterTable,tableId,fieldKey,width,token);
         }
         await transaction.CommitAsync(token);
-        logger.LogInformation("保存个人列宽 userId={UserId} module={ModuleId} master={MasterCount} detail={DetailCount}",userId,definition.ModuleId,masterWidths.Count,detailWidths.Count);
+        logger.LogInformation("保存个人列宽 userId={UserId} module={ModuleId} master={MasterCount} detail={DetailCount}",userId,definition.ModuleId,masterWidths.Count,detailWidths.Sum(item=>item.Widths.Count));
     }
 
     /// <summary>
@@ -173,28 +218,73 @@ public sealed class WorkbenchFieldMetaMapper(
     public async Task<WorkbenchColumnSettings> GetDefaultColumnSettingsAsync(WorkbenchDefinition definition,string userId,CancellationToken token)
     {
         await using var connection=CreateConnection();await connection.OpenAsync(token);
-        var master=await ReadDefaultColumnSettings(connection,definition.MasterTable,definition.MasterTable,token);var detail=definition.DetailTable is null?[]:await ReadDefaultColumnSettings(connection,definition.MasterTable,definition.DetailTable,token);return new(master,detail);
+        var master=await ReadDefaultColumnSettings(connection,definition.MasterTable,definition.MasterTable,token);
+        var detailTables=new List<WorkbenchDetailColumnSettings>();
+        foreach(var table in WorkbenchCommandHandler.EffectiveDetailTables(definition))
+        {
+            detailTables.Add(new(table.TableId,await ReadDefaultColumnSettings(connection,definition.MasterTable,table.TableId,token)));
+        }
+        return new(master,detailTables.Count>0?detailTables[0].Columns:[],detailTables);
     }
 
     public async Task<WorkbenchColumnSettings> GetColumnSettingsAsync(WorkbenchDefinition definition,string userId,CancellationToken token)
     {
         await using var connection=CreateConnection();await connection.OpenAsync(token);
-        return new(await ReadColumnSettings(connection,userId,definition.MasterTable,definition.MasterTable,token),definition.DetailTable is null?[]:await ReadColumnSettings(connection,userId,definition.MasterTable,definition.DetailTable,token));
+        var master=await ReadColumnSettings(connection,userId,definition.MasterTable,definition.MasterTable,token);
+        var detailTables=new List<WorkbenchDetailColumnSettings>();
+        foreach(var table in WorkbenchCommandHandler.EffectiveDetailTables(definition))
+        {
+            detailTables.Add(new(table.TableId,await ReadColumnSettings(connection,userId,definition.MasterTable,table.TableId,token)));
+        }
+        return new(master,detailTables.Count>0?detailTables[0].Columns:[],detailTables);
     }
 
     public async Task<(WorkbenchColumnSettings Current,WorkbenchColumnSettings Defaults)> GetColumnEditorSettingsAsync(WorkbenchDefinition definition,string userId,CancellationToken token)
     {
-        await using var connection=CreateConnection();await connection.OpenAsync(token);var current=new WorkbenchColumnSettings(await ReadColumnSettings(connection,userId,definition.MasterTable,definition.MasterTable,token),definition.DetailTable is null?[]:await ReadColumnSettings(connection,userId,definition.MasterTable,definition.DetailTable,token));var defaults=new WorkbenchColumnSettings(await ReadDefaultColumnSettings(connection,definition.MasterTable,definition.MasterTable,token),definition.DetailTable is null?[]:await ReadDefaultColumnSettings(connection,definition.MasterTable,definition.DetailTable,token));return(current,defaults);
+        await using var connection=CreateConnection();await connection.OpenAsync(token);
+        var detailTables=WorkbenchCommandHandler.EffectiveDetailTables(definition);
+        var currentDetails=new List<WorkbenchDetailColumnSettings>();
+        var defaultDetails=new List<WorkbenchDetailColumnSettings>();
+        foreach(var table in detailTables)
+        {
+            currentDetails.Add(new(table.TableId,await ReadColumnSettings(connection,userId,definition.MasterTable,table.TableId,token)));
+            defaultDetails.Add(new(table.TableId,await ReadDefaultColumnSettings(connection,definition.MasterTable,table.TableId,token)));
+        }
+        var current=new WorkbenchColumnSettings(await ReadColumnSettings(connection,userId,definition.MasterTable,definition.MasterTable,token),currentDetails.Count>0?currentDetails[0].Columns:[],currentDetails);
+        var defaults=new WorkbenchColumnSettings(await ReadDefaultColumnSettings(connection,definition.MasterTable,definition.MasterTable,token),defaultDetails.Count>0?defaultDetails[0].Columns:[],defaultDetails);
+        return(current,defaults);
     }
 
     public async Task SaveColumnSettingsAsync(WorkbenchDefinition definition,string userId,SaveWorkbenchColumns settings,CancellationToken token)
     {
+        var detailTables=WorkbenchCommandHandler.EffectiveDetailTables(definition);
+        // 多明细按表下发；仅传 Detail 时按首表处理（单明细旧契约）
+        var submitted=new Dictionary<string,IReadOnlyList<string>>(StringComparer.OrdinalIgnoreCase);
+        if(settings.DetailTables is not null)
+        {
+            foreach(var entry in settings.DetailTables)
+            {
+                if(!detailTables.Any(table=>table.TableId.Equals(entry.TableId,StringComparison.OrdinalIgnoreCase)))
+                    throw new ArgumentException($"明细表无效：{entry.TableId}。");
+                submitted[entry.TableId]=entry.Fields;
+            }
+        }
+        else if(detailTables.Count>0)
+        {
+            submitted[detailTables[0].TableId]=settings.Detail;
+        }
         await using var connection=CreateConnection();await connection.OpenAsync(token);await using var transaction=(SqlTransaction)await connection.BeginTransactionAsync(token);
         await SaveColumns(connection,transaction,userId,definition.MasterTable,definition.MasterTable,settings.Master,token);
-        if(definition.DetailTable is not null)await SaveColumns(connection,transaction,userId,definition.MasterTable,definition.DetailTable,settings.Detail,token);
+        var detailFieldCount=0;
+        foreach(var table in detailTables)
+        {
+            if(!submitted.TryGetValue(table.TableId,out var fields))continue;
+            await SaveColumns(connection,transaction,userId,definition.MasterTable,table.TableId,fields,token);
+            detailFieldCount+=fields.Count;
+        }
         await transaction.CommitAsync(token);
         logger.LogInformation("保存列配置 userId={UserId} module={ModuleId} master={Master} masterFields={MasterFieldCount} detailFields={DetailFieldCount}",
-            userId,definition.ModuleId,definition.MasterTable,settings.Master.Count,settings.Detail.Count);
+            userId,definition.ModuleId,definition.MasterTable,settings.Master.Count,detailFieldCount);
     }
 
     /// <summary>恢复系统默认：清掉该用户在这张主表（含其明细表）上的列配置；列宽挂在同一批行上（F_WIDTH），一并回到默认宽度。</summary>

@@ -692,7 +692,7 @@ public sealed class ChooserBackfillRerunTool
             SELECT DISTINCT m.M_IDX, 1, N'EOS-MIG', GETDATE()
             FROM dbo.MODULES m
             WHERE (m.MASTER_TABLE IN (SELECT T_ID FROM #RERUN)
-                   OR ISNULL(m.DETAIL_TABLE, '') IN (SELECT T_ID FROM #RERUN))
+                   OR ISNULL((SELECT TOP 1 T_ID FROM dbo.MODULE_DETAIL_TABLES WITH (NOLOCK) WHERE M_IDX=m.M_IDX ORDER BY SORT_NO,T_ID), N'') IN (SELECT T_ID FROM #RERUN))
               AND NOT EXISTS (SELECT 1 FROM dbo.WORKBENCH_MODULE_DIRTY d WHERE d.M_IDX = m.M_IDX);
             """);
         builder.AppendLine();

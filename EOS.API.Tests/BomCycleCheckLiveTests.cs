@@ -143,7 +143,7 @@ public sealed class BomCycleCheckLiveTests
     {
         string masterTable, detailTable, paramStruct;
         await using (var command = new SqlCommand("""
-            SELECT LTRIM(RTRIM(m.MASTER_TABLE)), LTRIM(RTRIM(ISNULL(m.DETAIL_TABLE, N''))), r.PARAM_STRUCT
+            SELECT LTRIM(RTRIM(m.MASTER_TABLE)), LTRIM(RTRIM(ISNULL((SELECT TOP 1 T_ID FROM dbo.MODULE_DETAIL_TABLES WITH (NOLOCK) WHERE M_IDX=m.M_IDX ORDER BY SORT_NO,T_ID), N''))), r.PARAM_STRUCT
             FROM dbo.MODULES m
             JOIN dbo.MODULE_VALIDATION_RULE r ON r.M_IDX = m.M_IDX AND r.STAGE = N'SAVE'
                  AND r.VALIDATION_KEY = N'no-cycle'

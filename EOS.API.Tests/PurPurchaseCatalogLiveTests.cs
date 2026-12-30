@@ -211,7 +211,7 @@ public sealed class PurPurchaseCatalogLiveTests
     {
         string masterTable, detailTable, pkJson, paramStruct;
         await using (var command = new SqlCommand("""
-            SELECT m.MASTER_TABLE, m.DETAIL_TABLE, s.DEFINITION_JSON, r.PARAM_STRUCT
+            SELECT m.MASTER_TABLE, (SELECT TOP 1 T_ID FROM dbo.MODULE_DETAIL_TABLES WITH (NOLOCK) WHERE M_IDX=m.M_IDX ORDER BY SORT_NO,T_ID) AS DETAIL_TABLE, s.DEFINITION_JSON, r.PARAM_STRUCT
             FROM dbo.MODULES m
             JOIN dbo.WORKBENCH_DEFINITION_SNAPSHOT s ON s.M_IDX = m.M_IDX AND s.IS_CURRENT = 1
             JOIN dbo.MODULE_VALIDATION_RULE r ON r.M_IDX = m.M_IDX AND r.STAGE = N'SAVE'

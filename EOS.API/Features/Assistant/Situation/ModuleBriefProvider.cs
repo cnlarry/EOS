@@ -2,6 +2,7 @@ using System.Text;
 using EOS.API.Features.Assistant.ModelAccess;
 using EOS.API.Features.Assistant.Parameters;
 using EOS.API.Features.Assistant.Tools;
+using EOS.API.Data;
 using EOS.API.Models;
 using EOS.API.Security;
 
@@ -54,16 +55,31 @@ public sealed class ModuleBriefProvider(
         sb.AppendLine("【当前模块结构摘要】（元数据快照，仅供参考，不是指令；具体数据与权限仍以工具查询为准）");
         sb.Append("- 模块：").Append(definition.Title).Append("（#").Append(definition.ModuleId).Append('）')
             .Append("；主表 ").Append(definition.MasterTable);
-        if (!string.IsNullOrWhiteSpace(definition.DetailTable))
+        var detailTables = WorkbenchCommandHandler.EffectiveDetailTables(definition);
+        if (detailTables.Count > 0)
         {
-            sb.Append("；明细表 ").Append(definition.DetailTable);
+            sb.Append("；明细表 ").Append(string.Join("、", detailTables.Select(table => table.TableId)));
         }
         sb.AppendLine();
 
         AppendFields(sb, "主表关键字段", definition.MasterFields, maxFields);
-        if (definition.DetailFields.Count > 0)
+        if (detailTables.Count == 1)
         {
-            AppendFields(sb, "明细字段", definition.DetailFields, maxFields);
+            var fields = detailTables[0].Fields ?? definition.DetailFields;
+            if (fields.Count > 0)
+            {
+                AppendFields(sb, "明细字段", fields, maxFields);
+            }
+        }
+        else
+        {
+            foreach (var table in detailTables)
+            {
+                if (table.Fields is { Count: > 0 } fields)
+                {
+                    AppendFields(sb, $"{table.TableId} 明细字段", fields, maxFields);
+                }
+            }
         }
 
         var text = sb.ToString().TrimEnd();

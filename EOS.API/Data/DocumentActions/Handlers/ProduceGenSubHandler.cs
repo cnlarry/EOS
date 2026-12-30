@@ -452,12 +452,15 @@ internal sealed class ProduceGenSubHandler(
         Put(PreSendField, NormalizeDate(master.PreSendDate));
 
         var details = await ReadChildDetailsAsync(context, rootType, rootNo, item, token);
-        var request = new SaveRecordRequest(
-            masterValues,
-            details.Select(row => (IReadOnlyDictionary<string, string?>)row
+        var targetDetailTable = targetDefinition.DetailTables?.FirstOrDefault()?.TableId ?? targetDefinition.DetailTable;
+        var targetDetailRows = details
+            .Select(row => (IReadOnlyDictionary<string, string?>)row
                 .Where(pair => allowedDetailKeys.Contains(pair.Key))
                 .ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.OrdinalIgnoreCase))
-                .ToList());
+            .ToList();
+        var request = new SaveRecordRequest(
+            masterValues,
+            targetDetailTable is null ? null : [new DetailTableSaveRequest(targetDetailTable, targetDetailRows)]);
         var created = await commandHandler.CreateRecordAsync(
             targetDefinition, targetForm, request, context.Executor,
             context.ExecutorUserId, dataFilter: null, token);

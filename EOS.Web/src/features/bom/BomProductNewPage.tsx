@@ -8,7 +8,7 @@ import { Button } from '../../components/ui/Button'
 import { useToast } from '../../components/ui/toastContext'
 import { describeApiError } from '../../lib/errors'
 import { apiClient } from '../../services/api'
-import { newIdempotencyKey, type RecordBundle, type RecordSaveResponse } from '../document-workbench/formEditorUtils'
+import { detailTableRows, newIdempotencyKey, type RecordBundle, type RecordSaveResponse } from '../document-workbench/formEditorUtils'
 import { EDITION_PATTERN, importBomLines } from './bomApi'
 
 const MODULE_ID = 1204
@@ -49,7 +49,7 @@ export function BomProductNewPage() {
         const bundle = await apiClient.get<RecordBundle>(`/document-workbench/${MODULE_ID}/record`, {
           query: { key: JSON.stringify([source, copyEdition.trim() || '01']) },
         })
-        const rows = bundle.details
+        const rows = detailTableRows(bundle)
           .map(row => ({
             elementProNo: String(row.ELEMENT_PRO_NO ?? '').trim(),
             // 复制必须带上子件版本，否则「复制自」产出的半成品行为空，

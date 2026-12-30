@@ -24,6 +24,8 @@ export interface ImportDefinitionInfo {
   masterTable: string
   fields: ImportFieldInfo[]
   requiredKeys: string[]
+  /** 明细导入时的目标明细表；模块导入为空 */
+  tableId?: string | null
 }
 
 /** 解析后的表格数据：列名与全部数据行；`truncated` 表示超过服务端行数上限。 */

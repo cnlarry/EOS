@@ -91,14 +91,14 @@ public sealed class DocumentWorkbenchRepository(
     public async Task<IReadOnlyList<FieldSetupLookup>> GetFieldSetupModulesAsync(CancellationToken token)
         => await fieldMetaMapper.GetFieldSetupModulesAsync(token);
 
-    public async Task<IReadOnlyList<WorkbenchFieldSummary>> GetFieldSummariesAsync(WorkbenchDefinition definition,bool detail,CancellationToken token)
-        => await fieldMetaMapper.GetFieldSummariesAsync(definition, detail, token);
+    public async Task<IReadOnlyList<WorkbenchFieldSummary>> GetFieldSummariesAsync(WorkbenchDefinition definition,bool detail,CancellationToken token,string? tableId=null)
+        => await fieldMetaMapper.GetFieldSummariesAsync(definition, detail, token, tableId);
 
-    public async Task<WorkbenchFieldMetadata?> GetFieldMetadataAsync(WorkbenchDefinition definition,bool detail,string fieldKey,CancellationToken token)
-        => await fieldMetaMapper.GetFieldMetadataAsync(definition, detail, fieldKey, token);
+    public async Task<WorkbenchFieldMetadata?> GetFieldMetadataAsync(WorkbenchDefinition definition,bool detail,string fieldKey,CancellationToken token,string? tableId=null)
+        => await fieldMetaMapper.GetFieldMetadataAsync(definition, detail, fieldKey, token, tableId);
 
-    public async Task UpdateFieldMetadataAsync(WorkbenchDefinition definition,bool detail,string fieldKey,UpdateWorkbenchFieldMetadata update,string updatedBy,CancellationToken token)
-        => await fieldMetaMapper.UpdateFieldMetadataAsync(definition, detail, fieldKey, update, updatedBy, token);
+    public async Task UpdateFieldMetadataAsync(WorkbenchDefinition definition,bool detail,string fieldKey,UpdateWorkbenchFieldMetadata update,string updatedBy,CancellationToken token,string? tableId=null)
+        => await fieldMetaMapper.UpdateFieldMetadataAsync(definition, detail, fieldKey, update, updatedBy, token, tableId);
 
     public async Task SavePersonalColumnWidthsAsync(WorkbenchDefinition definition,string userId,UpdateColumnWidthsRequest request,CancellationToken token)
         => await fieldMetaMapper.SavePersonalColumnWidthsAsync(definition, userId, request, token);
@@ -122,6 +122,10 @@ public sealed class DocumentWorkbenchRepository(
 
     public async Task<WorkbenchData> GetRowsAsync(WorkbenchDefinition definition, bool detail, IReadOnlyDictionary<string,string> keys, int page, int pageSize, CancellationToken token, WorkbenchQuery? query=null, string? keyword=null, string? sortField=null, string? sortDirection=null, int? groupId=null, string? groupValue=null, string? dataFilter=null)
         => await queryComposer.GetRowsAsync(definition,detail,keys,page,pageSize,token,query,keyword,sortField,sortDirection,groupId,groupValue,dataFilter);
+
+    /// <summary>工作台列表子表读取（可按 tableId 指定明细表；缺省首张明细表）。</summary>
+    public async Task<WorkbenchData> GetDetailRowsAsync(WorkbenchDefinition definition,string? detailTableId,IReadOnlyDictionary<string,string> keys,string? sortField,string? sortDirection,string? dataFilter,CancellationToken token)
+        => await queryComposer.GetRowsAsync(definition,true,keys,1,500,token,null,null,sortField,sortDirection,dataFilter:dataFilter,detailTableId:detailTableId);
 
     public async Task<IReadOnlyList<Dictionary<string,object?>>> GetExportRowsAsync(
         WorkbenchDefinition definition,WorkbenchQuery? query,string? keyword,CancellationToken token,

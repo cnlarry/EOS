@@ -6,9 +6,13 @@ namespace EOS.API.Models;
 /// <summary>Field projection for workbench lists and forms.</summary>
 public sealed record WorkbenchField(string Key, string Label, string DataType, int Width, string? Align, bool IsPrimaryKey, bool IsVisible = true, bool IsQueryable = true, string HeaderAlign = "center", string? Format = null, string? BrowseUrl = null, int? BrowseModuleId = null, bool IsVirtual = false, [property: JsonIgnore] string? VirtualExpression = null, [property: JsonIgnore] string? ConvertFunction = null, IReadOnlyList<string>? BrowseKeyFields = null, string? CellGroup = null, int CellRole = 0, string? CellTitle = null);
 public sealed record WorkbenchColumn(string Key, string Label, bool IsVisible, int Order, bool IsVirtual = false);
-public sealed record WorkbenchColumnSettings(IReadOnlyList<WorkbenchColumn> Master, IReadOnlyList<WorkbenchColumn> Detail);
-public sealed record SaveWorkbenchColumns(IReadOnlyList<string> Master, IReadOnlyList<string> Detail);
-public sealed record UpdateColumnWidthsRequest(IReadOnlyDictionary<string, int> Master, IReadOnlyDictionary<string, int>? Detail);
+/// <summary>一张明细表的列配置。单明细旧契约的 <see cref="WorkbenchColumnSettings.Detail"/> 是首表投影。</summary>
+public sealed record WorkbenchDetailColumnSettings(string TableId, IReadOnlyList<WorkbenchColumn> Columns);
+public sealed record WorkbenchColumnSettings(IReadOnlyList<WorkbenchColumn> Master, IReadOnlyList<WorkbenchColumn> Detail, IReadOnlyList<WorkbenchDetailColumnSettings>? DetailTables = null);
+public sealed record SaveDetailColumns(string TableId, IReadOnlyList<string> Fields);
+public sealed record SaveWorkbenchColumns(IReadOnlyList<string> Master, IReadOnlyList<string> Detail, IReadOnlyList<SaveDetailColumns>? DetailTables = null);
+/// <summary>列宽保存：<see cref="Detail"/> 对应首张明细表；多明细按表下发 <see cref="DetailTables"/>（tableId → 字段键 → 宽度）。</summary>
+public sealed record UpdateColumnWidthsRequest(IReadOnlyDictionary<string, int> Master, IReadOnlyDictionary<string, int>? Detail, IReadOnlyDictionary<string, IReadOnlyDictionary<string, int>>? DetailTables = null);
 public sealed record WorkbenchFieldSummary(string Key, string Label, bool IsVisible, bool IsDefault, bool IsQueryable, bool IsReadonly, bool IsCost, bool IsSecrecy, bool IsVirtual);
 
 /// <summary>
@@ -39,6 +43,50 @@ public sealed record UpdateWorkbenchFieldMetadata(string Label, string DataType,
     string? Placeholder = null, string? MinValue = null, string? MaxValue = null, string? VerifyMessage = null, string? RegexMessage = null);
 
 /// <summary>Runtime workbench definition for one module (fields, permissions and workflow flags).</summary>
+/// <summary>模块的一张明细表（MODULE_DETAIL_TABLES）：FOREIGN_KEY 为明细侧关联列（按主表主键顺序）。</summary>
+public sealed record ModuleDetailTableDefinition(
+    int ModuleId,
+    string TableId,
+    int SortNo,
+    string? Title,
+    string ForeignKey,
+    IReadOnlyList<string> ForeignKeyColumns,
+    string? DetailNoFields,
+    bool DetailNoSave,
+    string? NotBackFields,
+    bool DetailImportEnabled,
+    string DisplayTitle);
+
+/// <summary>工作台定义里的一张明细表：元数据 + 当前用户可见字段（旧快照无 Fields，按元数据实时补建）。</summary>
+public sealed record WorkbenchDetailTableDefinition(
+    int ModuleId,
+    string TableId,
+    int SortNo,
+    string? Title,
+    string ForeignKey,
+    IReadOnlyList<string> ForeignKeyColumns,
+    string? DetailNoFields,
+    bool DetailNoSave,
+    string? NotBackFields,
+    bool DetailImportEnabled,
+    string DisplayTitle,
+    IReadOnlyList<WorkbenchField>? Fields = null);
+
+/// <summary>统一表单定义里的一张明细表：明细表元数据 + 按模式/权限过滤后的字段集。</summary>
+public sealed record FormDetailTableDefinition(
+    int ModuleId,
+    string TableId,
+    int SortNo,
+    string? Title,
+    string ForeignKey,
+    IReadOnlyList<string> ForeignKeyColumns,
+    string? DetailNoFields,
+    bool DetailNoSave,
+    string? NotBackFields,
+    bool DetailImportEnabled,
+    string DisplayTitle,
+    IReadOnlyList<FormFieldDefinition> Fields);
+
 public sealed record WorkbenchDefinition(
     int ModuleId,
     string Title,
@@ -84,7 +132,9 @@ public sealed record WorkbenchDefinition(
     // （`FormLayout.Tabs[].Columns`，库内 MODULE_FORM_TAB.LAYOUT_COLUMNS），模块级那层自迁移 319 起不存在。
     string? FormOpenMode = null,
     int? FormDialogWidth = null,
-    int? FormDialogHeight = null)
+    int? FormDialogHeight = null,
+    /// <summary>全部明细表元数据 + 按用户过滤后的字段集（按 SORT_NO 排序）；旧快照可能为 null。</summary>
+    IReadOnlyList<WorkbenchDetailTableDefinition>? DetailTables = null)
 {
 }
 
@@ -141,7 +191,9 @@ public sealed record FormDefinition(int ModuleId, string Title, string MasterTab
     // 不是当前用户的 `ENDCASE_TAG` 权限位。
     bool HasFinishCapability = false,
     /// <summary>模块级「明细导入」开关（MODULES.DETAIL_IMPORT_ENABLED，运行时读取，不进快照）。</summary>
-    bool DetailImportEnabled = false);
+    bool DetailImportEnabled = false,
+    /// <summary>明细表元数据与按表字段清单（多明细：按 SORT_NO 排序，每表携带自己的字段集）。</summary>
+    IReadOnlyList<FormDetailTableDefinition>? DetailTables = null);
 public sealed record FormFieldDefinition(string Key, string Label, string DataType, int DisplayLength, string? DisplayFormat, bool IsRequired, int? VerifyIndex, string? Regex, string? DefaultValue, bool IsReadonly, bool IsVisible, bool OnlyChoose, bool ChooseMultiple, string? ChoosePage, IReadOnlyList<FieldChooserSource> Choosers, bool IsPrimaryKey, bool IsAutoIncrement, bool IsVirtual, bool IsCost, bool IsSecrecy, bool ServerFilled, int? MaxLength, int TabNo = 1, int? FormOrder = null, int Span = 1, bool NewLine = false, string? CellGroup = null, int CellRole = 0, IReadOnlyList<FormOptionItem>? Options = null, bool DisplayOnly = false, bool CanCopy = true,
     int? Precision = null, int? Scale = null, int RowSpan = 1, string? SectionId = null,
     /// <summary>

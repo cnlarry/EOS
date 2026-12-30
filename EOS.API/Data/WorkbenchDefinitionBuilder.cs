@@ -144,15 +144,28 @@ public sealed class WorkbenchDefinitionBuilder(
         var masterFields = await WorkbenchBrowseResolver.ResolveAsync(connection,
             await ReadFields(connection, userId, master, master, canViewCost, canViewSecrecy, deniedMasterFields, token, orderByPhysicalColumns, moduleId),
             master, formOpenableModules, token);
-        var detailFields = detail is null
-            ? []
-            : await WorkbenchBrowseResolver.ResolveAsync(connection,
-                await ReadFields(connection, userId, master, detail, canViewCost, canViewSecrecy, deniedDetailFields, token, orderByPhysicalColumns, moduleId),
-                detail, formOpenableModules, token);
+        var detailMetadata = baseline.DetailTables;
+        if (detailMetadata is null || detailMetadata.Count == 0)
+        {
+            detailMetadata = (await ModuleDetailTableRepository.ReadAsync(connection, null, moduleId, token))
+                .Select(item => new WorkbenchDetailTableDefinition(
+                    item.ModuleId, item.TableId, item.SortNo, item.Title, item.ForeignKey, item.ForeignKeyColumns,
+                    item.DetailNoFields, item.DetailNoSave, item.NotBackFields, item.DetailImportEnabled, item.DisplayTitle))
+                .ToList();
+        }
+        var liveDetailTables = new List<WorkbenchDetailTableDefinition>(detailMetadata.Count);
+        foreach (var table in detailMetadata)
+        {
+            var fields = await WorkbenchBrowseResolver.ResolveAsync(connection,
+                await ReadFields(connection, userId, master, table.TableId, canViewCost, canViewSecrecy, deniedDetailFields, token, orderByPhysicalColumns, moduleId),
+                table.TableId, formOpenableModules, token);
+            liveDetailTables.Add(table with { Fields = fields });
+        }
+        var detailFields = liveDetailTables.Count > 0 ? liveDetailTables[0].Fields ?? [] : [];
         var groupExpressions = await ReadGroupExpressionsAsync(connection, moduleId, token);
         // 版式段是模块级事实，随快照冻结；历史快照没有该段时按当前配置补读（含默认推导）
         var formLayout = baseline.FormLayout ?? await FormLayoutReader.ReadAsync(
-            connection, moduleId, master, detail, token);
+            connection, moduleId, master, detailMetadata.Select(table => table.TableId).ToList(), token);
         return baseline with
         {
             MasterFields = masterFields,
@@ -164,6 +177,7 @@ public sealed class WorkbenchDefinitionBuilder(
             ExecTag = string.IsNullOrWhiteSpace(execTag) ? "A" : execTag.Trim(),
             GroupExpressions = groupExpressions,
             DefinitionVersion = version,
+            DetailTables = liveDetailTables,
         };
     }
 
@@ -180,7 +194,7 @@ public sealed class WorkbenchDefinitionBuilder(
         CancellationToken token,
         bool orderByPhysicalColumns = false)
     {
-        const string sql = "SELECT M_DESC,MASTER_TABLE,DETAIL_TABLE,M_URL,SORT_FIELDS,DETAIL_NO_SAVE,DETAIL_NO_FIELDS,FILTER,AUTO_APPROVE," +
+        const string sql = "SELECT M_DESC,MASTER_TABLE,dt.T_ID AS DETAIL_TABLE,M_URL,SORT_FIELDS,ISNULL(dt.DETAIL_NO_SAVE,0) AS DETAIL_NO_SAVE,ISNULL(dt.DETAIL_NO_FIELDS,'') AS DETAIL_NO_FIELDS,FILTER,AUTO_APPROVE," +
                            // FORM_TABS / FORM_COLUMNS 已退役：**在原位返回 NULL 占位**，下游按位置取值不改，
                            // 等字段级配置彻底清理时再一并删掉这两段
                            "NULL AS FORM_TABS,NULL AS FORM_COLUMNS,IF_COPY,SEARCH_1,SEARCH_2," +
@@ -190,7 +204,9 @@ public sealed class WorkbenchDefinitionBuilder(
                            // 能力位不在这条查询里取：它只经 IUnifiedFormCapabilitySource 读，
                            // 装配判据在下面按"有没有单据面"现问。
                            "FORM_OPEN_MODE,FORM_DIALOG_WIDTH,FORM_DIALOG_HEIGHT " +
-                           "FROM dbo.MODULES WITH (NOLOCK) WHERE M_IDX=@ModuleId";
+                           "FROM dbo.MODULES WITH (NOLOCK) " +
+                           "OUTER APPLY (SELECT TOP 1 d.* FROM dbo.MODULE_DETAIL_TABLES d WITH (NOLOCK) WHERE d.M_IDX=MODULES.M_IDX ORDER BY d.SORT_NO,d.T_ID) dt " +
+                           "WHERE MODULES.M_IDX=@ModuleId";
         await using var command = new SqlCommand(sql, connection); command.Parameters.Add("@ModuleId", SqlDbType.Int).Value=moduleId;
         await using var reader = await command.ExecuteReaderAsync(token);
         if (!await reader.ReadAsync(token))
@@ -214,6 +230,7 @@ public sealed class WorkbenchDefinitionBuilder(
         var formDialogWidth = reader.IsDBNull(15) ? (int?)null : reader.GetInt32(15);
         var formDialogHeight = reader.IsDBNull(16) ? (int?)null : reader.GetInt32(16);
         await reader.CloseAsync();
+        var detailTables = await ModuleDetailTableRepository.ReadAsync(connection, null, moduleId, token);
         // 分组表达式在 MODULES 之外（MODULE_GROUPS），与主表元数据同一次装配实时读取
         var groupExpressions = await ReadGroupExpressionsAsync(connection, moduleId, token);
         // 装配判据是「有没有单据面」，不是「形态是不是工作台」（ADR-039 D2）：
@@ -278,9 +295,18 @@ public sealed class WorkbenchDefinitionBuilder(
                     billTypeField);
             }
         }
-        WorkbenchDefinition definition=new(moduleId,title,master,detail,masterFields,
-            detail is null?[]:await WorkbenchBrowseResolver.ResolveAsync(connection,
-                await ReadFields(connection,userId,master,detail,canViewCost,canViewSecrecy,deniedDetailFields,token,orderByPhysicalColumns,moduleId),detail,formOpenableModules,token),NormalizeSort(defaultSort,master,masterFields),
+        var detailTableDefs = new List<WorkbenchDetailTableDefinition>(detailTables.Count);
+        foreach (var meta in detailTables)
+        {
+            var fields = await WorkbenchBrowseResolver.ResolveAsync(connection,
+                await ReadFields(connection,userId,master,meta.TableId,canViewCost,canViewSecrecy,deniedDetailFields,token,orderByPhysicalColumns,moduleId),
+                meta.TableId,formOpenableModules,token);
+            detailTableDefs.Add(new WorkbenchDetailTableDefinition(
+                meta.ModuleId, meta.TableId, meta.SortNo, meta.Title, meta.ForeignKey, meta.ForeignKeyColumns,
+                meta.DetailNoFields, meta.DetailNoSave, meta.NotBackFields, meta.DetailImportEnabled, meta.DisplayTitle, fields));
+        }
+        var detailFieldsForFirst = detailTableDefs.Count > 0 ? detailTableDefs[0].Fields ?? [] : [];
+        WorkbenchDefinition definition=new(moduleId,title,master,detail,masterFields,detailFieldsForFirst,NormalizeSort(defaultSort,master,masterFields),
             // HasAdd/HasEdit 在这里恒为 false：它由模块声明在请求期折叠（见 WorkbenchAccessPolicy.FoldRoutes）。
             // 写成推导值会让"能不能写"多出一处可能与声明不一致的真源——迁移 355 之后只剩 MODULES 两列一处。
             false,false,detailNoSave,
@@ -300,13 +326,14 @@ public sealed class WorkbenchDefinitionBuilder(
             searchDetail,
             FormOpenMode: formOpenMode,
             FormDialogWidth: FormOpenModes.IsDialog(formOpenMode) ? formDialogWidth : null,
-            FormDialogHeight: FormOpenModes.IsDialog(formOpenMode) ? formDialogHeight : null);
+            FormDialogHeight: FormOpenModes.IsDialog(formOpenMode) ? formDialogHeight : null,
+            DetailTables: detailTableDefs);
         logger.LogDebug("工作台定义 module={ModuleId} title={Title} master={Master} detail={Detail} masterFields={MasterFieldCount} detailFields={DetailFieldCount}",
             moduleId,title,master,detail,definition.MasterFields.Count,definition.DetailFields.Count);
         // 版式：有版式行即定制（该表字段集完全由版式决定），无行则按字段级配置推导默认版式；
         // 一行几列随页签（MODULE_FORM_TAB.LAYOUT_COLUMNS）
         var formLayout = await FormLayoutReader.ReadAsync(
-            connection, moduleId, master, detail, token);
+            connection, moduleId, master, detailTables.Select(table => table.TableId).ToList(), token);
         return definition with { DefinitionVersion = version, FormLayout = formLayout };
     }
 
@@ -363,22 +390,31 @@ public sealed class WorkbenchDefinitionBuilder(
         // 权限过滤（上一步）→ 版式裁剪字段集 → 版式排序与属性。未定制的表原样保留，
         // 故零配置模块的字段集与顺序与改造前逐字一致。
         masterFields=FormLayoutDerivation.ApplyMasterLayout(masterFields,definition.FormLayout);
-        IReadOnlyList<FormFieldDefinition> detailFields=[];
-        var detailDfVerify="";
-        if(definition.DetailTable is not null)
+        var detailTables = definition.DetailTables is { Count: > 0 } configuredDetailTables
+            ? configuredDetailTables
+            : definition.DetailTable is { Length: > 0 } legacyDetail
+                ? [new WorkbenchDetailTableDefinition(definition.ModuleId, legacyDetail, 10, null,
+                    string.Join(';', pkColumns), pkColumns, definition.DetailNoFields, definition.DetailNoSave,
+                    null, false, legacyDetail, definition.DetailFields)]
+                : [];
+        var formDetailTables = new List<FormDetailTableDefinition>(detailTables.Count);
+        var detailDfVerify = "";
+        foreach (var detailTable in detailTables)
         {
-            var workbenchDetail=await ReadFields(connection,userId,definition.MasterTable,definition.DetailTable,canViewCost,canViewSecrecy,deniedDetailFields,token,false,definition.ModuleId);
-            var detailRows=await ReadFormFieldRows(connection,definition.MasterTable,definition.DetailTable,token,includeVirtual:true);
+            var workbenchDetail = detailTable.Fields
+                ?? await ReadFields(connection,userId,definition.MasterTable,detailTable.TableId,canViewCost,canViewSecrecy,deniedDetailFields,token,false,definition.ModuleId);
+            var detailRows=await ReadFormFieldRows(connection,definition.MasterTable,detailTable.TableId,token,includeVirtual:true);
             var rowsByKey=new Dictionary<string,FormFieldRow>(StringComparer.OrdinalIgnoreCase);
             foreach(var row in detailRows) rowsByKey.TryAdd(row.Key,row);
             var orderedRows=workbenchDetail
                 .Where(field=>rowsByKey.ContainsKey(field.Key))
                 .Select(field=>rowsByKey[field.Key])
                 .ToList();
-            // 明细版式（已定制时）：按版式行重排列序、剔除隐藏列。随后仍会补回必填与
-            // 引擎必需的列（见下），故版式不可能把必填项挤出表单。
+            var isFirstDetailTable=formDetailTables.Count==0;
+            // 明细版式（已定制时）：按该表的版式行重排列序、剔除隐藏列（MODULE_FORM_LAYOUT.T_ID 即表名）。
+            // 随后仍会补回必填与引擎必需的列（见下），故版式不可能把必填项挤出表单。
             var orderedKeys=orderedRows.Select(row=>row.Key).ToList();
-            var layoutKeys=FormLayoutDerivation.ApplyDetailOrder(orderedKeys,definition.FormLayout);
+            var layoutKeys=FormLayoutDerivation.ApplyDetailOrder(orderedKeys,definition.FormLayout,detailTable.TableId,isFirstDetailTable);
             if(!ReferenceEquals(layoutKeys,orderedKeys))
             {
                 var byKey=new Dictionary<string,FormFieldRow>(StringComparer.OrdinalIgnoreCase);
@@ -397,19 +433,20 @@ public sealed class WorkbenchDefinitionBuilder(
                 if(!row.IsRequired && !RuntimeRequiredDetailColumns.Contains(row.Key))continue;
                 orderedRows.Add(row);
             }
-            detailFields=FormFieldSelector.Select(orderedRows,mode,canViewCost,canViewSecrecy,deniedDetailFields,deniedNewDetailFields,deniedModiDetailFields);
-            // Detail master-key columns (columns shared with the master primary key, e.g.
-            // ORDER_TYPE/ORDER_NO) are carried from the master server-side and shown read-only.
-            if(detailFields.Count>0)
+            var tableDetailFields=FormFieldSelector.Select(orderedRows,mode,canViewCost,canViewSecrecy,deniedDetailFields,deniedNewDetailFields,deniedModiDetailFields);
+            // 关联列（FOREIGN_KEY：明细侧承载主表主键值的列，如 ORDER_TYPE/ORDER_NO）由主表服务端带入，
+            // 明细上只读且无需用户填写；以明细表元数据声明的关联列清单为准（而非隐式同名）。
+            var fkColumns=detailTable.ForeignKeyColumns.Count==pkColumns.Count?detailTable.ForeignKeyColumns:pkColumns;
+            if(tableDetailFields.Count>0)
             {
-                detailFields=detailFields
-                    .Select(field=>pkColumns.Any(column=>column.Equals(field.Key,StringComparison.OrdinalIgnoreCase))
+                tableDetailFields=tableDetailFields
+                    .Select(field=>fkColumns.Any(column=>column.Equals(field.Key,StringComparison.OrdinalIgnoreCase))
                         || field.Key.Equals("SERIAL_NO",StringComparison.OrdinalIgnoreCase)
                         ? field with { IsReadonly=true, ServerFilled=true }
                         : field)
                     .ToList();
             }
-            // Master-key columns must stay in the detail form definition because they are supplied
+            // Master-key join columns must stay in the detail form definition because they are supplied
             // by the master server-side. With detail fields sourced from the workbench column
             // config, hidden or non-default required key columns would otherwise be lost and
             // creation rejected by MASTER_KEY_NOT_IN_DETAIL. Missing keys are appended from the
@@ -417,9 +454,9 @@ public sealed class WorkbenchDefinitionBuilder(
             // filtering as the field selection.
             var deniedForMode = mode == "edit" ? deniedModiDetailFields : deniedNewDetailFields;
             var missingPk = new List<FormFieldDefinition>();
-            foreach (var column in pkColumns)
+            foreach (var column in fkColumns)
             {
-                if (detailFields.Any(field => field.Key.Equals(column, StringComparison.OrdinalIgnoreCase))) continue;
+                if (tableDetailFields.Any(field => field.Key.Equals(column, StringComparison.OrdinalIgnoreCase))) continue;
                 if (!rowsByKey.TryGetValue(column, out var pkRow)) continue;
                 if (deniedDetailFields.Contains(column) || deniedForMode.Contains(column)) continue;
                 missingPk.Add(new FormFieldDefinition(
@@ -431,17 +468,26 @@ public sealed class WorkbenchDefinitionBuilder(
                     Options: FormFieldSelector.ParseOptions(pkRow.Options), DisplayOnly: false,
                     Precision: pkRow.TypePrecision, Scale: pkRow.TypeScale, NumericRole: pkRow.NumericRole));
             }
-            if (missingPk.Count > 0) detailFields = detailFields.Concat(missingPk).ToList();
-            detailFields = FormLayoutDerivation.ApplyDetailCellLayout(detailFields, definition.FormLayout);
-            detailDfVerify=(await WorkbenchSql.GetDfVerifyAsync(connection,null,definition.DetailTable,token))??"";
+            if (missingPk.Count > 0) tableDetailFields = tableDetailFields.Concat(missingPk).ToList();
+            tableDetailFields = FormLayoutDerivation.ApplyDetailCellLayout(tableDetailFields, definition.FormLayout, detailTable.TableId, isFirstDetailTable);
+            if (mode == "view") tableDetailFields = tableDetailFields.Select(field => field with { IsReadonly = true }).ToList();
+            if (isFirstDetailTable)
+            {
+                detailDfVerify=(await WorkbenchSql.GetDfVerifyAsync(connection,null,detailTable.TableId,token))??"";
+            }
+            formDetailTables.Add(new FormDetailTableDefinition(
+                detailTable.ModuleId, detailTable.TableId, detailTable.SortNo, detailTable.Title,
+                detailTable.ForeignKey, fkColumns, detailTable.DetailNoFields, detailTable.DetailNoSave,
+                detailTable.NotBackFields, detailTable.DetailImportEnabled, detailTable.DisplayTitle,
+                tableDetailFields));
         }
+        IReadOnlyList<FormFieldDefinition> detailFields = formDetailTables.Count > 0 ? formDetailTables[0].Fields : [];
         logger.LogDebug("表单定义 module={ModuleId} mode={Mode} master={MasterFieldCount} detail={DetailFieldCount}",
             definition.ModuleId,mode,masterFields.Count,detailFields.Count);
         // View mode: every field is read-only; save endpoints are unavailable in this mode.
         if(mode=="view")
         {
             masterFields=masterFields.Select(field=>field with { IsReadonly=true }).ToList();
-            detailFields=detailFields.Select(field=>field with { IsReadonly=true }).ToList();
         }
         // 页签只来自版式表（MODULE_FORM_TAB）；没有页签行时由前端兜底为常驻「默认」页签。
         // 一行几列也在这里：每个页签自带列数（历史快照缺值时两侧按 4 列兜底）
@@ -481,7 +527,8 @@ public sealed class WorkbenchDefinitionBuilder(
             DialogHeight: FormOpenModes.IsDialog(definition.FormOpenMode) ? definition.FormDialogHeight : null,
             LifecycleFields: lifecycleFields,
             HasFinishCapability: hasFinishCapability,
-            DetailImportEnabled: detailImportEnabled);
+            DetailImportEnabled: detailImportEnabled,
+            DetailTables: formDetailTables);
     }
 
     /// <summary>

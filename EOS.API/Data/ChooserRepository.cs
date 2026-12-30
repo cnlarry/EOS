@@ -736,23 +736,54 @@ public sealed class ChooserRepository(
             total);
     }
 
-    /// <summary>模块的主表/明细表名（主表为空视为未配置表单，返回 null）。</summary>
+    /// <summary>
+    /// 模块表单字段池的目标表：master = 主表，detail = 第一张明细表（MODULE_DETAIL_TABLES 按 SORT_NO），
+    /// 也接受显式表名（只放行该模块主表或其已登记明细表）。主表为空视为未配置表单，返回 null。
+    /// </summary>
     private static async Task<string?> ReadModuleTableAsync(
         SqlConnection connection, int moduleId, string table, CancellationToken token)
     {
         const string sql = """
-            SELECT LTRIM(RTRIM(ISNULL(MASTER_TABLE,''))), LTRIM(RTRIM(ISNULL(DETAIL_TABLE,'')))
-            FROM dbo.MODULES WITH (NOLOCK) WHERE M_IDX=@ModuleId;
+            SELECT LTRIM(RTRIM(ISNULL(m.MASTER_TABLE,''))),
+                   ISNULL((SELECT TOP 1 LTRIM(RTRIM(d.T_ID)) FROM dbo.MODULE_DETAIL_TABLES d WITH (NOLOCK)
+                           WHERE d.M_IDX=m.M_IDX ORDER BY d.SORT_NO, d.T_ID), N'')
+            FROM dbo.MODULES m WITH (NOLOCK) WHERE m.M_IDX=@ModuleId;
             """;
-        await using var command = new SqlCommand(sql, connection);
-        command.Parameters.Add("@ModuleId", SqlDbType.Int).Value = moduleId;
-        await using var reader = await command.ExecuteReaderAsync(token);
-        if (!await reader.ReadAsync(token))
+        string master;
+        string firstDetail;
+        await using (var command = new SqlCommand(sql, connection))
+        {
+            command.Parameters.Add("@ModuleId", SqlDbType.Int).Value = moduleId;
+            await using var reader = await command.ExecuteReaderAsync(token);
+            if (!await reader.ReadAsync(token))
+            {
+                return null;
+            }
+            master = reader.GetString(0);
+            firstDetail = reader.GetString(1);
+        }
+        if (table == "master")
+        {
+            return master.Length == 0 ? null : master;
+        }
+        if (table == "detail")
+        {
+            return firstDetail.Length == 0 ? null : firstDetail;
+        }
+        if (string.IsNullOrWhiteSpace(table) || !WorkbenchSql.Identifier.IsMatch(table))
         {
             return null;
         }
-        var name = table == "detail" ? reader.GetString(1) : reader.GetString(0);
-        return name.Length == 0 ? null : name;
+        if (master.Equals(table, StringComparison.OrdinalIgnoreCase))
+        {
+            return master;
+        }
+        await using var detailCommand = new SqlCommand(
+            "SELECT TOP 1 1 FROM dbo.MODULE_DETAIL_TABLES WITH (NOLOCK) WHERE M_IDX=@ModuleId AND LTRIM(RTRIM(T_ID))=@Table;",
+            connection);
+        detailCommand.Parameters.Add("@ModuleId", SqlDbType.Int).Value = moduleId;
+        detailCommand.Parameters.Add("@Table", SqlDbType.NVarChar, 100).Value = table;
+        return await detailCommand.ExecuteScalarAsync(token) is null ? null : table;
     }
 
     /// <summary>
@@ -1314,7 +1345,12 @@ public sealed class ChooserRepository(
             SELECT COUNT_BIG(1) FROM dbo.MODULES m WITH (NOLOCK)
             WHERE {scope} AND (@Keyword = '' OR {keywordPredicate}){conditionSql};
             SELECT m.M_IDX,LTRIM(RTRIM(ISNULL(m.M_DESC,''))) AS M_DESC,
-                   ISNULL(m.MASTER_TABLE,'') AS MASTER_TABLE,ISNULL(m.DETAIL_TABLE,'') AS DETAIL_TABLE,
+                   ISNULL(m.MASTER_TABLE,'') AS MASTER_TABLE,
+                   ISNULL(STUFF((SELECT N',' + LTRIM(RTRIM(d.T_ID))
+                                 FROM dbo.MODULE_DETAIL_TABLES d WITH (NOLOCK)
+                                 WHERE d.M_IDX=m.M_IDX
+                                 ORDER BY d.SORT_NO, d.T_ID
+                                 FOR XML PATH(''), TYPE).value('.', 'nvarchar(max)'), 1, 1, N''), N'') AS DETAIL_TABLE,
                    (SELECT COUNT(*) FROM dbo.MODULE_BUSINESS_ACTION a WITH (NOLOCK) WHERE a.M_IDX=m.M_IDX) AS ACTION_COUNT
             FROM dbo.MODULES m WITH (NOLOCK)
             WHERE {scope} AND (@Keyword = '' OR {keywordPredicate}){conditionSql}
@@ -1529,8 +1565,8 @@ public sealed class ChooserRepository(
             FROM (
                 SELECT LTRIM(RTRIM(MASTER_TABLE)) T_ID FROM dbo.MODULES WHERE M_IDX=@ModuleId
                 UNION ALL
-                SELECT LTRIM(RTRIM(DETAIL_TABLE)) FROM dbo.MODULES
-                WHERE M_IDX=@ModuleId AND LTRIM(RTRIM(ISNULL(DETAIL_TABLE,'')))<>''
+                SELECT LTRIM(RTRIM(T_ID)) FROM dbo.MODULE_DETAIL_TABLES
+                WHERE M_IDX=@ModuleId AND LTRIM(RTRIM(ISNULL(T_ID,'')))<>''
             ) t
             INNER JOIN dbo.FIELDS c WITH (NOLOCK) ON c.T_ID=t.T_ID AND COALESCE(c.IS_VIRTUAL,0)=0
             WHERE EXISTS (SELECT 1 FROM sys.columns col
@@ -1544,8 +1580,8 @@ public sealed class ChooserRepository(
             FROM (
                 SELECT LTRIM(RTRIM(MASTER_TABLE)) T_ID FROM dbo.MODULES WHERE M_IDX=@ModuleId
                 UNION ALL
-                SELECT LTRIM(RTRIM(DETAIL_TABLE)) FROM dbo.MODULES
-                WHERE M_IDX=@ModuleId AND LTRIM(RTRIM(ISNULL(DETAIL_TABLE,'')))<>''
+                SELECT LTRIM(RTRIM(T_ID)) FROM dbo.MODULE_DETAIL_TABLES
+                WHERE M_IDX=@ModuleId AND LTRIM(RTRIM(ISNULL(T_ID,'')))<>''
             ) t
             INNER JOIN dbo.FIELDS c WITH (NOLOCK) ON c.T_ID=t.T_ID AND COALESCE(c.IS_VIRTUAL,0)=0
             WHERE EXISTS (SELECT 1 FROM sys.columns col

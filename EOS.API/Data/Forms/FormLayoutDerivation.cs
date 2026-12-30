@@ -98,12 +98,37 @@ public static class FormLayoutDerivation
     /// 明细复合格：把版式行的 CELL_GROUP / CELL_ROLE / CELL_TITLE 施加到明细字段定义上
     /// （未出现在版式里的字段保持独立列；空组视为不分组）。
     /// </summary>
+    /// <summary>
+    /// 取一张明细表的版式段：新形状按 DetailTables 的 tableId 匹配；旧快照（无 DetailTables）
+    /// 只有 Detail 段且只归属首张明细表。
+    /// </summary>
+    private static (IReadOnlyList<FormDetailLayoutRow> Rows, bool Customized)? ResolveDetailSection(
+        FormLayoutDefinition? layout, string? tableId, bool isFirstDetailTable)
+    {
+        if (layout is null)
+        {
+            return null;
+        }
+        if (layout.DetailTables is { Count: > 0 } sections)
+        {
+            var match = tableId is null
+                ? sections[0]
+                : sections.FirstOrDefault(section => section.TableId.Equals(tableId, StringComparison.OrdinalIgnoreCase));
+            return match is null ? null : (match.Rows, match.Customized);
+        }
+        return isFirstDetailTable ? (layout.Detail, layout.DetailCustomized) : null;
+    }
+
     public static IReadOnlyList<FormFieldDefinition> ApplyDetailCellLayout(
         IReadOnlyList<FormFieldDefinition> fields,
-        FormLayoutDefinition? layout)
+        FormLayoutDefinition? layout,
+        string? tableId = null,
+        bool isFirstDetailTable = true)
     {
-        if (layout is not { DetailCustomized: true } || layout.Detail.Count == 0) return fields;
-        var byKey = layout.Detail
+        var section = ResolveDetailSection(layout, tableId, isFirstDetailTable);
+        if (section is not { Customized: true } || section.Value.Rows.Count == 0) return fields;
+        var rows = section.Value.Rows;
+        var byKey = rows
             .Where(row => !row.Hidden && !string.IsNullOrWhiteSpace(row.CellGroup))
             .GroupBy(row => row.Key, StringComparer.OrdinalIgnoreCase)
             .ToDictionary(group => group.Key, group => group.First(), StringComparer.OrdinalIgnoreCase);
@@ -119,13 +144,19 @@ public static class FormLayoutDerivation
                 : field with { CellGroup = null, CellRole = 0, CellTitle = null }).ToList();
     }
 
-    public static IReadOnlyList<string> ApplyDetailOrder(IReadOnlyList<string> keys, FormLayoutDefinition? layout)
+    public static IReadOnlyList<string> ApplyDetailOrder(
+        IReadOnlyList<string> keys,
+        FormLayoutDefinition? layout,
+        string? tableId = null,
+        bool isFirstDetailTable = true)
     {
-        if (layout is not { DetailCustomized: true } || layout.Detail.Count == 0) return keys;
+        var section = ResolveDetailSection(layout, tableId, isFirstDetailTable);
+        if (section is not { Customized: true } || section.Value.Rows.Count == 0) return keys;
+        var rows = section.Value.Rows;
 
         var present = new HashSet<string>(keys, StringComparer.OrdinalIgnoreCase);
         var ordered = new List<string>(keys.Count);
-        foreach (var row in layout.Detail.OrderBy(row => row.OrderNo))
+        foreach (var row in rows.OrderBy(row => row.OrderNo))
         {
             if (row.Hidden || !present.Contains(row.Key)) continue;
             if (ordered.Any(key => key.Equals(row.Key, StringComparison.OrdinalIgnoreCase))) continue;

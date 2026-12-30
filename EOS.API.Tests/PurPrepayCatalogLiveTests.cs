@@ -228,7 +228,7 @@ public sealed class PurPrepayCatalogLiveTests
         string masterTable, detailTable, pkJson;
         var rules = new List<EffectValidationPlan>();
         await using (var command = new SqlCommand("""
-            SELECT m.MASTER_TABLE, m.DETAIL_TABLE, s.DEFINITION_JSON
+            SELECT m.MASTER_TABLE, (SELECT TOP 1 T_ID FROM dbo.MODULE_DETAIL_TABLES WITH (NOLOCK) WHERE M_IDX=m.M_IDX ORDER BY SORT_NO,T_ID) AS DETAIL_TABLE, s.DEFINITION_JSON
             FROM dbo.MODULES m
             JOIN dbo.WORKBENCH_DEFINITION_SNAPSHOT s ON s.M_IDX = m.M_IDX AND s.IS_CURRENT = 1
             WHERE m.M_IDX = @ModuleId;

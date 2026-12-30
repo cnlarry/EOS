@@ -86,7 +86,24 @@ public sealed record MenuAdminModule(
     /// </summary>
     [property: JsonPropertyName("NODE_KIND")] string? NODE_KIND = null,
     /// <summary>模块声明「明细导入」：统一表单明细网格可导入数据（需允许写入且有操作副表）。</summary>
-    [property: JsonPropertyName("DETAIL_IMPORT_ENABLED")] bool DetailImportEnabled = false);
+    [property: JsonPropertyName("DETAIL_IMPORT_ENABLED")] bool DetailImportEnabled = false,
+    /// <summary>
+    /// 明细表清单（MODULE_DETAIL_TABLES 全量替换语义）：提供时按此保存（空数组合法 = 清空全部明细表）；
+    /// 省略/null 时按旧单明细字段（DETAIL_TABLE 等）只同步首张明细表、保留多明细模块的其余表。
+    /// </summary>
+    [property: JsonPropertyName("DETAIL_TABLES")] IReadOnlyList<MenuAdminDetailTable>? DETAIL_TABLES = null);
+
+/// <summary>模块管理里的明细表条目（对应 MODULE_DETAIL_TABLES 一行）。</summary>
+public sealed record MenuAdminDetailTable(
+    [property: JsonPropertyName("T_ID")] string T_ID,
+    [property: JsonPropertyName("SORT_NO")] int SORT_NO = 10,
+    [property: JsonPropertyName("TITLE")] string? TITLE = null,
+    [property: JsonPropertyName("FOREIGN_KEY")] string? FOREIGN_KEY = null,
+    [property: JsonPropertyName("DETAIL_NO_FIELDS")] string? DETAIL_NO_FIELDS = null,
+    [property: JsonPropertyName("DETAIL_NO_SAVE")] bool DETAIL_NO_SAVE = false,
+    [property: JsonPropertyName("NOT_BACK_FIELDS")] string? NOT_BACK_FIELDS = null,
+    [property: JsonPropertyName("DETAIL_IMPORT_ENABLED")] bool DETAIL_IMPORT_ENABLED = false,
+    [property: JsonPropertyName("DISPLAY_TITLE")] string? DISPLAY_TITLE = null);
     // 表单呈现配置（打开方式 / 弹窗宽高）不在这张只读投影里：模块管理只管模块自身的字段，
     // 呈现配置与页签级一行几列都在——且只在——表单设计器里配（`FormLayoutRepository` 读写
     // `MODULES.FORM_OPEN_MODE` 等三列与 `MODULE_FORM_TAB.LAYOUT_COLUMNS`）。

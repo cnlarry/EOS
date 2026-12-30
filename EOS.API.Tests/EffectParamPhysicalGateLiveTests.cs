@@ -32,7 +32,7 @@ public sealed class EffectParamPhysicalGateLiveTests
     private static async Task<List<ActionRow>> ReadActionsAsync(SqlConnection connection, CancellationToken token)
     {
         const string sql = """
-            SELECT a.M_IDX, LTRIM(RTRIM(ISNULL(m.MASTER_TABLE,''))), LTRIM(RTRIM(ISNULL(m.DETAIL_TABLE,''))),
+            SELECT a.M_IDX, LTRIM(RTRIM(ISNULL(m.MASTER_TABLE,''))), LTRIM(RTRIM(ISNULL((SELECT TOP 1 T_ID FROM dbo.MODULE_DETAIL_TABLES WITH (NOLOCK) WHERE M_IDX=m.M_IDX ORDER BY SORT_NO,T_ID), N''))),
                    a.SEQ, LTRIM(RTRIM(ISNULL(a.EVENT_CODE,''))), LTRIM(RTRIM(ISNULL(a.EFFECT_KEY,''))),
                    LTRIM(RTRIM(ISNULL(a.PARAM_STRUCT,'')))
             FROM dbo.MODULE_BUSINESS_ACTION a

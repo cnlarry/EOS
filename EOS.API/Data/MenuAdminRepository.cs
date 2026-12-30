@@ -38,17 +38,18 @@ public sealed class MenuAdminRepository(
     {
         using var timing = DbTimingCollector.Instance.Measure();
         var sql = """
-            SELECT MODULES.M_IDX,M_ALIAS,M_DESC,M_URL,DETAIL_NO_FIELDS,DETAIL_NO_SAVE,
+            SELECT MODULES.M_IDX,M_ALIAS,M_DESC,M_URL,dt.DETAIL_NO_FIELDS,ISNULL(dt.DETAIL_NO_SAVE,0) AS DETAIL_NO_SAVE,
                    SEARCH_1,SEARCH_2,M_P_IDX,SORT_IDX,M_TAG,AUTO_APPROVE,IF_COPY,ERROR_NO_SAVE,SORT_FIELDS,
-                   MASTER_TABLE,FILTER,DETAIL_TABLE,NOT_BACK_FIELDS_M,NOT_BACK_FIELDS,MODULES.MODIFIED_BY,MODULES.MODIFIED_TIME,
+                   MASTER_TABLE,FILTER,dt.T_ID AS DETAIL_TABLE,NOT_BACK_FIELDS_M,dt.NOT_BACK_FIELDS,MODULES.MODIFIED_BY,MODULES.MODIFIED_TIME,
                    NULL AS FORM_TABS,NULL AS FORM_COLUMNS,M_ICON,
                    (SELECT TOP 1 LTRIM(RTRIM(t.T_DESC)) FROM dbo.TABLES t WITH (NOLOCK)
                      WHERE LTRIM(RTRIM(t.T_ID))=LTRIM(RTRIM(MODULES.MASTER_TABLE))) AS MASTER_TABLE_DESC,
                    (SELECT TOP 1 LTRIM(RTRIM(t.T_DESC)) FROM dbo.TABLES t WITH (NOLOCK)
-                     WHERE LTRIM(RTRIM(t.T_ID))=LTRIM(RTRIM(MODULES.DETAIL_TABLE))) AS DETAIL_TABLE_DESC,
+                     WHERE LTRIM(RTRIM(t.T_ID))=LTRIM(RTRIM(dt.T_ID))) AS DETAIL_TABLE_DESC,
                    ISNULL(d.DIRTY_TAG,0) AS DIRTY_TAG,s.VERSION AS PUBLISH_VERSION,s.PUBLISHED_AT,
-                   REMARK,APPROVE_ENABLED,UNIFIED_FORM_ENABLED,UNIFIED_FORM_EDIT_ENABLED,DETAIL_IMPORT_ENABLED
+                   REMARK,APPROVE_ENABLED,UNIFIED_FORM_ENABLED,UNIFIED_FORM_EDIT_ENABLED,ISNULL(dt.DETAIL_IMPORT_ENABLED,0) AS DETAIL_IMPORT_ENABLED
                    FROM dbo.MODULES WITH (NOLOCK)
+                   OUTER APPLY (SELECT TOP 1 * FROM dbo.MODULE_DETAIL_TABLES WITH (NOLOCK) WHERE M_IDX=MODULES.M_IDX ORDER BY SORT_NO,T_ID) dt
                    LEFT JOIN dbo.WORKBENCH_MODULE_DIRTY d WITH (NOLOCK) ON d.M_IDX=MODULES.M_IDX
                    LEFT JOIN dbo.WORKBENCH_DEFINITION_SNAPSHOT s WITH (NOLOCK) ON s.M_IDX=MODULES.M_IDX AND s.IS_CURRENT=1
                    WHERE (@Keyword = '' OR M_DESC LIKE @Keyword OR M_ALIAS LIKE @Keyword OR CONVERT(nvarchar(20),MODULES.M_IDX) LIKE @Keyword)
@@ -62,7 +63,12 @@ public sealed class MenuAdminRepository(
         var modules = new List<MenuAdminModule>();
         while (await reader.ReadAsync(token))
             modules.Add(ReadModule(reader));
-        return new MenuAdminList(modules.Count, modules);
+        await reader.CloseAsync();
+        var detailTables = await ReadAllDetailTablesAsync(connection, token);
+        return new MenuAdminList(modules.Count, modules.Select(module => module with
+        {
+            DETAIL_TABLES = detailTables.TryGetValue(module.M_IDX, out var tables) ? tables : [],
+        }).ToList());
     }
 
     /// <summary>菜单管理表选择器候选（TABLES 元数据，供操作主表/副表选择）。</summary>
@@ -239,17 +245,18 @@ public sealed class MenuAdminRepository(
     public async Task<MenuAdminModule?> GetModuleAsync(int id, CancellationToken token)
     {
         var sql = """
-            SELECT MODULES.M_IDX,M_ALIAS,M_DESC,M_URL,DETAIL_NO_FIELDS,DETAIL_NO_SAVE,
+            SELECT MODULES.M_IDX,M_ALIAS,M_DESC,M_URL,dt.DETAIL_NO_FIELDS,ISNULL(dt.DETAIL_NO_SAVE,0) AS DETAIL_NO_SAVE,
                    SEARCH_1,SEARCH_2,M_P_IDX,SORT_IDX,M_TAG,AUTO_APPROVE,IF_COPY,ERROR_NO_SAVE,SORT_FIELDS,
-                   MASTER_TABLE,FILTER,DETAIL_TABLE,NOT_BACK_FIELDS_M,NOT_BACK_FIELDS,MODULES.MODIFIED_BY,MODULES.MODIFIED_TIME,
+                   MASTER_TABLE,FILTER,dt.T_ID AS DETAIL_TABLE,NOT_BACK_FIELDS_M,dt.NOT_BACK_FIELDS,MODULES.MODIFIED_BY,MODULES.MODIFIED_TIME,
                    NULL AS FORM_TABS,NULL AS FORM_COLUMNS,M_ICON,
                    (SELECT TOP 1 LTRIM(RTRIM(t.T_DESC)) FROM dbo.TABLES t WITH (NOLOCK)
                      WHERE LTRIM(RTRIM(t.T_ID))=LTRIM(RTRIM(MODULES.MASTER_TABLE))) AS MASTER_TABLE_DESC,
                    (SELECT TOP 1 LTRIM(RTRIM(t.T_DESC)) FROM dbo.TABLES t WITH (NOLOCK)
-                     WHERE LTRIM(RTRIM(t.T_ID))=LTRIM(RTRIM(MODULES.DETAIL_TABLE))) AS DETAIL_TABLE_DESC,
+                     WHERE LTRIM(RTRIM(t.T_ID))=LTRIM(RTRIM(dt.T_ID))) AS DETAIL_TABLE_DESC,
                    ISNULL(d.DIRTY_TAG,0) AS DIRTY_TAG,s.VERSION AS PUBLISH_VERSION,s.PUBLISHED_AT,
-                   REMARK,APPROVE_ENABLED,UNIFIED_FORM_ENABLED,UNIFIED_FORM_EDIT_ENABLED,DETAIL_IMPORT_ENABLED
+                   REMARK,APPROVE_ENABLED,UNIFIED_FORM_ENABLED,UNIFIED_FORM_EDIT_ENABLED,ISNULL(dt.DETAIL_IMPORT_ENABLED,0) AS DETAIL_IMPORT_ENABLED
                    FROM dbo.MODULES WITH (NOLOCK)
+                   OUTER APPLY (SELECT TOP 1 * FROM dbo.MODULE_DETAIL_TABLES WITH (NOLOCK) WHERE M_IDX=MODULES.M_IDX ORDER BY SORT_NO,T_ID) dt
                    LEFT JOIN dbo.WORKBENCH_MODULE_DIRTY d WITH (NOLOCK) ON d.M_IDX=MODULES.M_IDX
                    LEFT JOIN dbo.WORKBENCH_DEFINITION_SNAPSHOT s WITH (NOLOCK) ON s.M_IDX=MODULES.M_IDX AND s.IS_CURRENT=1
                    WHERE MODULES.M_IDX=@Id;
@@ -259,7 +266,58 @@ public sealed class MenuAdminRepository(
         command.Parameters.Add("@Id", SqlDbType.Int).Value = id;
         await connection.OpenAsync(token);
         await using var reader = await command.ExecuteReaderAsync(token);
-        return await reader.ReadAsync(token) ? ReadModule(reader) : null;
+        var module = await reader.ReadAsync(token) ? ReadModule(reader) : null;
+        await reader.CloseAsync();
+        if (module is null)
+        {
+            return null;
+        }
+        var detailTables = await ReadAllDetailTablesAsync(connection, token, id);
+        return module with
+        {
+            DETAIL_TABLES = detailTables.TryGetValue(module.M_IDX, out var tables) ? tables : [],
+        };
+    }
+
+    /// <summary>全部（或指定模块的）明细表清单，按 M_IDX → 顺序分组；供模块管理读取投影。</summary>
+    private static async Task<Dictionary<int, List<MenuAdminDetailTable>>> ReadAllDetailTablesAsync(
+        SqlConnection connection, CancellationToken token, int? moduleId = null)
+    {
+        const string sql = """
+            SELECT M_IDX, LTRIM(RTRIM(T_ID)), SORT_NO, TITLE, FOREIGN_KEY, DETAIL_NO_FIELDS, DETAIL_NO_SAVE,
+                   NOT_BACK_FIELDS, DETAIL_IMPORT_ENABLED,
+                   COALESCE(NULLIF(LTRIM(RTRIM(TITLE)),''),
+                            (SELECT TOP 1 LTRIM(RTRIM(t.T_DESC)) FROM dbo.TABLES t WITH (NOLOCK)
+                             WHERE LTRIM(RTRIM(t.T_ID))=LTRIM(RTRIM(MODULE_DETAIL_TABLES.T_ID))),
+                            LTRIM(RTRIM(T_ID))) AS DISPLAY_TITLE
+            FROM dbo.MODULE_DETAIL_TABLES WITH (NOLOCK)
+            WHERE (@ModuleId IS NULL OR M_IDX=@ModuleId)
+            ORDER BY M_IDX, SORT_NO, T_ID;
+            """;
+        await using var command = new SqlCommand(sql, connection);
+        command.Parameters.Add("@ModuleId", SqlDbType.Int).Value = (object?)moduleId ?? DBNull.Value;
+        await using var reader = await command.ExecuteReaderAsync(token);
+        var result = new Dictionary<int, List<MenuAdminDetailTable>>();
+        while (await reader.ReadAsync(token))
+        {
+            var owner = reader.GetInt32(0);
+            if (!result.TryGetValue(owner, out var list))
+            {
+                list = [];
+                result[owner] = list;
+            }
+            list.Add(new MenuAdminDetailTable(
+                reader.GetString(1),
+                reader.GetInt32(2),
+                reader.IsDBNull(3) ? null : reader.GetString(3).Trim(),
+                reader.IsDBNull(4) ? null : reader.GetString(4).Trim(),
+                reader.IsDBNull(5) ? null : reader.GetString(5).Trim(),
+                !reader.IsDBNull(6) && reader.GetBoolean(6),
+                reader.IsDBNull(7) ? null : reader.GetString(7).Trim(),
+                !reader.IsDBNull(8) && reader.GetBoolean(8),
+                reader.IsDBNull(9) ? reader.GetString(1) : reader.GetString(9).Trim()));
+        }
+        return result;
     }
 
     /// <summary>
@@ -506,6 +564,12 @@ public sealed class MenuAdminRepository(
             {
                     // 编号变更级联：子级 M_P_IDX、M_ROOT_IDX、权限与引用表
                     await ChangeModuleIdAsync(connection, transaction, currentId, input.M_IDX, token);
+                    await using (var moveDetail = new SqlCommand("UPDATE dbo.MODULE_DETAIL_TABLES SET M_IDX=@NewId WHERE M_IDX=@OldId;", connection, transaction))
+                    {
+                        moveDetail.Parameters.Add("@NewId", SqlDbType.Int).Value = input.M_IDX;
+                        moveDetail.Parameters.Add("@OldId", SqlDbType.Int).Value = currentId;
+                        await moveDetail.ExecuteNonQueryAsync(token);
+                    }
                     // 子树根编号归一化
                     await using var normalize = new SqlCommand(
                         "UPDATE dbo.MODULES SET M_ROOT_IDX=@Root WHERE M_ROOT_IDX=@Id;", connection, transaction);
@@ -522,6 +586,7 @@ public sealed class MenuAdminRepository(
                     throw new ArgumentException($"菜单编号 {input.M_IDX} 已存在。");
                 await InsertAsync(connection, transaction, input, rootIdx, updatedBy, token);
             }
+            await SyncModuleDetailTablesAsync(connection, transaction, input, updatedBy, token);
             if (request.BusinessConfig is { } businessConfig)
             {
                 // 作用域来自请求（ADR-033 §6）：合成保存默认 all（今天的全量语义）；拆开后的配置面
@@ -676,7 +741,8 @@ public sealed class MenuAdminRepository(
             }
             await using (var rights = new SqlCommand(
                 // 按钮授权行按模块清理：模块没了，它的按钮名单也不能留在库里（与模块/报表权限同处清理）。
-                "DELETE FROM dbo.SYS_USER_MODULE_PERMISSION WHERE M_IDX=@Id; DELETE FROM dbo.SYS_GROUP_MODULE_PERMISSION WHERE M_IDX=@Id;"
+                "DELETE FROM dbo.MODULE_DETAIL_TABLES WHERE M_IDX=@Id;"
+                + " DELETE FROM dbo.SYS_USER_MODULE_PERMISSION WHERE M_IDX=@Id; DELETE FROM dbo.SYS_GROUP_MODULE_PERMISSION WHERE M_IDX=@Id;"
                 + " DELETE FROM dbo.SYS_USER_BUTTON_PERMISSION WHERE M_IDX=@Id; DELETE FROM dbo.SYS_GROUP_BUTTON_PERMISSION WHERE M_IDX=@Id;",
                 connection, transaction))
             {
@@ -707,6 +773,15 @@ public sealed class MenuAdminRepository(
             throw new ArgumentException("页面链接不符合路由契约：应为承载页（如 /workbench，不带编号）、精确路径，或留空（目录节点/未声明承载页）。");
         if (input.DetailImportEnabled && (!input.UnifiedFormEditEnabled || string.IsNullOrWhiteSpace(input.DETAIL_TABLE)))
             throw new ArgumentException("开启「明细导入」需要模块允许写入（统一表单允许写入）且配置了操作副表。");
+        if (input.DETAIL_TABLES is { } detailTables)
+        {
+            if (detailTables.Count > 0 && string.IsNullOrWhiteSpace(input.MASTER_TABLE))
+                throw new ArgumentException("配置操作副表前必须先配置操作主表。");
+            if (detailTables.Any(table => table.DETAIL_IMPORT_ENABLED) && !input.UnifiedFormEditEnabled)
+                throw new ArgumentException("开启「明细导入」需要模块允许写入（统一表单允许写入）。");
+            if (detailTables.Any(table => string.IsNullOrWhiteSpace(table.T_ID) || !WorkbenchSql.Identifier.IsMatch(table.T_ID)))
+                throw new ArgumentException("明细表清单中存在无效的表名。");
+        }
     }
 
     /// <summary>
@@ -722,6 +797,19 @@ public sealed class MenuAdminRepository(
     /// </summary>
     internal static MenuAdminModule NormalizeForKind(MenuAdminModule input)
     {
+        // 多明细清单提供时，模块级旧单明细列投影为首张明细（沿用旧消费面与保存校验；P4 删旧列后仅保留清单）
+        if (input.DETAIL_TABLES is not null)
+        {
+            var first = input.DETAIL_TABLES.FirstOrDefault();
+            input = input with
+            {
+                DETAIL_TABLE = first?.T_ID,
+                DETAIL_NO_FIELDS = first?.DETAIL_NO_FIELDS,
+                DETAIL_NO_SAVE = first?.DETAIL_NO_SAVE ?? false,
+                NOT_BACK_FIELDS = first?.NOT_BACK_FIELDS,
+                DetailImportEnabled = first?.DETAIL_IMPORT_ENABLED ?? false,
+            };
+        }
         // 批核两开关的不变量（ADR-035 §6）：**未启用批核 ⇒ 自动批核必须为假**。
         // 上行联动（勾「自动批核」时自动勾上「启用批核」）由前端负责——它知道用户刚点了哪个
         // 复选框；服务端从负载里看不出"用户想取消启用批核"还是"想勾自动批核"，故只钉不变量：
@@ -783,6 +871,84 @@ public sealed class MenuAdminRepository(
     /// 缺列要走迁移补列（不设一键补列）。查 `sys.columns` 不带 NOLOCK——目录视图是元数据读，
     /// 没有脏读窗口，也不进 NOLOCK 白名单的豁免清单。
     /// </summary>
+    /// <summary>
+    /// 明细表元数据写入新表 MODULE_DETAIL_TABLES：
+    /// 请求带 DETAIL_TABLES 时按清单全量替换（空数组 = 清空）；
+    /// 省略时仍兼容旧单明细字段——按 DETAIL_TABLE 重建/更新首张明细表，并保留多明细模块已配置的其余表。
+    /// </summary>
+    private static async Task SyncModuleDetailTablesAsync(
+        SqlConnection connection,
+        SqlTransaction transaction,
+        MenuAdminModule m,
+        string updatedBy,
+        CancellationToken token)
+    {
+        var master = string.IsNullOrWhiteSpace(m.MASTER_TABLE) ? null : m.MASTER_TABLE.Trim();
+        var existing = await ModuleDetailTableRepository.ReadAsync(connection, transaction, m.M_IDX, token);
+        if (m.DETAIL_TABLES is { } configured)
+        {
+            if (configured.Count == 0)
+            {
+                await using var clear = new SqlCommand("DELETE FROM dbo.MODULE_DETAIL_TABLES WHERE M_IDX=@ModuleId;", connection, transaction);
+                clear.Parameters.Add("@ModuleId", SqlDbType.Int).Value = m.M_IDX;
+                await clear.ExecuteNonQueryAsync(token);
+                return;
+            }
+            if (master is null) throw new ArgumentException("配置操作副表前必须先配置操作主表。", nameof(m));
+            var masterPk = await ModuleDetailTableRepository.ReadMasterPrimaryKeyAsync(connection, transaction, master, token);
+            if (masterPk.Count == 0)
+                throw new ArgumentException($"操作主表 {master} 没有主键，无法为操作副表建立关联。");
+            var configuredItems = configured.Select(entry =>
+            {
+                var tableId = entry.T_ID.Trim();
+                var title = string.IsNullOrWhiteSpace(entry.TITLE) ? null : entry.TITLE.Trim();
+                var foreignKey = string.IsNullOrWhiteSpace(entry.FOREIGN_KEY)
+                    ? string.Join(';', masterPk)
+                    : entry.FOREIGN_KEY.Trim();
+                return new ModuleDetailTableDefinition(
+                    m.M_IDX, tableId, entry.SORT_NO, title, foreignKey, [],
+                    entry.DETAIL_NO_FIELDS, entry.DETAIL_NO_SAVE, entry.NOT_BACK_FIELDS,
+                    entry.DETAIL_IMPORT_ENABLED, title ?? tableId);
+            }).ToList();
+            await ModuleDetailTableRepository.SaveAsync(connection, transaction, m.M_IDX, master, configuredItems, updatedBy, token);
+            return;
+        }
+        // 旧单明细契约：只维护首张明细表，原有额外明细表原样保留
+        var detail = string.IsNullOrWhiteSpace(m.DETAIL_TABLE) ? null : m.DETAIL_TABLE.Trim();
+        if (detail is null)
+        {
+            await using var clear = new SqlCommand("DELETE FROM dbo.MODULE_DETAIL_TABLES WHERE M_IDX=@ModuleId;", connection, transaction);
+            clear.Parameters.Add("@ModuleId", SqlDbType.Int).Value = m.M_IDX;
+            await clear.ExecuteNonQueryAsync(token);
+            return;
+        }
+        if (master is null) throw new ArgumentException("配置操作副表前必须先配置操作主表。", nameof(m));
+        var primaryKey = await ModuleDetailTableRepository.ReadMasterPrimaryKeyAsync(connection, transaction, master, token);
+        if (primaryKey.Count == 0)
+            throw new ArgumentException($"操作主表 {master} 没有主键，无法为操作副表 {detail} 建立关联。");
+        var previousFirst = existing.FirstOrDefault();
+        var keepPreviousForeignKey = previousFirst is not null
+            && previousFirst.TableId.Equals(detail, StringComparison.OrdinalIgnoreCase)
+            && previousFirst.ForeignKeyColumns.Count == primaryKey.Count;
+        var items = new List<ModuleDetailTableDefinition>
+        {
+            new(m.M_IDX, detail, 10,
+                previousFirst is not null && previousFirst.TableId.Equals(detail, StringComparison.OrdinalIgnoreCase) ? previousFirst.Title : null,
+                keepPreviousForeignKey ? previousFirst!.ForeignKey : string.Join(';', primaryKey),
+                keepPreviousForeignKey ? previousFirst!.ForeignKeyColumns : primaryKey,
+                m.DETAIL_NO_FIELDS, m.DETAIL_NO_SAVE, m.NOT_BACK_FIELDS, m.DetailImportEnabled,
+                previousFirst is not null && previousFirst.TableId.Equals(detail, StringComparison.OrdinalIgnoreCase)
+                    ? previousFirst.DisplayTitle
+                    : detail),
+        };
+        items.AddRange(existing
+            .Where(row => !row.TableId.Equals(detail, StringComparison.OrdinalIgnoreCase))
+            .Select(row => new ModuleDetailTableDefinition(
+                row.ModuleId, row.TableId, row.SortNo, row.Title, row.ForeignKey, row.ForeignKeyColumns,
+                row.DetailNoFields, row.DetailNoSave, row.NotBackFields, row.DetailImportEnabled, row.DisplayTitle)));
+        await ModuleDetailTableRepository.SaveAsync(connection, transaction, m.M_IDX, master, items, updatedBy, token);
+    }
+
     private static void EnsureUnifiedFormRequirements(MenuAdminModule m)
     {
         // 形态不变量已把非工作台节点上的两位抹平（见 NormalizeForKind），这里只挡"工作台形态但没有主表"：
@@ -862,7 +1028,10 @@ public sealed class MenuAdminRepository(
         SqlConnection connection, SqlTransaction transaction, int moduleId, CancellationToken token)
     {
         const string sql = """
-            SELECT LTRIM(RTRIM(ISNULL(MASTER_TABLE,''))),LTRIM(RTRIM(ISNULL(DETAIL_TABLE,''))),LTRIM(RTRIM(ISNULL(FILTER,'')))
+            SELECT LTRIM(RTRIM(ISNULL(MASTER_TABLE,''))),
+                   ISNULL((SELECT TOP 1 LTRIM(RTRIM(T_ID)) FROM dbo.MODULE_DETAIL_TABLES WITH (NOLOCK)
+                           WHERE M_IDX=MODULES.M_IDX ORDER BY SORT_NO,T_ID), N''),
+                   LTRIM(RTRIM(ISNULL(FILTER,'')))
             FROM dbo.MODULES WITH (NOLOCK) WHERE M_IDX=@Id;
             """;
         await using var command = new SqlCommand(sql, connection, transaction);
@@ -935,7 +1104,12 @@ public sealed class MenuAdminRepository(
 
     private async Task<(string? Master, string? Detail)> ResolveModuleTablesAsync(int moduleId, CancellationToken token)
     {
-        const string sql = "SELECT MASTER_TABLE,DETAIL_TABLE FROM dbo.MODULES WITH (NOLOCK) WHERE M_IDX=@Id;";
+        const string sql = """
+            SELECT MASTER_TABLE,
+                   ISNULL((SELECT TOP 1 LTRIM(RTRIM(T_ID)) FROM dbo.MODULE_DETAIL_TABLES WITH (NOLOCK)
+                           WHERE M_IDX=MODULES.M_IDX ORDER BY SORT_NO,T_ID), N'')
+            FROM dbo.MODULES WITH (NOLOCK) WHERE M_IDX=@Id;
+            """;
         await using var connection = connections.Create();
         await using var command = new SqlCommand(sql, connection);
         command.Parameters.Add("@Id", SqlDbType.Int).Value = moduleId;
@@ -1153,15 +1327,15 @@ public sealed class MenuAdminRepository(
     {
         const string sql = """
             INSERT INTO dbo.MODULES
-             (M_IDX,M_ALIAS,M_DESC,M_URL,DETAIL_NO_FIELDS,DETAIL_NO_SAVE,SEARCH_1,SEARCH_2,
+             (M_IDX,M_ALIAS,M_DESC,M_URL,SEARCH_1,SEARCH_2,
               M_P_IDX,SORT_IDX,M_TAG,M_ROOT_IDX,AUTO_APPROVE,IF_COPY,ERROR_NO_SAVE,SORT_FIELDS,
-              MASTER_TABLE,FILTER,DETAIL_TABLE,NOT_BACK_FIELDS_M,NOT_BACK_FIELDS,MODIFIED_BY,MODIFIED_TIME,
-              M_ICON,REMARK,APPROVE_ENABLED,UNIFIED_FORM_ENABLED,UNIFIED_FORM_EDIT_ENABLED,DETAIL_IMPORT_ENABLED)
+              MASTER_TABLE,FILTER,NOT_BACK_FIELDS_M,MODIFIED_BY,MODIFIED_TIME,
+              M_ICON,REMARK,APPROVE_ENABLED,UNIFIED_FORM_ENABLED,UNIFIED_FORM_EDIT_ENABLED)
                VALUES
-              (@M_IDX,@M_ALIAS,@M_DESC,@M_URL,@DETAIL_NO_FIELDS,@DETAIL_NO_SAVE,@SEARCH_1,@SEARCH_2,
+              (@M_IDX,@M_ALIAS,@M_DESC,@M_URL,@SEARCH_1,@SEARCH_2,
                @M_P_IDX,@SORT_IDX,@M_TAG,@M_ROOT_IDX,@AUTO_APPROVE,@IF_COPY,@ERROR_NO_SAVE,@SORT_FIELDS,
-               @MASTER_TABLE,@FILTER,@DETAIL_TABLE,@NOT_BACK_FIELDS_M,@NOT_BACK_FIELDS,@MODIFIED_BY,GETDATE(),
-               @M_ICON,@REMARK,@APPROVE_ENABLED,@UNIFIED_FORM_ENABLED,@UNIFIED_FORM_EDIT_ENABLED,@DETAIL_IMPORT_ENABLED);
+               @MASTER_TABLE,@FILTER,@NOT_BACK_FIELDS_M,@MODIFIED_BY,GETDATE(),
+               @M_ICON,@REMARK,@APPROVE_ENABLED,@UNIFIED_FORM_ENABLED,@UNIFIED_FORM_EDIT_ENABLED);
             """;
         await using var command = BuildCommand(connection, transaction, sql, m, rootIdx, updatedBy);
         await command.ExecuteNonQueryAsync(token);
@@ -1172,18 +1346,17 @@ public sealed class MenuAdminRepository(
         const string sql = """
             UPDATE dbo.MODULES SET
               M_IDX=@M_IDX,M_ALIAS=@M_ALIAS,M_DESC=@M_DESC,M_URL=@M_URL,
-              DETAIL_NO_FIELDS=@DETAIL_NO_FIELDS,DETAIL_NO_SAVE=@DETAIL_NO_SAVE,SEARCH_1=@SEARCH_1,SEARCH_2=@SEARCH_2,
+              SEARCH_1=@SEARCH_1,SEARCH_2=@SEARCH_2,
               M_P_IDX=@M_P_IDX,SORT_IDX=@SORT_IDX,M_TAG=@M_TAG,M_ROOT_IDX=@M_ROOT_IDX,AUTO_APPROVE=@AUTO_APPROVE,
               IF_COPY=@IF_COPY,ERROR_NO_SAVE=@ERROR_NO_SAVE,SORT_FIELDS=@SORT_FIELDS,
-              MASTER_TABLE=@MASTER_TABLE,FILTER=@FILTER,DETAIL_TABLE=@DETAIL_TABLE,
-              NOT_BACK_FIELDS_M=@NOT_BACK_FIELDS_M,NOT_BACK_FIELDS=@NOT_BACK_FIELDS,
+              MASTER_TABLE=@MASTER_TABLE,FILTER=@FILTER,
+              NOT_BACK_FIELDS_M=@NOT_BACK_FIELDS_M,
               MODIFIED_BY=@MODIFIED_BY,MODIFIED_TIME=GETDATE(),
               M_ICON=@M_ICON,
               REMARK=@REMARK,
               APPROVE_ENABLED=@APPROVE_ENABLED,
               UNIFIED_FORM_ENABLED=@UNIFIED_FORM_ENABLED,
-              UNIFIED_FORM_EDIT_ENABLED=@UNIFIED_FORM_EDIT_ENABLED,
-              DETAIL_IMPORT_ENABLED=@DETAIL_IMPORT_ENABLED
+              UNIFIED_FORM_EDIT_ENABLED=@UNIFIED_FORM_EDIT_ENABLED
               WHERE M_IDX=@OLD_IDX;
             """;
         await using var command = BuildCommand(connection, transaction, sql, m, rootIdx, updatedBy);
@@ -1198,8 +1371,6 @@ public sealed class MenuAdminRepository(
         command.Parameters.AddWithValue("@M_ALIAS", (object?)m.M_ALIAS ?? DBNull.Value);
         command.Parameters.AddWithValue("@M_DESC", m.M_DESC);
         command.Parameters.AddWithValue("@M_URL", (object?)m.M_URL ?? DBNull.Value);
-        command.Parameters.AddWithValue("@DETAIL_NO_FIELDS", (object?)m.DETAIL_NO_FIELDS ?? DBNull.Value);
-        command.Parameters.Add("@DETAIL_NO_SAVE", SqlDbType.Bit).Value = m.DETAIL_NO_SAVE;
         command.Parameters.Add("@SEARCH_1", SqlDbType.Bit).Value = m.SEARCH_1;
         command.Parameters.Add("@SEARCH_2", SqlDbType.Bit).Value = m.SEARCH_2;
         command.Parameters.Add("@M_P_IDX", SqlDbType.Int).Value = (object?)(m.M_P_IDX is { } parent && parent != 0 ? parent : null) ?? DBNull.Value;
@@ -1212,9 +1383,7 @@ public sealed class MenuAdminRepository(
         command.Parameters.AddWithValue("@SORT_FIELDS", (object?)m.SORT_FIELDS ?? DBNull.Value);
         command.Parameters.AddWithValue("@MASTER_TABLE", (object?)m.MASTER_TABLE ?? DBNull.Value);
         command.Parameters.AddWithValue("@FILTER", (object?)m.FILTER ?? DBNull.Value);
-        command.Parameters.AddWithValue("@DETAIL_TABLE", (object?)m.DETAIL_TABLE ?? DBNull.Value);
         command.Parameters.AddWithValue("@NOT_BACK_FIELDS_M", (object?)m.NOT_BACK_FIELDS_M ?? DBNull.Value);
-        command.Parameters.AddWithValue("@NOT_BACK_FIELDS", (object?)m.NOT_BACK_FIELDS ?? DBNull.Value);
         command.Parameters.AddWithValue("@MODIFIED_BY", updatedBy);
         command.Parameters.AddWithValue("@M_ICON", (object?)m.M_ICON ?? DBNull.Value);
         // 批核入口声明（ADR-035）：勾选时校验主表批核三列，见 EnsureApproveColumnsAsync
@@ -1222,7 +1391,6 @@ public sealed class MenuAdminRepository(
         // 统一表单能力两位（迁移 355）：勾"表单可用"时校验有主表，见 EnsureUnifiedFormRequirementsAsync
         command.Parameters.Add("@UNIFIED_FORM_ENABLED", SqlDbType.Bit).Value = m.UnifiedFormEnabled;
         command.Parameters.Add("@UNIFIED_FORM_EDIT_ENABLED", SqlDbType.Bit).Value = m.UnifiedFormEditEnabled;
-        command.Parameters.Add("@DETAIL_IMPORT_ENABLED", SqlDbType.Bit).Value = m.DetailImportEnabled;
         // 模块备注：写"这个模块是干什么的"（230101「基础」页签可编辑）。空串归一成 NULL，
         // 免得列表/详情在两处显示口径上出现"空串 vs NULL"的假差异。
         command.Parameters.AddWithValue("@REMARK", string.IsNullOrWhiteSpace(m.REMARK) ? DBNull.Value : m.REMARK.Trim());

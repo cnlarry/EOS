@@ -21,7 +21,7 @@ interface ReportRow {
   reportId: string; reportName: string | null; moduleId: number; isoNo: string | null;
   headerId: string | null; tailId: string | null; footerText: string | null;
   isDefault: boolean; reportFilter: string | null;
-  remark: string | null; formatId: string | null; companyId: string | null
+  remark: string | null; formatId: string | null; companyId: string | null; detailTable?: string | null
 }
 interface SortRow {
   serialNo: number; sortName: string | null; sortFields: string | null; sortDesc: string | null;
@@ -95,7 +95,7 @@ function ReportEditorModal({ open, mode, row, moduleId, headers, tails, companie
       headerId: row?.headerId ?? '', tailId: row?.tailId ?? '', footerText: row?.footerText ?? '',
       isDefault: row?.isDefault ?? false,
       reportFilter: row?.reportFilter ?? '', remark: row?.remark ?? '', formatId: row?.formatId ?? '',
-      companyId: row?.companyId ?? '',
+      companyId: row?.companyId ?? '', detailTable: row?.detailTable ?? '',
     })
     setModuleSelection(mode === 'edit' ? (row?.moduleId ?? '') : '')
     setModuleDesc('')
@@ -128,6 +128,12 @@ function ReportEditorModal({ open, mode, row, moduleId, headers, tails, companie
     enabled: open && effectiveModule > 0,
   })
 
+  const detailTableOptions = useQuery({
+    queryKey: ['report-admin', 'detail-tables', effectiveModule],
+    queryFn: () => apiClient.get<ReportAdminFieldOption[]>(`/report-admin/detail-tables?moduleId=${effectiveModule}`),
+    enabled: open && effectiveModule > 0,
+  })
+
   if (!open) return null
 
   const submit = async () => {
@@ -145,7 +151,7 @@ function ReportEditorModal({ open, mode, row, moduleId, headers, tails, companie
         footerText: String(draft.footerText ?? ''),
         isDefault: Boolean(draft.isDefault), reportFilter: String(draft.reportFilter ?? ''),
         remark: String(draft.remark ?? ''), formatId: String(draft.formatId ?? ''),
-        companyId: String(draft.companyId ?? ''),
+        companyId: String(draft.companyId ?? ''), detailTable: String(draft.detailTable ?? ''),
       }
       if (mode === 'edit') await apiClient.put(`/report-admin/reports/${encodeURIComponent(editingId)}`, body)
       else await apiClient.post('/report-admin/reports', body)
@@ -233,6 +239,21 @@ function ReportEditorModal({ open, mode, row, moduleId, headers, tails, companie
                   ))}
                 </select>
                 <div className="form-hint">必选；系统默认公司编号为 DEFAULT。页头公司名与 {'{{COMPANY.*}}'} 取自 110101 公司基本资料</div>
+              </div>
+              <div className="col-md-4">
+                <label className="form-label" htmlFor="report-detail-table">明细表</label>
+                <select
+                  id="report-detail-table"
+                  className="form-select"
+                  value={String(draft.detailTable ?? '')}
+                  onChange={(event) => setDraft((state) => ({ ...state, detailTable: event.target.value }))}
+                >
+                  <option value="">（默认第一张明细表）</option>
+                  {(detailTableOptions.data ?? []).map((item) => (
+                    <option key={item.table} value={item.table}>{item.label}（{item.table}）</option>
+                  ))}
+                </select>
+                <div className="form-hint">多明细模块可按报表绑定各自的明细表；一个报表只对应一张明细表</div>
               </div>
               <div className="col-md-4">
                 <label className="form-label d-block" htmlFor="report-default">默认报表</label>

@@ -47,7 +47,7 @@ Write-Host "导出统一表单配置快照（白名单 $($enabled.Count) 模块�
 $moduleRows = Invoke-EosSqlTable -Query @"
 SET NOCOUNT ON;
 SELECT LTRIM(RTRIM(CAST(M_IDX AS varchar(20)))), LTRIM(RTRIM(ISNULL(M_ALIAS,''))), LTRIM(RTRIM(ISNULL(M_DESC,''))),
-       LTRIM(RTRIM(ISNULL(MASTER_TABLE,''))), LTRIM(RTRIM(ISNULL(DETAIL_TABLE,'')))
+       LTRIM(RTRIM(ISNULL(MASTER_TABLE,''))), LTRIM(RTRIM(ISNULL((SELECT TOP 1 T_ID FROM dbo.MODULE_DETAIL_TABLES WITH (NOLOCK) WHERE M_IDX=MODULES.M_IDX ORDER BY SORT_NO,T_ID), '')))
 FROM dbo.MODULES WHERE M_IDX IN $idList ORDER BY M_IDX;
 "@
 $moduleLines = foreach ($row in $moduleRows.Rows) {
@@ -58,7 +58,7 @@ Write-Host "  module-list.tsv：$($moduleLines.Count) 行" -ForegroundColor Cyan
 
 # fields-config.tsv：白名单模块主/明细表 FIELDS（3 列，layout-diff 只读前 2 列）
 $tables = @()
-$tblDt = Invoke-EosSqlTable -Query "SELECT LTRIM(RTRIM(MASTER_TABLE)) FROM dbo.MODULES WHERE M_IDX IN $idList AND LTRIM(RTRIM(ISNULL(MASTER_TABLE,'')))<>'' UNION SELECT LTRIM(RTRIM(DETAIL_TABLE)) FROM dbo.MODULES WHERE M_IDX IN $idList AND LTRIM(RTRIM(ISNULL(DETAIL_TABLE,'')))<>'';"
+$tblDt = Invoke-EosSqlTable -Query "SELECT LTRIM(RTRIM(MASTER_TABLE)) FROM dbo.MODULES WHERE M_IDX IN $idList AND LTRIM(RTRIM(ISNULL(MASTER_TABLE,'')))<>'' UNION SELECT LTRIM(RTRIM(T_ID)) FROM dbo.MODULE_DETAIL_TABLES WHERE M_IDX IN $idList AND LTRIM(RTRIM(ISNULL(T_ID,'')))<>'';"
 foreach ($row in $tblDt.Rows) { if ($row[0]) { $tables += [string]$row[0] } }
 if ($tables.Count -gt 0) {
     $tblList = "(" + (($tables | ForEach-Object { "'$_'" }) -join ',' ) + ")"

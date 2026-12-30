@@ -859,9 +859,12 @@ public sealed class WorkflowEngine(
 
         string masterTable, detailTable, masterFields, detailFields;
         await using (var moduleCommand = new SqlCommand("""
-            SELECT LTRIM(RTRIM(ISNULL(MASTER_TABLE,''))), LTRIM(RTRIM(ISNULL(DETAIL_TABLE,''))),
-                   LTRIM(RTRIM(ISNULL(NOT_BACK_FIELDS_M,''))), LTRIM(RTRIM(ISNULL(NOT_BACK_FIELDS,'')))
-            FROM dbo.MODULES WITH (NOLOCK) WHERE M_IDX=@ModuleId;
+            SELECT LTRIM(RTRIM(ISNULL(m.MASTER_TABLE,''))), ISNULL(LTRIM(RTRIM(dt.T_ID)),''),
+                   LTRIM(RTRIM(ISNULL(m.NOT_BACK_FIELDS_M,''))), LTRIM(RTRIM(ISNULL(dt.NOT_BACK_FIELDS,'')))
+            FROM dbo.MODULES m WITH (NOLOCK)
+            OUTER APPLY (SELECT TOP 1 T_ID, NOT_BACK_FIELDS FROM dbo.MODULE_DETAIL_TABLES WITH (NOLOCK)
+                         WHERE M_IDX=m.M_IDX ORDER BY SORT_NO,T_ID) dt
+            WHERE m.M_IDX=@ModuleId;
             """, connection, transaction))
         {
             moduleCommand.Parameters.Add("@ModuleId", SqlDbType.Int).Value = moduleId;

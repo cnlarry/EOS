@@ -348,7 +348,9 @@ public sealed class WorkbenchDefinitionSnapshotService(
     private async Task<(string Master, string? Detail)> ReadModuleTablesAsync(int moduleId, CancellationToken token)
     {
         const string sql = """
-            SELECT LTRIM(RTRIM(ISNULL(MASTER_TABLE,''))),LTRIM(RTRIM(ISNULL(DETAIL_TABLE,'')))
+            SELECT LTRIM(RTRIM(ISNULL(MASTER_TABLE,''))),
+                   ISNULL((SELECT TOP 1 LTRIM(RTRIM(T_ID)) FROM dbo.MODULE_DETAIL_TABLES WITH (NOLOCK)
+                           WHERE M_IDX=MODULES.M_IDX ORDER BY SORT_NO,T_ID), N'')
             FROM dbo.MODULES WITH (NOLOCK) WHERE M_IDX=@ModuleId;
             """;
         await using var connection = connections.Create();

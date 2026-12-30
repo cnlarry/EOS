@@ -108,7 +108,8 @@ public sealed class MetadataSearchGateway(
             FROM dbo.TABLES t WITH (NOLOCK)
             INNER JOIN dbo.MODULES m WITH (NOLOCK)
                 ON LTRIM(RTRIM(m.MASTER_TABLE)) = LTRIM(RTRIM(t.T_ID))
-                OR LTRIM(RTRIM(m.DETAIL_TABLE)) = LTRIM(RTRIM(t.T_ID))
+                OR EXISTS (SELECT 1 FROM dbo.MODULE_DETAIL_TABLES d WITH (NOLOCK)
+                           WHERE d.M_IDX = m.M_IDX AND LTRIM(RTRIM(d.T_ID)) = LTRIM(RTRIM(t.T_ID)))
             WHERE t.T_ID LIKE @Like OR t.T_DESC LIKE @Like
             UNION ALL
             SELECT N'field', m.M_IDX, LTRIM(RTRIM(m.M_DESC)),
@@ -117,7 +118,8 @@ public sealed class MetadataSearchGateway(
             FROM dbo.FIELDS f WITH (NOLOCK)
             INNER JOIN dbo.MODULES m WITH (NOLOCK)
                 ON LTRIM(RTRIM(m.MASTER_TABLE)) = LTRIM(RTRIM(f.T_ID))
-                OR LTRIM(RTRIM(m.DETAIL_TABLE)) = LTRIM(RTRIM(f.T_ID))
+                OR EXISTS (SELECT 1 FROM dbo.MODULE_DETAIL_TABLES d WITH (NOLOCK)
+                           WHERE d.M_IDX = m.M_IDX AND LTRIM(RTRIM(d.T_ID)) = LTRIM(RTRIM(f.T_ID)))
             WHERE f.F_ID LIKE @Like OR f.F_DESC LIKE @Like
             UNION ALL
             SELECT N'action', m.M_IDX, LTRIM(RTRIM(m.M_DESC)),

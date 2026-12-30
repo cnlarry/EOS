@@ -146,13 +146,15 @@ internal sealed class GenerateAdjustmentHandler(
             .Where(field => !field.IsVirtual)
             .Select(field => field.Key)
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var targetDetailTable = targetDefinition.DetailTables?.FirstOrDefault()?.TableId ?? targetDefinition.DetailTable;
+        var targetDetailRows = differences
+            .Select(row => (IReadOnlyDictionary<string, string?>)row.Values
+                .Where(pair => allowedDetailKeys.Contains(pair.Key))
+                .ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.OrdinalIgnoreCase))
+            .ToList();
         var request = new SaveRecordRequest(
             BuildTargetMasterValues(state, differences),
-            differences
-                .Select(row => (IReadOnlyDictionary<string, string?>)row.Values
-                    .Where(pair => allowedDetailKeys.Contains(pair.Key))
-                    .ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.OrdinalIgnoreCase))
-                .ToList());
+            targetDetailTable is null ? null : [new DetailTableSaveRequest(targetDetailTable, targetDetailRows)]);
         // 统一创建路径自带事务与连接（单号/归属/校验/审计/效果链一并生效）。
         var created = await commandHandler.CreateRecordAsync(
             targetDefinition, targetForm, request, context.Executor,

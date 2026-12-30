@@ -27,6 +27,7 @@ import { ApiError } from '../../types/api'
 const summaryNumber=new Intl.NumberFormat('zh-CN',{maximumFractionDigits:4})
 import { useAuth } from '../auth/authContext'
 import { alignClass, formatFieldValue } from './fieldFormat'
+import { ErpDetailTabsHeader } from '../../components/common/ErpDetailTabs'
 import { FieldBrowseLink } from './FieldBrowseLink'
 import { pairDisplayLines, pairFields, pairHeaderLabel } from './listPairing'
 import { useOpenWorkbenchForm } from './formOpenMode'
@@ -35,7 +36,9 @@ import { readListState, writeListState } from './listStateUrl'
 import { reportListFilters, reportSelection } from '../assistant/situationSource'
 
 interface Field { key:string; label:string; dataType:string; width:number; align:string|null; isPrimaryKey:boolean; isQueryable:boolean; headerAlign:string; format:string|null; browseUrl:string|null; browseModuleId:number|null; browseKeyFields:string[]|null; isVirtual?:boolean; cellGroup?:string|null; cellRole?:number; cellTitle?:string|null }
-interface Definition { moduleId:number; title:string; masterTable:string; detailTable?:string; masterFields:Field[]; detailFields:Field[]; hasAdd:boolean; hasEdit:boolean; masterPkOrder:string[]; hasWorkflow:boolean; ifCopy:boolean; searchMaster:boolean; searchDetail:boolean; buttons:{action:string}[]|null; canDelete?:boolean; /** 统一表单打开方式（本页签/新页签/弹窗）+ 弹窗尺寸，见 formOpenMode.ts */ formOpenMode?:string|null; formDialogWidth?:number|null; formDialogHeight?:number|null }
+/** 一张明细表的列表元数据（多明细表模型：MODULE_DETAIL_TABLES） */
+interface DetailTableMeta { tableId:string; title?:string|null; displayTitle?:string; sortNo?:number; fields:Field[] }
+interface Definition { moduleId:number; title:string; masterTable:string; detailTable?:string; masterFields:Field[]; detailFields:Field[]; detailTables?:DetailTableMeta[]; hasAdd:boolean; hasEdit:boolean; masterPkOrder:string[]; hasWorkflow:boolean; ifCopy:boolean; searchMaster:boolean; searchDetail:boolean; buttons:{action:string}[]|null; canDelete?:boolean; /** 统一表单打开方式（本页签/新页签/弹窗）+ 弹窗尺寸，见 formOpenMode.ts */ formOpenMode?:string|null; formDialogWidth?:number|null; formDialogHeight?:number|null }
 interface DataResponse { items:Record<string,unknown>[]; total:number; page:number; pageSize:number }
 interface NavigationGroupDef { groupId:number; description:string; available:boolean }
 interface ColumnSetting { key:string; label:string; isVisible:boolean; order:number }
@@ -144,7 +147,21 @@ export function DocumentWorkbenchPage({ underlay = false }: { underlay?: boolean
   const pageSize=50
   // 网格渲染全部显示列：服务端下发的集合即用户选择列，截断会让选择列与网格不一致
   const master=useMemo(()=>applyFieldOrder(uniqueFields(definition.data?.masterFields??[]),columnOrderDraft.master),[definition.data,columnOrderDraft.master])
-  const detail=useMemo(()=>applyFieldOrder(uniqueFields(definition.data?.detailFields??[]),columnOrderDraft.detail),[definition.data,columnOrderDraft.detail])
+  // 明细表清单：多明细表模型优先 detailTables；旧服务端只给单明细旧字段时合成首表
+  const detailTables=useMemo<DetailTableMeta[]>(()=>{
+    if(!definition.data)return []
+    if(definition.data.detailTables&&definition.data.detailTables.length>0)return definition.data.detailTables
+    if(definition.data.detailTable)return [{tableId:definition.data.detailTable,displayTitle:definition.data.detailTable,fields:definition.data.detailFields??[]}]
+    return []
+  },[definition.data])
+  const [activeDetailTableId,setActiveDetailTableId]=useState<string|null>(null)
+  const activeDetail=useMemo(()=>detailTables.find(table=>table.tableId===activeDetailTableId)??detailTables[0]??null,[detailTables,activeDetailTableId])
+  const activeDetailId=activeDetail?.tableId??null
+  const detail=useMemo(()=>{
+    const fields=activeDetail?.fields??definition.data?.detailFields??[]
+    // 列序草稿单明细沿用；多明细各自列序暂直接取服务端定义顺序
+    return detailTables.length<=1?applyFieldOrder(uniqueFields(fields),columnOrderDraft.detail):uniqueFields(fields)
+  },[activeDetail,definition.data,columnOrderDraft.detail,detailTables.length])
   const allowedMasterKeys=useMemo(()=>new Set(master.map(field=>field.key.toLowerCase())),[master])
   const safeSort=useMemo(()=>sort.filter(item=>allowedMasterKeys.has(item.id.toLowerCase())),[sort,allowedMasterKeys])
   const safeConditions=useMemo(()=>appliedConditions.filter(item=>allowedMasterKeys.has(item.field.toLowerCase())),[appliedConditions,allowedMasterKeys])
@@ -285,7 +302,7 @@ export function DocumentWorkbenchPage({ underlay = false }: { underlay?: boolean
     checkboxSelectColumn<Record<string,unknown>>(),
     ...buildListColumns(master,definition.data?.masterTable ?? '',false),
   ],[master,hasPermission,moduleId,openTab,definition.data?.masterTable,roleOf])
-  const detailColumns=useMemo<ColumnDef<Record<string,unknown>,unknown>[]>(()=>buildListColumns(detail,definition.data?.detailTable ?? '',true),[detail,hasPermission,moduleId,openTab,definition.data?.detailTable,roleOf])
+  const detailColumns=useMemo<ColumnDef<Record<string,unknown>,unknown>[]>(()=>buildListColumns(detail,activeDetailId ?? '',true),[detail,hasPermission,moduleId,openTab,activeDetailId,roleOf])
 
   const rowSelection=useMemo<RowSelectionState>(()=>Object.fromEntries(Object.keys(selected).map(key=>[key,true])),[selected])
 
@@ -334,7 +351,7 @@ export function DocumentWorkbenchPage({ underlay = false }: { underlay?: boolean
     return fallback?formatFieldValue(active[fallback.key],fallback.dataType,fallback.format):''
   },[active,definition.data])
   const keys=useMemo(()=>(definition.data?.masterPkOrder??[]).reduce<Record<string,string>>((result,column)=>{if(active?.[column]!=null)result[column]=String(active[column]);return result},{}),[active,definition.data?.masterPkOrder])
-  const details=useQuery({queryKey:['workbench',moduleId,'details',keys,detailSort],queryFn:()=>apiClient.get<DataResponse>(`/document-workbench/${moduleId}/details`,{query:{...keys,sortField:detailSort?.field,sortDirection:detailSort?.direction}}),enabled:Boolean(active&&definition.data?.detailTable),placeholderData:keepPreviousData})
+  const details=useQuery({queryKey:['workbench',moduleId,'details',keys,detailSort,activeDetailId],queryFn:()=>apiClient.get<DataResponse>(`/document-workbench/${moduleId}/details`,{query:{...keys,tableId:activeDetailId??undefined,sortField:detailSort?.field,sortDirection:detailSort?.direction}}),enabled:Boolean(active&&activeDetailId),placeholderData:keepPreviousData})
   // 列宽是操作习惯：写个人层（SYS_USER_COLUMN.F_WIDTH，与"选择列"同一批行），有模块浏览权即可；字段元数据里的宽度是所有人的
   // 默认值，只在字段设置面改，不随拖拽变动。
   // 列宽写回走统一队列（与查询中心共用 `useColumnWidthSaver`；多槽串行，自适应列宽一次入队多列也不会丢）
@@ -501,7 +518,7 @@ export function DocumentWorkbenchPage({ underlay = false }: { underlay?: boolean
   const exportButton=<Button size="sm" className="erp-command-icon-btn" icon={<IconFileExport size={16}/>} loading={exporting} disabled={exportDisabled} title={exportLabel?`导出所选 (${exportLabel})`:'导出（请先选择要导出的行）'} aria-label={exportLabel?`导出所选 (${exportLabel})`:'导出'} onClick={()=>void handleExport('csv')}/>
   const recordsError=records.error instanceof ApiError?records.error.body.message:'发生未知错误，请稍后重试。'
 
-  return <div className={`erp-base-page erp-page-fill erp-workbench-page${definition.data.detailTable?'':' erp-workbench-single'}`}>
+  return <div className={`erp-base-page erp-page-fill erp-workbench-page${detailTables.length>0?'':' erp-workbench-single'}`}>
     <ErpListGrid
       ariaLabel="单据列表查询与操作"
       listId={`workbench-${moduleId}-master`}
@@ -613,14 +630,18 @@ export function DocumentWorkbenchPage({ underlay = false }: { underlay?: boolean
         loadingMore:records.isFetchingNextPage,
       }}
     />
-    {definition.data.detailTable&&<>
+    {detailTables.length>0&&<>
       <ErpSplitHandle split={split} />
       <section className="card erp-detail-card" style={split.bottomStyle}>
-      <div className="card-header erp-card-toolbar">
-        <span className="small fw-semibold text-secondary text-nowrap">明细</span>
+      <ErpDetailTabsHeader
+        tabs={detailTables.map(table=>({key:table.tableId,label:table.displayTitle||table.title||table.tableId}))}
+        activeKey={activeDetailId}
+        onChange={tableId=>{setActiveDetailTableId(tableId);setDetailSort(null)}}
+        leading={<span className="erp-detail-tabs-single">明细</span>}
+      >
         {active&&masterDescribe?(<div className="small text-truncate" title={masterDescribe}>{masterDescribe}</div>):(<span className="small text-secondary text-nowrap">选择主表行查看明细</span>)}
         {details.isFetching&&<span className="small text-secondary ms-auto text-nowrap">正在加载明细…</span>}
-      </div>
+      </ErpDetailTabsHeader>
       {details.isError?<div className="alert alert-danger d-flex align-items-center justify-content-between m-2 mb-0"><span>明细数据加载失败。</span><button type="button" className="btn btn-danger btn-sm" onClick={()=>void details.refetch()}>重新加载</button></div>:<ErpListGrid
         plain
         listId={`workbench-${moduleId}-detail`}

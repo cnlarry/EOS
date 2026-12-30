@@ -148,7 +148,8 @@ public sealed class WorkbenchScopeFilter(ApiMetrics metrics)
         string detailTable,
         IReadOnlyList<string> keyColumns,
         ICollection<string> predicates,
-        SqlCommand command)
+        SqlCommand command,
+        IReadOnlyList<string>? detailForeignKeyColumns = null)
     {
         if (keyColumns.Count == 0)
         {
@@ -165,7 +166,13 @@ public sealed class WorkbenchScopeFilter(ApiMetrics metrics)
             return;
         }
 
-        var keyJoin = string.Join(" AND ", keyColumns.Select(pk => $"[{pk}]=dbo.[{detailTable}].[{pk}]"));
+        var keyJoin = string.Join(" AND ", keyColumns.Select((pk, index) =>
+        {
+            var detailColumn = detailForeignKeyColumns is not null && index < detailForeignKeyColumns.Count
+                ? detailForeignKeyColumns[index]
+                : pk;
+            return $"[{pk}]=dbo.[{detailTable}].[{detailColumn}]";
+        }));
         predicates.Add(
             $"EXISTS (SELECT 1 FROM dbo.[{definition.MasterTable}] WITH (NOLOCK) " +
             $"WHERE {keyJoin} AND ({string.Join(" AND ", scopePredicates)}))");

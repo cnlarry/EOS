@@ -77,7 +77,8 @@ public sealed class WorkbenchDirtyMarker(DbConnectionFactory connections)
                 FROM dbo.MODULES m
                 INNER JOIN dbo.V_MODULE_NODE n ON n.M_IDX=m.M_IDX AND n.NODE_KIND=N'WORKBENCH'
                 WHERE LTRIM(RTRIM(ISNULL(m.MASTER_TABLE,''))) = @Table
-                   OR LTRIM(RTRIM(ISNULL(m.DETAIL_TABLE,''))) = @Table
+                   OR EXISTS (SELECT 1 FROM dbo.MODULE_DETAIL_TABLES d
+                              WHERE d.M_IDX = m.M_IDX AND LTRIM(RTRIM(ISNULL(d.T_ID,''))) = @Table)
             ) AS s ON t.M_IDX = s.M_IDX
             WHEN MATCHED THEN UPDATE SET DIRTY_TAG=1, MODIFIED_BY=@UpdatedBy, MODIFIED_TIME=SYSDATETIME()
             WHEN NOT MATCHED THEN INSERT (M_IDX, DIRTY_TAG, MODIFIED_BY, MODIFIED_TIME)

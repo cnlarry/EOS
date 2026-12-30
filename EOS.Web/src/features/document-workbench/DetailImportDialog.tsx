@@ -8,13 +8,15 @@ import type { ImportDefinitionInfo, ImportFileData, ImportRunRequest, ImportRunR
 interface Props {
   moduleId: string
   mode: 'new' | 'edit'
+  /** 目标明细表（MODULE_DETAIL_TABLES.T_ID）；缺省由服务端取第一张启用导入的明细表 */
+  tableId?: string | null
   masterValues: Record<string, string>
   onClose: () => void
   onImport: (rows: Record<string, string>[]) => void
 }
 
 /** 明细导入：只校验不写库，把通过的行追加到当前明细网格，最终随统一表单保存。 */
-export function DetailImportDialog({ moduleId, mode, masterValues, onClose, onImport }: Props) {
+export function DetailImportDialog({ moduleId, mode, tableId, masterValues, onClose, onImport }: Props) {
   const [definition, setDefinition] = useState<ImportDefinitionInfo | null>(null)
   const [fileData, setFileData] = useState<ImportFileData | null>(null)
   const [mapping, setMapping] = useState<(string | null)[]>([])
@@ -24,12 +26,14 @@ export function DetailImportDialog({ moduleId, mode, masterValues, onClose, onIm
 
   useEffect(() => {
     let cancelled = false
-    apiClient.get<ImportDefinitionInfo>(`/document-workbench/${moduleId}/detail-import/definition`, { query: { mode } })
+    apiClient.get<ImportDefinitionInfo>(`/document-workbench/${moduleId}/detail-import/definition`, {
+      query: tableId ? { mode, tableId } : { mode },
+    })
       .then(data => { if (!cancelled) setDefinition(data) })
       .catch(reason => { if (!cancelled) setError(describeApiError(reason, '明细导入定义加载失败。')) })
       .finally(() => { if (!cancelled) setBusy(null) })
     return () => { cancelled = true }
-  }, [moduleId, mode])
+  }, [moduleId, mode, tableId])
 
   const upload = async (file: File) => {
     setBusy('parse')
@@ -39,8 +43,10 @@ export function DetailImportDialog({ moduleId, mode, masterValues, onClose, onIm
     try {
       const form = new FormData()
       form.append('file', file)
+      const parseQuery = new URLSearchParams({ mode })
+      if (tableId) parseQuery.set('tableId', tableId)
       const data = await apiClient.postForm<ImportFileData>(
-        `/document-workbench/${moduleId}/detail-import/parse?mode=${mode}`, form)
+        `/document-workbench/${moduleId}/detail-import/parse?${parseQuery.toString()}`, form)
       setFileData(data)
       const fields = definition?.fields ?? []
       setMapping(data.columns.map(column => {
@@ -74,7 +80,7 @@ export function DetailImportDialog({ moduleId, mode, masterValues, onClose, onIm
       }
       const outcome = await apiClient.post<ImportRunResult>(
         `/document-workbench/${moduleId}/detail-import/validate?mode=${mode}`,
-        { ...request, masterValues })
+        { ...request, masterValues, tableId: definition.tableId ?? tableId ?? undefined })
       setResult(outcome)
     } catch (reason) {
       setResult(null)

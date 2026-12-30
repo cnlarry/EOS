@@ -29,7 +29,9 @@ public sealed record FormLayoutDesignState(
     /// 它们**不参与版式**，设计器只在画布下方画一块固定区预览。
     /// 只下发给设计者可见的字段（成本/保密/字段级权限过滤与运行态同口径）。
     /// </summary>
-    IReadOnlyList<FormLayoutSystemField>? SystemFields = null);
+    IReadOnlyList<FormLayoutSystemField>? SystemFields = null,
+    /// <summary>全部明细表的版式设计态（按 MODULE_DETAIL_TABLES 顺序）；<see cref="Detail"/> 为首表投影。</summary>
+    IReadOnlyList<FormLayoutTableDesign>? DetailTables = null);
 
 /// <summary>设计态固定区字段：只用于画布预览，不进入版式行/字段池。</summary>
 public sealed record FormLayoutSystemField(string Key, string Label, string DataType, string? DisplayFormat = null);
@@ -97,7 +99,9 @@ public sealed record FormLayoutSaveRequest(
     IReadOnlyList<FormDetailLayoutRowInput>? Detail,
     string? OpenMode = null,
     int? DialogWidth = null,
-    int? DialogHeight = null);
+    int? DialogHeight = null,
+    /// <summary>多明细按表提交版式行；提供时优先于旧字段 <see cref="Detail"/>。</summary>
+    IReadOnlyList<FormDetailTableLayoutInput>? DetailTables = null);
 
 /// <summary>
 /// 页签输入：<paramref name="Columns"/> = 该页签的布局列数（1..4）；null = 按兜底 4 列落库
@@ -120,6 +124,9 @@ public sealed record FormLayoutRowInput(
 public sealed record FormDetailLayoutRowInput(
     string Key, bool Hidden = false,
     string? CellGroup = null, int CellRole = 0, string? CellTitle = null);
+
+/// <summary>一张明细表的版式行提交（tableId 必须属于该模块的明细表）。</summary>
+public sealed record FormDetailTableLayoutInput(string TableId, IReadOnlyList<FormDetailLayoutRowInput> Rows);
 
 /// <summary>重置请求：只带乐观锁基准与幂等键（重置 = 删除该模块两表全部行，回到推导）。</summary>
 public sealed record FormLayoutResetRequest(string? BaseUpdatedAt, string? IdempotencyKey);
