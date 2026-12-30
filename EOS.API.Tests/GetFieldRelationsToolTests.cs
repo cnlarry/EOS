@@ -1,4 +1,5 @@
 using System.Text.Json;
+using EOS.API.Data;
 using EOS.API.Features.Assistant.Metrics;
 using EOS.API.Features.Assistant.Tools;
 using EOS.API.Models;
@@ -169,23 +170,84 @@ public sealed class FieldRelationRegistryTests
                 "真库完整性测试需要 MSSQL_ERP_CONN；未配置即失败（无连接跳过≠已验证）。");
         await using var connection = new Microsoft.Data.SqlClient.SqlConnection(connectionString);
         await connection.OpenAsync();
-        const string sql = """
-            SELECT r.FROM_TABLE, r.FROM_COLUMN, r.TO_TABLE, r.TO_COLUMN,
-               CASE WHEN EXISTS (SELECT 1 FROM sys.objects o WHERE o.name = r.FROM_TABLE AND o.type IN ('U','V')) THEN 1 ELSE 0 END AS FT,
-               CASE WHEN EXISTS (SELECT 1 FROM sys.columns c WHERE c.object_id = OBJECT_ID('dbo.' + r.FROM_TABLE) AND c.name = r.FROM_COLUMN) THEN 1 ELSE 0 END AS FC,
-               CASE WHEN EXISTS (SELECT 1 FROM sys.objects o WHERE o.name = r.TO_TABLE AND o.type IN ('U','V')) THEN 1 ELSE 0 END AS TT,
-               CASE WHEN EXISTS (SELECT 1 FROM sys.columns c WHERE c.object_id = OBJECT_ID('dbo.' + r.TO_TABLE) AND c.name = r.TO_COLUMN) THEN 1 ELSE 0 END AS TC
-            FROM dbo.FIELD_RELATION r;
-            """;
-        await using var command = new Microsoft.Data.SqlClient.SqlCommand(sql, connection);
-        var ghosts = new List<string>();
-        await using var reader = await command.ExecuteReaderAsync();
-        while (await reader.ReadAsync())
+
+        var physical = new Dictionary<string, HashSet<string>>(StringComparer.OrdinalIgnoreCase);
+        await using (var colCommand = new Microsoft.Data.SqlClient.SqlCommand("""
+            SELECT o.name, c.name
+            FROM sys.columns c
+            JOIN sys.objects o ON c.object_id = o.object_id AND o.type IN ('U','V')
+            JOIN sys.schemas s ON o.schema_id = s.schema_id
+            WHERE s.name = N'dbo';
+            """, connection))
+        await using (var reader = await colCommand.ExecuteReaderAsync())
         {
-            if (reader.GetInt32(4) == 0 || reader.GetInt32(5) == 0
-                || reader.GetInt32(6) == 0 || reader.GetInt32(7) == 0)
+            while (await reader.ReadAsync())
             {
-                ghosts.Add($"{reader.GetString(0)}.{reader.GetString(1)} -> {reader.GetString(2)}.{reader.GetString(3)}");
+                if (!physical.TryGetValue(reader.GetString(0), out var cols))
+                {
+                    cols = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                    physical[reader.GetString(0)] = cols;
+                }
+                cols.Add(reader.GetString(1));
+            }
+        }
+
+        var virtualFields = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        await using (var fieldCommand = new Microsoft.Data.SqlClient.SqlCommand(
+            "SELECT LTRIM(RTRIM(T_ID)), LTRIM(RTRIM(F_ID)) FROM dbo.FIELDS WITH (NOLOCK) WHERE COALESCE(IS_VIRTUAL,0)=1;", connection))
+        await using (var reader = await fieldCommand.ExecuteReaderAsync())
+        {
+            while (await reader.ReadAsync())
+                virtualFields.Add($"{reader.GetString(0)}.{reader.GetString(1)}");
+        }
+
+        var relations = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        await using (var relCommand = new Microsoft.Data.SqlClient.SqlCommand(
+            "SELECT LTRIM(RTRIM(T_ID)), ISNULL(QUERY_RELATION,N'') FROM dbo.TABLES WITH (NOLOCK);", connection))
+        await using (var reader = await relCommand.ExecuteReaderAsync())
+        {
+            while (await reader.ReadAsync()) relations[reader.GetString(0)] = reader.GetString(1);
+        }
+
+        var ghosts = new List<string>();
+        await using (var command = new Microsoft.Data.SqlClient.SqlCommand("""
+            SELECT LTRIM(RTRIM(FROM_TABLE)), LTRIM(RTRIM(FROM_COLUMN)),
+                   LTRIM(RTRIM(TO_TABLE)), LTRIM(RTRIM(TO_COLUMN)),
+                   ISNULL(RELATION_KIND, N'READ')
+            FROM dbo.FIELD_RELATION;
+            """, connection))
+        await using (var reader = await command.ExecuteReaderAsync())
+        {
+            while (await reader.ReadAsync())
+            {
+                var fromTable = reader.GetString(0);
+                var fromColumn = reader.GetString(1);
+                var toTable = reader.GetString(2);
+                var toColumn = reader.GetString(3);
+                var kind = reader.GetString(4);
+                var label = $"{kind} {fromTable}.{fromColumn} -> {toTable}.{toColumn}";
+                if (kind.Equals("DISPLAY", StringComparison.OrdinalIgnoreCase))
+                {
+                    if (!virtualFields.Contains($"{fromTable}.{fromColumn}"))
+                    {
+                        ghosts.Add($"{label}（FROM 不是已登记的虚拟字段）");
+                        continue;
+                    }
+                    if (!relations.TryGetValue(fromTable, out var relation)
+                        || !VirtualExpressionParser.TryParseRelation(relation, fromTable, out var joins, out _)
+                        || !VirtualExpressionParser.TryResolveJoin(joins, toTable, out var join)
+                        || !physical.TryGetValue(join.Table, out var joinColumns)
+                        || !joinColumns.Contains(toColumn))
+                    {
+                        ghosts.Add($"{label}（来源关系/列无法解析）");
+                    }
+                    continue;
+                }
+                if (!physical.TryGetValue(fromTable, out var fromColumns) || !fromColumns.Contains(fromColumn)
+                    || !physical.TryGetValue(toTable, out var toColumns) || !toColumns.Contains(toColumn))
+                {
+                    ghosts.Add(label);
+                }
             }
         }
         Assert.True(ghosts.Count == 0, "存在幽灵关联（表或列不存在）：" + string.Join("; ", ghosts));

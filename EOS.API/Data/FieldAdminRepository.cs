@@ -2,6 +2,7 @@ using System.Data;
 using System.Globalization;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using EOS.API.Data.Metadata;
 using EOS.API.Data.Query;
 using EOS.API.Models;
 using Microsoft.Data.SqlClient;
@@ -862,18 +863,18 @@ public sealed class FieldAdminRepository(
             WHERE s.name=N'dbo' AND o.name=@TableId
             ORDER BY c.column_id;
             """;
-        const string virtualSql = """
+        var virtualSql = """
             SELECT LTRIM(RTRIM(f.F_ID)), COALESCE(NULLIF(LTRIM(RTRIM(f.F_TYPE)),''),'nvarchar'),
                    LTRIM(RTRIM(COALESCE(f.F_DESC,''))), CAST(1 AS bit) AS IS_VIRTUAL
             FROM dbo.FIELDS f WITH (NOLOCK)
             WHERE f.T_ID=@TableId AND COALESCE(f.IS_VIRTUAL,0)=1
-              AND LTRIM(RTRIM(ISNULL(f.VIRTUAL_EXP,'')))<>''
+              AND (LTRIM(RTRIM(ISNULL(f.VIRTUAL_EXP,'')))<>'' OR /*DISPLAY_RELATION_EXISTS*/)
               AND NOT EXISTS (SELECT 1 FROM sys.columns c
                               JOIN sys.objects o ON c.object_id=o.object_id AND o.type IN ('U','V')
                               JOIN sys.schemas s ON o.schema_id=s.schema_id
                               WHERE s.name=N'dbo' AND o.name=@TableId AND c.name=f.F_ID)
             ORDER BY f.F_ID;
-            """;
+            """.Replace("/*DISPLAY_RELATION_EXISTS*/", FieldDisplayRelation.ExistsSql);
         await using var connection = CreateConnection();
         await connection.OpenAsync(token);
         var result = new List<FieldAdminColumn>();

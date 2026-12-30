@@ -3,6 +3,7 @@ using System.Text.Json;
 using System.Text.RegularExpressions;
 using EOS.API.Data.DocumentActions;
 using EOS.API.Data.Effects;
+using EOS.API.Data.Metadata;
 using EOS.API.Data.Workbench;
 using EOS.API.Models;
 using Microsoft.Data.SqlClient;
@@ -599,12 +600,14 @@ public sealed class WorkbenchDefinitionValidator(
 
     private static async Task<IReadOnlyList<WorkbenchField>> ReadVirtualFieldsAsync(SqlConnection connection, string table, CancellationToken token)
     {
-        const string sql = """
-            SELECT LTRIM(RTRIM(f.F_ID)),LTRIM(RTRIM(ISNULL(f.VIRTUAL_EXP,'')))
+        var sql = """
+            SELECT LTRIM(RTRIM(f.F_ID)),/*EFFECTIVE_VIRTUAL_EXP*/
             FROM dbo.FIELDS f WITH (NOLOCK)
+            /*DISPLAY_RELATION_APPLY*/
             WHERE f.T_ID=@Table AND COALESCE(f.IS_VIRTUAL,0)=1
-              AND LTRIM(RTRIM(ISNULL(f.VIRTUAL_EXP,'')))<>'';
-            """;
+              AND (LTRIM(RTRIM(ISNULL(f.VIRTUAL_EXP,'')))<>'' OR dr.TO_TABLE IS NOT NULL);
+            """.Replace("/*DISPLAY_RELATION_APPLY*/",FieldDisplayRelation.OuterApplySql)
+               .Replace("/*EFFECTIVE_VIRTUAL_EXP*/",FieldDisplayRelation.EffectiveExpressionSql);
         await using var command = new SqlCommand(sql, connection);
         command.Parameters.Add("@Table", SqlDbType.NVarChar, 100).Value = table;
         await using var reader = await command.ExecuteReaderAsync(token);

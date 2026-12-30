@@ -1,4 +1,5 @@
 using EOS.API.Data.Forms;
+using EOS.API.Data.Metadata;
 using EOS.API.Data.Workbench;
 using EOS.API.Models;
 using EOS.API.Telemetry;
@@ -937,15 +938,16 @@ public sealed class WorkbenchDefinitionBuilder(
     /// </summary>
     private static async Task<IReadOnlyList<WorkbenchField>> ReadFields(SqlConnection connection,string userId,string masterTable,string targetTable,bool canViewCost,bool canViewSecrecy,IReadOnlySet<string> deniedFields,CancellationToken token,bool orderByPhysicalColumns=false,int moduleId=0)
     {
-        const string sql="""
+        var sql="""
             WITH UserFields AS (
               SELECT LTRIM(RTRIM(F_ID)) F_ID,F_IDX,F_WIDTH FROM dbo.SYS_USER_COLUMN WITH (NOLOCK)
               WHERE USER_ID=@UserId AND T_ID=@MasterTable AND T_ID_R=@TargetTable
             ), HasConfig AS (SELECT CASE WHEN EXISTS(SELECT 1 FROM UserFields) THEN 1 ELSE 0 END Value)
             SELECT f.F_ID,COALESCE(NULLIF(NULLIF(NULLIF(LTRIM(RTRIM(f.F_DESC)),''),'NULL'),'&nbsp;'),LTRIM(RTRIM(f.F_ID))),COALESCE(f.F_TYPE,'nvarchar'),
-                   COALESCE(u.F_WIDTH,f.DISPLAY_LENGTH,100),NULLIF(LTRIM(RTRIM(f.ITEM_ALIGN)),''),CAST(CASE WHEN EXISTS(SELECT 1 FROM sys.indexes i2 JOIN sys.index_columns ic2 ON i2.object_id=ic2.object_id AND i2.index_id=ic2.index_id JOIN sys.columns c2 ON ic2.object_id=c2.object_id AND ic2.column_id=c2.column_id JOIN sys.tables t3 ON i2.object_id=t3.object_id JOIN sys.schemas s3 ON t3.schema_id=s3.schema_id WHERE s3.name=N'dbo' AND t3.name=@TargetTable AND i2.is_primary_key=1 AND c2.name=f.F_ID) THEN 1 ELSE 0 END AS bit),CAST(COALESCE(f.IS_QUERY,1) AS bit),CAST(COALESCE(f.IS_COST,0) AS bit),CAST(COALESCE(f.IS_SECRECY,0) AS bit),COALESCE(NULLIF(f.HEADER_ALIGN,''),'center'),f.DISPLAY_FORMAT,f.BROWSE_URL,f.BROWSE_M_IDX,CAST(COALESCE(f.IS_VIRTUAL,0) AS bit),f.VIRTUAL_EXP,f.CONVERT_FUNCTION,
+                   COALESCE(u.F_WIDTH,f.DISPLAY_LENGTH,100),NULLIF(LTRIM(RTRIM(f.ITEM_ALIGN)),''),CAST(CASE WHEN EXISTS(SELECT 1 FROM sys.indexes i2 JOIN sys.index_columns ic2 ON i2.object_id=ic2.object_id AND i2.index_id=ic2.index_id JOIN sys.columns c2 ON ic2.object_id=c2.object_id AND ic2.column_id=c2.column_id JOIN sys.tables t3 ON i2.object_id=t3.object_id JOIN sys.schemas s3 ON t3.schema_id=s3.schema_id WHERE s3.name=N'dbo' AND t3.name=@TargetTable AND i2.is_primary_key=1 AND c2.name=f.F_ID) THEN 1 ELSE 0 END AS bit),CAST(COALESCE(f.IS_QUERY,1) AS bit),CAST(COALESCE(f.IS_COST,0) AS bit),CAST(COALESCE(f.IS_SECRECY,0) AS bit),COALESCE(NULLIF(f.HEADER_ALIGN,''),'center'),f.DISPLAY_FORMAT,f.BROWSE_URL,f.BROWSE_M_IDX,CAST(COALESCE(f.IS_VIRTUAL,0) AS bit),/*EFFECTIVE_VIRTUAL_EXP*/,f.CONVERT_FUNCTION,
                    l.CELL_GROUP,CAST(ISNULL(l.CELL_ROLE,0) AS int),l.CELL_TITLE
             FROM dbo.FIELDS f WITH (NOLOCK) CROSS JOIN HasConfig h LEFT JOIN UserFields u ON u.F_ID=f.F_ID
+            /*DISPLAY_RELATION_APPLY*/
             LEFT JOIN (SELECT LTRIM(RTRIM(F_ID)) AS F_ID,LTRIM(RTRIM(ISNULL(CELL_GROUP,''))) AS CELL_GROUP,CELL_ROLE,LTRIM(RTRIM(ISNULL(CELL_TITLE,''))) AS CELL_TITLE
                        FROM dbo.MODULE_FORM_LAYOUT WITH (NOLOCK)
                        WHERE M_IDX=@ModuleId AND LTRIM(RTRIM(T_ID))=@TargetTable) l ON l.F_ID=LTRIM(RTRIM(f.F_ID))
@@ -971,7 +973,8 @@ public sealed class WorkbenchDefinitionBuilder(
                      CASE WHEN @OrderByPhysicalColumns=1 THEN COALESCE(pc.column_id,9999)
                           ELSE COALESCE(u.F_IDX,COALESCE(f.VERIFY_INDEX,999)) END,
                      f.F_ID OPTION (OPTIMIZE FOR UNKNOWN);
-            """;
+            """.Replace("/*DISPLAY_RELATION_APPLY*/",FieldDisplayRelation.OuterApplySql)
+               .Replace("/*EFFECTIVE_VIRTUAL_EXP*/",FieldDisplayRelation.EffectiveExpressionSql);
         await using var command=new SqlCommand(sql,connection);command.Parameters.Add("@UserId",SqlDbType.NChar,10).Value=userId.Trim();command.Parameters.Add("@MasterTable",SqlDbType.VarChar,100).Value=masterTable;command.Parameters.Add("@TargetTable",SqlDbType.VarChar,100).Value=targetTable;command.Parameters.Add("@OrderByPhysicalColumns",SqlDbType.Bit).Value=orderByPhysicalColumns;command.Parameters.Add("@ModuleId",SqlDbType.Int).Value=moduleId;
         var fields=new List<WorkbenchField>();
         await using(var reader=await command.ExecuteReaderAsync(token))

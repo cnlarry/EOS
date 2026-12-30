@@ -1,4 +1,5 @@
 using EOS.API.Data;
+using EOS.API.Data.Metadata;
 using Xunit;
 
 namespace EOS.API.Tests;
@@ -136,5 +137,18 @@ public class RestrictedExpressionServiceTests
         Assert.Equal(ExpressionStructureModes.Raw,
             RestrictedExpressionService.ParseStructure(RestrictedExpressionKind.ConvertFunction, expression).Mode);
     }
-}
 
+    [Theory]
+    [InlineData("CLIENT.CLIENT_NAME", true)]
+    [InlineData("PRODUCT.PRO_NAME", true)]
+    [InlineData("QTY-FINISHED_SEND_QTY", false)]
+    [InlineData("CASE WHEN A.X=1 THEN 1 ELSE 0 END", false)]
+    [InlineData("ROUND(A.QTY,2)", false)]
+    [InlineData("'TW'", false)]
+    [InlineData("1", false)]
+    [InlineData("A.B; DROP TABLE X", false)]
+    public void DisplayReferenceClassification_OnlySingleReferenceIsDisplayType(string expression, bool expected)
+    {
+        Assert.Equal(expected, FieldDisplayRelation.IsSimpleReference(expression));
+    }
+}

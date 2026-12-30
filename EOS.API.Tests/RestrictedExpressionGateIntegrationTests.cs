@@ -1,6 +1,7 @@
 using System.Data;
 using System.Text.RegularExpressions;
 using EOS.API.Data;
+using EOS.API.Data.Metadata;
 using EOS.API.Models;
 using Microsoft.Data.SqlClient;
 using Microsoft.Extensions.Configuration;
@@ -152,6 +153,129 @@ public sealed class RestrictedExpressionGateIntegrationTests
         {
             await DeleteGateFieldRowAsync();
         }
+    }
+
+    [Fact]
+    public async Task DisplayTypeFreeExpression_NewOrChanged_Rejected()
+    {
+        if (ConnectionString.Value is null) return;
+        var target = await ReadVirtualFieldAsync();
+        Assert.NotNull(target);
+        var (table, field, _) = target!.Value;
+
+        // 提交一条与存量基线不同的显示型单引用：无论字段是否已迁移，都不允许以自由 VIRTUAL_EXP 落库
+        var validation = await _service.ValidateAsync(
+            RestrictedExpressionKind.VirtualExp, table, field, "CLIENT.CLIENT_NAME", CancellationToken.None);
+        Assert.False(validation.Ok);
+        Assert.Contains(validation.Errors, error =>
+            error.Contains("显示型跨表引用不再允许") || error.Contains("已配置结构化显示关系"));
+    }
+
+    [Fact]
+    public async Task ComputedExpression_NotBlockedByDisplayGuard()
+    {
+        if (ConnectionString.Value is null) return;
+        var target = await ReadVirtualFieldAsync();
+        Assert.NotNull(target);
+        var (table, field, _) = target!.Value;
+
+        var validation = await _service.ValidateAsync(
+            RestrictedExpressionKind.VirtualExp, table, field, "'TW'", CancellationToken.None);
+        Assert.DoesNotContain(validation.Errors, error => error.Contains("显示型跨表引用不再允许"));
+        Assert.True(validation.Ok, string.Join("；", validation.Errors));
+    }
+
+    [Fact]
+    public async Task LegacyBaselineDisplayReference_UnchangedExpressionStillAllowed()
+    {
+        if (ConnectionString.Value is null) return;
+        if (!await TableExistsAsync("FIELD_VIRTUAL_EXP_BASELINE")) return;
+        var sample = await ReadLegacyBaselineSampleAsync();
+        if (sample is null) return;
+        var (table, field, expression) = sample.Value;
+
+        var validation = await _service.ValidateAsync(
+            RestrictedExpressionKind.VirtualExp, table, field, expression, CancellationToken.None);
+        Assert.DoesNotContain(validation.Errors, error => error.Contains("显示型跨表引用不再允许"));
+        Assert.True(validation.Ok, string.Join("；", validation.Errors));
+    }
+
+    [Fact]
+    public async Task StructuredDisplayRelations_RunThroughControlledResolver()
+    {
+        if (ConnectionString.Value is null) return;
+        if (!await TableExistsAsync("FIELD_RELATION")) return;
+        var sample = await ReadDisplayRelationSampleAsync();
+        if (sample is null) return;
+        var (table, field, toTable, toColumn) = sample.Value;
+
+        await using var connection = _connections.Create();
+        await connection.OpenAsync();
+        var resolver = new VirtualColumnResolver(connection);
+        var resolution = await resolver.ResolveAsync(
+            table,
+            [new WorkbenchField(field, field, "nvarchar", 100, null, false, IsVirtual: true, VirtualExpression: $"{toTable}.{toColumn}")],
+            CancellationToken.None);
+        Assert.Empty(resolution.UnresolvedKeys);
+        Assert.DoesNotContain(field, resolution.UnresolvedKeys, StringComparer.OrdinalIgnoreCase);
+    }
+
+    private async Task<bool> TableExistsAsync(string table)
+    {
+        await using var connection = _connections.Create();
+        await connection.OpenAsync();
+        await using var command = new SqlCommand(
+            "SELECT CASE WHEN OBJECT_ID(N'dbo.' + @Table, N'U') IS NULL THEN 0 ELSE 1 END;", connection);
+        command.Parameters.Add("@Table", SqlDbType.NVarChar, 128).Value = table;
+        return Convert.ToInt32(await command.ExecuteScalarAsync()) == 1;
+    }
+
+    private async Task<(string Table, string Field, string Expression)?> ReadLegacyBaselineSampleAsync()
+    {
+        const string sql = """
+            SELECT TOP 1 LTRIM(RTRIM(f.T_ID)), LTRIM(RTRIM(f.F_ID)), LTRIM(RTRIM(f.VIRTUAL_EXP))
+            FROM dbo.FIELDS f WITH (NOLOCK)
+            JOIN dbo.FIELD_VIRTUAL_EXP_BASELINE b WITH (NOLOCK)
+              ON b.T_ID = LTRIM(RTRIM(f.T_ID)) AND b.F_ID = LTRIM(RTRIM(f.F_ID))
+            WHERE COALESCE(f.IS_VIRTUAL,0)=1
+              AND UPPER(LTRIM(RTRIM(f.VIRTUAL_EXP))) = UPPER(LTRIM(RTRIM(b.VIRTUAL_EXP)))
+              AND LTRIM(RTRIM(f.VIRTUAL_EXP)) LIKE N'%.%'
+              AND CHARINDEX(N' ', LTRIM(RTRIM(f.VIRTUAL_EXP))) = 0
+              AND NOT EXISTS (SELECT 1 FROM dbo.FIELD_RELATION r WITH (NOLOCK)
+                              WHERE r.RELATION_KIND = N'DISPLAY'
+                                AND LTRIM(RTRIM(r.FROM_TABLE)) = LTRIM(RTRIM(f.T_ID))
+                                AND LTRIM(RTRIM(r.FROM_COLUMN)) = LTRIM(RTRIM(f.F_ID)))
+            ORDER BY f.T_ID, f.F_ID;
+            """;
+        await using var connection = _connections.Create();
+        await connection.OpenAsync();
+        await using var command = new SqlCommand(sql, connection);
+        await using var reader = await command.ExecuteReaderAsync();
+        return await reader.ReadAsync()
+            ? (reader.GetString(0), reader.GetString(1), reader.GetString(2))
+            : null;
+    }
+
+    private async Task<(string Table, string Field, string ToTable, string ToColumn)?> ReadDisplayRelationSampleAsync()
+    {
+        const string sql = """
+            SELECT TOP 1 LTRIM(RTRIM(r.FROM_TABLE)), LTRIM(RTRIM(r.FROM_COLUMN)),
+                   LTRIM(RTRIM(r.TO_TABLE)), LTRIM(RTRIM(r.TO_COLUMN))
+            FROM dbo.FIELD_RELATION r WITH (NOLOCK)
+            JOIN dbo.FIELDS f WITH (NOLOCK)
+              ON LTRIM(RTRIM(f.T_ID)) = LTRIM(RTRIM(r.FROM_TABLE))
+             AND LTRIM(RTRIM(f.F_ID)) = LTRIM(RTRIM(r.FROM_COLUMN))
+            WHERE r.RELATION_KIND = N'DISPLAY' AND COALESCE(f.IS_VIRTUAL,0)=1
+              AND LTRIM(RTRIM(ISNULL(f.VIRTUAL_EXP,N''))) = N''
+            ORDER BY r.FROM_TABLE, r.FROM_COLUMN;
+            """;
+        await using var connection = _connections.Create();
+        await connection.OpenAsync();
+        await using var command = new SqlCommand(sql, connection);
+        await using var reader = await command.ExecuteReaderAsync();
+        return await reader.ReadAsync()
+            ? (reader.GetString(0), reader.GetString(1), reader.GetString(2), reader.GetString(3))
+            : null;
     }
 
     private static FieldAdminInput FixtureInput(string? virtualExpression = null, string? convertFunction = null) =>

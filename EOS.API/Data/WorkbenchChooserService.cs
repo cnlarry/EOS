@@ -1,4 +1,5 @@
 using System.Data;
+using EOS.API.Data.Metadata;
 using EOS.API.Data.Query;
 using EOS.API.Models;
 using EOS.API.Telemetry;
@@ -472,10 +473,12 @@ public sealed class WorkbenchChooserService(
         var placeholders=string.Join(",",columns.Select((_,i)=>$"@C{i}"));
         var sql=$"""
             SELECT LTRIM(RTRIM(f.F_ID)),COALESCE(NULLIF(LTRIM(RTRIM(f.F_DESC)),''),LTRIM(RTRIM(f.F_ID))),
-                   COALESCE(NULLIF(LTRIM(RTRIM(f.F_TYPE)),''),'nvarchar'),LTRIM(RTRIM(ISNULL(f.VIRTUAL_EXP,'')))
+                   COALESCE(NULLIF(LTRIM(RTRIM(f.F_TYPE)),''),'nvarchar'),/*EFFECTIVE_VIRTUAL_EXP*/
             FROM dbo.FIELDS f WITH (NOLOCK)
+            /*DISPLAY_RELATION_APPLY*/
             WHERE f.T_ID=@Table AND COALESCE(f.IS_VIRTUAL,0)=1 AND f.F_ID IN ({placeholders});
-            """;
+            """.Replace("/*DISPLAY_RELATION_APPLY*/",FieldDisplayRelation.OuterApplySql)
+               .Replace("/*EFFECTIVE_VIRTUAL_EXP*/",FieldDisplayRelation.EffectiveExpressionSql);
         await using var command=new SqlCommand(sql,connection);
         command.Parameters.Add("@Table",SqlDbType.NVarChar,128).Value=table;
         for(var i=0;i<columns.Count;i++)command.Parameters.Add($"@C{i}",SqlDbType.NVarChar,128).Value=columns[i];
@@ -496,12 +499,15 @@ public sealed class WorkbenchChooserService(
     private static async Task<IReadOnlyList<WorkbenchField>> ReadAllTextVirtualFieldsAsync(
         SqlConnection connection,string table,CancellationToken token)
     {
-        const string sql="""
+        var sql="""
             SELECT LTRIM(RTRIM(f.F_ID)),COALESCE(NULLIF(LTRIM(RTRIM(f.F_DESC)),''),LTRIM(RTRIM(f.F_ID))),
-                   COALESCE(NULLIF(LTRIM(RTRIM(f.F_TYPE)),''),'nvarchar'),LTRIM(RTRIM(ISNULL(f.VIRTUAL_EXP,'')))
+                   COALESCE(NULLIF(LTRIM(RTRIM(f.F_TYPE)),''),'nvarchar'),/*EFFECTIVE_VIRTUAL_EXP*/
             FROM dbo.FIELDS f WITH (NOLOCK)
-            WHERE f.T_ID=@Table AND COALESCE(f.IS_VIRTUAL,0)=1 AND LTRIM(RTRIM(ISNULL(f.VIRTUAL_EXP,'')))<>'';
-            """;
+            /*DISPLAY_RELATION_APPLY*/
+            WHERE f.T_ID=@Table AND COALESCE(f.IS_VIRTUAL,0)=1
+              AND (LTRIM(RTRIM(ISNULL(f.VIRTUAL_EXP,'')))<>'' OR dr.TO_TABLE IS NOT NULL);
+            """.Replace("/*DISPLAY_RELATION_APPLY*/",FieldDisplayRelation.OuterApplySql)
+               .Replace("/*EFFECTIVE_VIRTUAL_EXP*/",FieldDisplayRelation.EffectiveExpressionSql);
         await using var command=new SqlCommand(sql,connection);
         command.Parameters.Add("@Table",SqlDbType.NVarChar,128).Value=table;
         var result=new List<WorkbenchField>();

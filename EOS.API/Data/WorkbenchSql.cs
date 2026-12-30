@@ -2,6 +2,7 @@ using System.Data;
 using System.Text.RegularExpressions;
 using Microsoft.Data.SqlClient;
 
+using EOS.API.Data.Metadata;
 using EOS.API.Models;
 
 namespace EOS.API.Data;
@@ -157,9 +158,10 @@ internal static class WorkbenchSql
               OR EXISTS (SELECT 1 FROM dbo.FIELDS f WITH (NOLOCK)
                          WHERE f.T_ID=@Table AND LTRIM(RTRIM(f.F_ID))=v.col
                            AND COALESCE(f.IS_VIRTUAL,0)=1
-                           AND LTRIM(RTRIM(ISNULL(f.VIRTUAL_EXP,'')))<>'')
+                           AND (LTRIM(RTRIM(ISNULL(f.VIRTUAL_EXP,'')))<>''
+                                OR /*DISPLAY_RELATION_EXISTS*/))
             );
-            """.Replace("{values}", values);
+            """.Replace("{values}", values).Replace("/*DISPLAY_RELATION_EXISTS*/", FieldDisplayRelation.ExistsSql);
         await using var command = new SqlCommand(sql, connection, transaction);
         command.Parameters.Add("@Table", SqlDbType.NVarChar, 128).Value = table;
         for (var i = 0; i < columns.Count; i++)

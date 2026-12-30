@@ -1,4 +1,5 @@
 using System.Data;
+using EOS.API.Data.Metadata;
 using Microsoft.Data.SqlClient;
 
 namespace EOS.API.Data;
@@ -109,6 +110,11 @@ public sealed class RestrictedExpressionService(DbConnectionFactory connections)
             case RestrictedExpressionKind.VirtualExp:
                 if (await EnsureVirtualFieldAsync(table, field, errors, hints, token))
                 {
+                    if (await RejectFreeDisplayReferenceAsync(table, field, value, errors, token))
+                    {
+                        // 显示型自由引用被拒：不再继续做语法/物理校验，直接返回可操作报错
+                        break;
+                    }
                     await ValidateVirtualExpAsync(table, value, errors, hints, token);
                 }
                 break;
@@ -122,6 +128,79 @@ public sealed class RestrictedExpressionService(DbConnectionFactory connections)
         return new(errors.Count == 0, errors, hints, version);
     }
 
+    /// <summary>
+    /// 写路径护栏：显示型跨表引用不再允许新增/修改自由 VIRTUAL_EXP。
+    /// 判据：单引用（表.列，与运行时单引用解析同源）且未命中迁移基线（存量原文豁免）。
+    /// 已配置结构化显示关系（FIELD_RELATION.RELATION_KIND='DISPLAY'）的字段禁止再写自由表达式。
+    /// 返回 true 表示本次请求已被拦下（错误已写入 errors）。
+    /// </summary>
+    private async Task<bool> RejectFreeDisplayReferenceAsync(
+        string table, string field, string expression, List<string> errors, CancellationToken token)
+    {
+        var tableName = table.Trim();
+        var fieldName = field.Trim();
+        await using var connection = connections.Create();
+        await connection.OpenAsync(token);
+        var structured = false;
+        await using (var relationCommand = new SqlCommand(
+            "SELECT COUNT(*) FROM dbo.FIELD_RELATION WITH (NOLOCK) WHERE RELATION_KIND=N'DISPLAY' AND LTRIM(RTRIM(FROM_TABLE))=@Table AND LTRIM(RTRIM(FROM_COLUMN))=@Field;",
+            connection))
+        {
+            relationCommand.Parameters.Add("@Table", SqlDbType.NVarChar, 100).Value = tableName;
+            relationCommand.Parameters.Add("@Field", SqlDbType.NVarChar, 100).Value = fieldName;
+            structured = Convert.ToInt32(await relationCommand.ExecuteScalarAsync(token) ?? 0) > 0;
+        }
+        if (structured)
+        {
+            errors.Add($"字段 {tableName}.{fieldName} 已配置结构化显示关系（FIELD_RELATION.RELATION_KIND='DISPLAY'），不允许再写自由虚拟表达式；请将 VIRTUAL_EXP 置空。");
+            return true;
+        }
+        if (!FieldDisplayRelation.IsSimpleReference(expression))
+        {
+            // 四则/函数/CASE/常量等计算型表达式不受此约束
+            return false;
+        }
+        var baseline = false;
+        try
+        {
+            await using var baselineCommand = new SqlCommand(
+                "SELECT TOP 1 1 FROM dbo.FIELD_VIRTUAL_EXP_BASELINE WITH (NOLOCK) WHERE T_ID=@Table AND F_ID=@Field AND UPPER(LTRIM(RTRIM(VIRTUAL_EXP)))=UPPER(LTRIM(RTRIM(@Expression)));",
+                connection);
+            baselineCommand.Parameters.Add("@Table", SqlDbType.NVarChar, 100).Value = tableName;
+            baselineCommand.Parameters.Add("@Field", SqlDbType.NVarChar, 100).Value = fieldName;
+            baselineCommand.Parameters.Add("@Expression", SqlDbType.NVarChar, 2000).Value = expression.Trim();
+            baseline = await baselineCommand.ExecuteScalarAsync(token) is not null;
+        }
+        catch (SqlException ex) when (ex.Number == 208)
+        {
+            // 迁移基线尚未落库时按无豁免处理（fail-closed）
+            baseline = false;
+        }
+        if (baseline) return false;
+        errors.Add(
+            $"显示型跨表引用不再允许使用自由虚拟表达式（VIRTUAL_EXP = {expression}）。" +
+            $"请改用结构化显示关系（在 FIELD_RELATION 登记 RELATION_KIND='DISPLAY'：FROM 为 {tableName}.{fieldName}，TO 为来源表/别名.列）并清空 VIRTUAL_EXP；" +
+            "或仅在版式中把该字段作为主字段的伴生显示列（*_NAME）成对配置。");
+        return true;
+    }
+
+    /// <summary>
+    /// 重校验专用：结构化显示关系字段按来源表.列做与自由表达式相同的受控语法/物理校验，
+    /// 但不经过"禁止显示型自由表达式"的写路径护栏（它本来就不是自由表达式）。
+    /// 返回错误清单（空 = 通过），供 Rescan 汇总。
+    /// </summary>
+    internal async Task<IReadOnlyList<string>> ValidateStructuredVirtualErrorsAsync(
+        string table, string field, string expression, CancellationToken token)
+    {
+        var errors = new List<string>();
+        var hints = new List<string>();
+        if (await EnsureVirtualFieldAsync(table, field, errors, hints, token))
+        {
+            await ValidateVirtualExpAsync(table, expression.Trim(), errors, hints, token);
+        }
+        return errors;
+    }
+
     /// <summary>对全部已发布表达式按当前白名单版本重校验（P3：版本升级后标记需复核项）。</summary>
     public async Task<ExpressionRescanResult> RescanAsync(CancellationToken token)
     {
@@ -129,34 +208,55 @@ public sealed class RestrictedExpressionService(DbConnectionFactory connections)
         await connection.OpenAsync(token);
         var version = await ReadWhiteListVersionAsync(token);
         const string sql = """
-            SELECT LTRIM(RTRIM(T_ID)),LTRIM(RTRIM(F_ID)),
-                   LTRIM(RTRIM(ISNULL(VIRTUAL_EXP,''))),LTRIM(RTRIM(ISNULL(CONVERT_FUNCTION,'')))
-            FROM dbo.FIELDS WITH (NOLOCK)
-            WHERE (LTRIM(RTRIM(ISNULL(VIRTUAL_EXP,'')))<>''
-                OR LTRIM(RTRIM(ISNULL(CONVERT_FUNCTION,'')))<>'')
-              AND COALESCE(IS_VISIBLE,1)=1;
+            SELECT LTRIM(RTRIM(f.T_ID)),LTRIM(RTRIM(f.F_ID)),
+                   COALESCE(NULLIF(LTRIM(RTRIM(ISNULL(f.VIRTUAL_EXP,''))),''),
+                            CASE WHEN dr.TO_TABLE IS NOT NULL THEN LTRIM(RTRIM(dr.TO_TABLE)) + N'.' + LTRIM(RTRIM(dr.TO_COLUMN)) END),
+                   LTRIM(RTRIM(ISNULL(f.CONVERT_FUNCTION,''))),
+                   CASE WHEN dr.TO_TABLE IS NOT NULL THEN 1 ELSE 0 END
+            FROM dbo.FIELDS f WITH (NOLOCK)
+            OUTER APPLY (SELECT TOP 1 TO_TABLE, TO_COLUMN
+                         FROM dbo.FIELD_RELATION WITH (NOLOCK)
+                         WHERE RELATION_KIND = N'DISPLAY'
+                           AND LTRIM(RTRIM(FROM_TABLE)) = LTRIM(RTRIM(f.T_ID))
+                           AND LTRIM(RTRIM(FROM_COLUMN)) = LTRIM(RTRIM(f.F_ID))) dr
+            WHERE (LTRIM(RTRIM(ISNULL(f.VIRTUAL_EXP,'')))<>''
+                OR LTRIM(RTRIM(ISNULL(f.CONVERT_FUNCTION,'')))<>''
+                OR dr.TO_TABLE IS NOT NULL)
+              AND COALESCE(f.IS_VISIBLE,1)=1;
             """;
         await using var command = new SqlCommand(sql, connection);
         await using var reader = await command.ExecuteReaderAsync(token);
         var stale = new List<ExpressionStaleEntry>();
         var total = 0;
+        var rows = new List<(string Table, string Field, string VirtualExp, string ConvertFunction, bool Structured)>();
         while (await reader.ReadAsync(token))
         {
-            var table = reader.GetString(0);
-            var field = reader.GetString(1);
-            var virtualExp = reader.GetString(2);
-            var convertFunction = reader.GetString(3);
+            rows.Add((reader.GetString(0), reader.GetString(1), reader.GetString(2), reader.GetString(3), reader.GetInt32(4) == 1));
+        }
+        await reader.DisposeAsync();
+        await connection.CloseAsync();
+        foreach (var row in rows)
+        {
             foreach (var (kind, value) in new[]
             {
-                (RestrictedExpressionKind.VirtualExp, virtualExp),
-                (RestrictedExpressionKind.ConvertFunction, convertFunction),
+                (RestrictedExpressionKind.VirtualExp, row.VirtualExp),
+                (RestrictedExpressionKind.ConvertFunction, row.ConvertFunction),
             })
             {
                 if (string.IsNullOrEmpty(value)) continue;
                 total++;
-                var validation = await ValidateAsync(kind, table, field, value, token);
+                ExpressionValidationResult validation;
+                if (kind == RestrictedExpressionKind.VirtualExp && row.Structured)
+                {
+                    var errors = await ValidateStructuredVirtualErrorsAsync(row.Table, row.Field, value, token);
+                    validation = new(errors.Count == 0, errors, [], version);
+                }
+                else
+                {
+                    validation = await ValidateAsync(kind, row.Table, row.Field, value, token);
+                }
                 if (!validation.Ok)
-                    stale.Add(new ExpressionStaleEntry(kind.ToString(), table, field, value, validation.Errors));
+                    stale.Add(new ExpressionStaleEntry(kind.ToString(), row.Table, row.Field, value, validation.Errors));
             }
         }
         return new ExpressionRescanResult(version, total, stale);
@@ -173,10 +273,15 @@ public sealed class RestrictedExpressionService(DbConnectionFactory connections)
         var visible = 0;
         var hidden = 0;
         const string sql = """
-            SELECT CAST(COALESCE(IS_VISIBLE,1) AS bit),
-                   CAST(CASE WHEN LTRIM(RTRIM(ISNULL(VIRTUAL_EXP,'')))<>'' THEN 1 ELSE 0 END AS bit),
-                   CAST(CASE WHEN LTRIM(RTRIM(ISNULL(CONVERT_FUNCTION,'')))<>'' THEN 1 ELSE 0 END AS bit)
-            FROM dbo.FIELDS WITH (NOLOCK);
+            SELECT CAST(COALESCE(f.IS_VISIBLE,1) AS bit),
+                   CAST(CASE WHEN LTRIM(RTRIM(ISNULL(f.VIRTUAL_EXP,'')))<>'' OR dr.TO_TABLE IS NOT NULL THEN 1 ELSE 0 END AS bit),
+                   CAST(CASE WHEN LTRIM(RTRIM(ISNULL(f.CONVERT_FUNCTION,'')))<>'' THEN 1 ELSE 0 END AS bit)
+            FROM dbo.FIELDS f WITH (NOLOCK)
+            OUTER APPLY (SELECT TOP 1 TO_TABLE, TO_COLUMN
+                         FROM dbo.FIELD_RELATION WITH (NOLOCK)
+                         WHERE RELATION_KIND = N'DISPLAY'
+                           AND LTRIM(RTRIM(FROM_TABLE)) = LTRIM(RTRIM(f.T_ID))
+                           AND LTRIM(RTRIM(FROM_COLUMN)) = LTRIM(RTRIM(f.F_ID))) dr;
             """;
         await using var command = new SqlCommand(sql, connection);
         await using var reader = await command.ExecuteReaderAsync(token);

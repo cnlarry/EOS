@@ -1,3 +1,4 @@
+using EOS.API.Data.Metadata;
 using EOS.API.Models;
 using Microsoft.Data.SqlClient;
 using System.Data;
@@ -348,10 +349,12 @@ public sealed class WorkbenchFieldMetaMapper(
         var virtualColumns=columns.Where(column=>column.IsVirtual).ToList();
         if(virtualColumns.Count==0)return columns;
         var fields=new List<WorkbenchField>();
-        await using var command=new SqlCommand(
-            "SELECT LTRIM(RTRIM(F_ID)),COALESCE(NULLIF(NULLIF(NULLIF(LTRIM(RTRIM(F_DESC)),''),'NULL'),'&nbsp;'),F_ID),COALESCE(F_TYPE,'nvarchar'),ISNULL(VIRTUAL_EXP,'') " +
-            "FROM dbo.FIELDS WITH (NOLOCK) WHERE T_ID=@Table AND COALESCE(IS_VISIBLE,1)=1 AND COALESCE(IS_VIRTUAL,0)=1",
-            connection);
+        var effectiveSql =
+            "SELECT LTRIM(RTRIM(f.F_ID)),COALESCE(NULLIF(NULLIF(NULLIF(LTRIM(RTRIM(f.F_DESC)),''),'NULL'),'&nbsp;'),f.F_ID),COALESCE(f.F_TYPE,'nvarchar')," +
+            FieldDisplayRelation.EffectiveExpressionSql +
+            " FROM dbo.FIELDS f WITH (NOLOCK) " + FieldDisplayRelation.OuterApplySql +
+            " WHERE f.T_ID=@Table AND COALESCE(f.IS_VISIBLE,1)=1 AND COALESCE(f.IS_VIRTUAL,0)=1";
+        await using var command=new SqlCommand(effectiveSql,connection);
         command.Parameters.Add("@Table",SqlDbType.NVarChar,100).Value=targetTable;
         await using(var reader=await command.ExecuteReaderAsync(token))
         {

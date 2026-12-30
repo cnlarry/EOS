@@ -176,4 +176,30 @@ public sealed class FormLayoutDerivationTests
 
         Assert.Equal(["C", "A"], FormLayoutDerivation.ApplyDetailOrder(["A", "B", "C"], layout));
     }
+
+    [Fact]
+    public void ApplyMasterLayout_KeepsCompanionRowWhenMainMissing_AndPassesCellTitle()
+    {
+        // 版式里只剩从字段（主字段缺失/被权限隐藏）：后端不丢字段，前端 listPairing 会降级为独立列
+        var fields = new List<FormFieldDefinition> { Field("CLIENT_NAME", isVirtual: true), Field("QTY") };
+        var layout = new FormLayoutDefinition(
+            [],
+            [
+                new FormLayoutRow("CLIENT_NAME", 1, 1, 1, 1, false, null, "CLIENT", 2, false),
+                new FormLayoutRow("QTY", 1, 2, 1, 1, false, null, null, 0, false),
+            ],
+            [],
+            MasterCustomized: true);
+        layout = layout with
+        {
+            Master = layout.Master.Select(row => row.Key == "CLIENT_NAME" ? row with { CellTitle = "客户" } : row).ToList(),
+        };
+
+        var result = FormLayoutDerivation.ApplyMasterLayout(fields, layout);
+
+        Assert.Equal(["CLIENT_NAME", "QTY"], result.Select(field => field.Key).ToArray());
+        Assert.Equal("CLIENT", result[0].CellGroup);
+        Assert.Equal(2, result[0].CellRole);
+        Assert.Equal("客户", result[0].CellTitle);
+    }
 }
