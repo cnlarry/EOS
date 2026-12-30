@@ -434,9 +434,9 @@ public sealed class WorkbenchChooserService(
                    COALESCE(NULLIF(LTRIM(RTRIM(f.F_TYPE)),''),'nvarchar'),CAST(COALESCE(f.IS_COST,0) AS bit),CAST(COALESCE(f.IS_SECRECY,0) AS bit),CAST(COALESCE(f.IS_VISIBLE,1) AS bit) AS IS_VISIBLE,
                    CAST(COALESCE(d.F_IDX,COALESCE(f.VERIFY_INDEX,999)) AS int) AS ORDER_IDX,
                    f.DISPLAY_FORMAT,
-                   CASE WHEN u.F_ID IS NULL THEN 0 ELSE 1 END AS SELECTED_BY_USER,
+                   CAST(CASE WHEN u.F_ID IS NULL THEN 0 ELSE 1 END AS bit) AS SELECTED_BY_USER,
                    u.F_IDX AS USER_ORDER_IDX,
-                   CASE WHEN d.F_ID IS NULL THEN 0 ELSE 1 END AS SELECTED_BY_DEFAULT,
+                   CAST(CASE WHEN d.F_ID IS NULL THEN 0 ELSE 1 END AS bit) AS SELECTED_BY_DEFAULT,
                    CAST(CASE WHEN EXISTS (SELECT 1 FROM sys.indexes i2 JOIN sys.index_columns ic2 ON i2.object_id=ic2.object_id AND i2.index_id=ic2.index_id
                                          JOIN sys.columns c2 ON ic2.object_id=c2.object_id AND ic2.column_id=c2.column_id
                                          JOIN sys.tables t2 ON i2.object_id=t2.object_id JOIN sys.schemas s2 ON t2.schema_id=s2.schema_id
