@@ -96,6 +96,7 @@ public sealed class ReportAdminRepository(DbConnectionFactory connections)
 
     public async Task CreateReportAsync(ReportAdminDraft draft, string user, CancellationToken token)
     {
+        await EnsureDetailTableBelongsToModuleAsync(draft.DetailTable, draft.ModuleId, token);
         const string sql = """
             INSERT INTO dbo.REPORT
                 (REPORT_ID,REPORT_NAME,M_IDX,ISO_NO,HEADER_ID,FOOTER_TEXT,TAIL_ID,FORMAT_ID,COMPANY_ID,
@@ -113,6 +114,20 @@ public sealed class ReportAdminRepository(DbConnectionFactory connections)
 
     public async Task<bool> UpdateReportAsync(string reportId, ReportAdminDraft draft, string user, CancellationToken token)
     {
+        if (!string.IsNullOrWhiteSpace(draft.DetailTable))
+        {
+            int? moduleId = draft.ModuleId;
+            if (moduleId is null or <= 0)
+            {
+                await using var lookup = connections.Create();
+                await lookup.OpenAsync(token);
+                await using var lookupCmd = new SqlCommand("SELECT TOP 1 M_IDX FROM dbo.REPORT WHERE LTRIM(RTRIM(REPORT_ID))=@ReportId;", lookup);
+                lookupCmd.Parameters.Add("@ReportId", SqlDbType.NVarChar, 100).Value = reportId.Trim();
+                var value = await lookupCmd.ExecuteScalarAsync(token);
+                moduleId = value is null or DBNull ? null : Convert.ToInt32(value);
+            }
+            await EnsureDetailTableBelongsToModuleAsync(draft.DetailTable, moduleId, token);
+        }
         const string sql = """
             UPDATE dbo.REPORT
             SET REPORT_NAME=@ReportName,ISO_NO=@IsoNo,HEADER_ID=@HeaderId,FOOTER_TEXT=@FooterText,TAIL_ID=@TailId,
@@ -360,6 +375,26 @@ public sealed class ReportAdminRepository(DbConnectionFactory connections)
         command.Parameters.AddWithNullable("GroupFields", SqlDbType.NVarChar, 1000, draft.GroupFields);
         command.Parameters.AddWithNullable("GroupDesc", SqlDbType.NVarChar, 2000, draft.GroupDesc);
         return await command.ExecuteNonQueryAsync(token);
+    }
+
+    /// <summary>报表绑定的明细表必须属于归属模块的 MODULE_DETAIL_TABLES；留空表示默认首张明细表。</summary>
+    private async Task EnsureDetailTableBelongsToModuleAsync(string? detailTable, int? moduleId, CancellationToken token)
+    {
+        if (string.IsNullOrWhiteSpace(detailTable)) return;
+        var table = detailTable.Trim();
+        if (!WorkbenchSql.Identifier.IsMatch(table))
+            throw new ArgumentException($"明细表名无效：{table}。");
+        if (moduleId is null or <= 0)
+            throw new ArgumentException("配置明细表前必须先选择所属模块。");
+        await using var connection = connections.Create();
+        await connection.OpenAsync(token);
+        await using var command = new SqlCommand(
+            "SELECT TOP 1 1 FROM dbo.MODULE_DETAIL_TABLES WITH (NOLOCK) WHERE M_IDX=@ModuleId AND LTRIM(RTRIM(T_ID))=@Table;",
+            connection);
+        command.Parameters.Add("@ModuleId", SqlDbType.Int).Value = moduleId.Value;
+        command.Parameters.Add("@Table", SqlDbType.NVarChar, 100).Value = table;
+        if (await command.ExecuteScalarAsync(token) is null)
+            throw new ArgumentException($"明细表 {table} 不属于该模块的明细表清单。");
     }
 
     private static void AddReportParameters(SqlCommand command, ReportAdminDraft draft, string user, bool includeModule = true)

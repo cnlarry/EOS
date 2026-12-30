@@ -84,6 +84,12 @@ export interface TableDesign {
   customized?: boolean
 }
 
+export interface DetailTableDesign {
+  table: string
+  title?: string
+  detail: TableDesign
+}
+
 export interface DesignState {
   moduleId: number
   title: string
@@ -97,6 +103,8 @@ export interface DesignState {
   tabs: DesignTab[]
   master: TableDesign
   detail: TableDesign
+  /** 多明细表的按表设计态（后端 detailTables；缺省按单明细旧字段回落）。 */
+  detailTables?: DetailTableDesign[]
   baseUpdatedAt: string | null
   /** 主表生命周期字段（固定区预览）；旧服务端缺省。 */
   systemFields?: SystemField[]
@@ -134,6 +142,8 @@ export interface SavePayload {
   tabs: TabInput[]
   master: RowInput[]
   detail: DetailRowInput[]
+  /** 多明细按表提交（带此段时后端按表全量替换明细版式；未带时仍按 detail 更新首表并保留其余表）。 */
+  detailTables?: { table: string; rows: DetailRowInput[] }[]
   /** 呈现配置三项随同一笔保存提交（服务端据此写 MODULES 并重发布，保存即生效）。 */
   openMode: string
   dialogWidth: number | null
@@ -180,6 +190,8 @@ export interface DesignDraft {
   masterPool: PoolField[]
   detail: DesignRow[]
   detailPool: PoolField[]
+  /** 多明细表的按表草稿（detail/detailPool 是首表/当前表工作副本，其余表行在保存时原样带回）。 */
+  detailTables?: { table: string; title: string; rows: DesignRow[]; pool: PoolField[] }[]
   /** 主表生命周期字段：画布下方的固定区预览，不参与版式编辑。 */
   systemFields?: SystemField[]
   /** 加载时的原始版式，供"恢复该字段默认排版"与"放弃修改"使用。 */

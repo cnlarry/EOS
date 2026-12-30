@@ -33,7 +33,8 @@ public sealed class PrintService(
         IReadOnlySet<string> deniedMasterFields,
         IReadOnlySet<string> deniedDetailFields,
         string? dataFilter,
-        CancellationToken token)
+        CancellationToken token,
+        string? detailTableId = null)
     {
         using var timing = DbTimingCollector.Instance.Measure();
         await using var connection=connections.Create();
@@ -41,9 +42,16 @@ public sealed class PrintService(
         var moduleId=definition.ModuleId;
         var title=definition.Title;
         var masterTable=definition.MasterTable;
-        var detailTable=definition.DetailTable;
 
         var pkOrder=definition.MasterPkOrder;
+        var detailTables=WorkbenchCommandHandler.EffectiveDetailTables(definition);
+        var detailMeta=detailTables.FirstOrDefault(table=>!string.IsNullOrWhiteSpace(detailTableId)
+                && table.TableId.Equals(detailTableId.Trim(),StringComparison.OrdinalIgnoreCase))
+            ?? detailTables.FirstOrDefault();
+        var detailTable=detailMeta?.TableId;
+        var detailKeyColumns=detailMeta is not null&&detailMeta.ForeignKeyColumns.Count==pkOrder.Count
+            ? detailMeta.ForeignKeyColumns
+            : pkOrder;
         if(pkOrder.Count==0||pkOrder.Count!=keyValues.Count)return null;
         var masterFields=await ReadFieldsAsync(connection,masterTable,canViewCost,canViewSecrecy,deniedMasterFields,token);
         if(!scopeFilter.TryBuildRecordScopePredicate(definition,dataFilter,out var scopePredicate,out var scopeParameters))
@@ -57,7 +65,7 @@ public sealed class PrintService(
         if(detailTable is { Length: >0 }&&WorkbenchSql.Identifier.IsMatch(detailTable))
         {
             detailFields=await ReadFieldsAsync(connection,detailTable,canViewCost,canViewSecrecy,deniedDetailFields,token);
-            details=await ReadRowsAsync(connection,detailTable,pkOrder,keyValues,detailFields.Select(field=>field.Key).ToList(),token);
+            details=await ReadRowsAsync(connection,detailTable,detailKeyColumns,keyValues,detailFields.Select(field=>field.Key).ToList(),token);
         }
         var (headerText,footerText,logoPath,tailText)=await ReadHeaderFooterAsync(connection,moduleId,headerId,tailId,token);
         // 公司表（第三数据源）：只认报表上的显式公司编号，记录不存在时公司字段为空（fail-closed）。

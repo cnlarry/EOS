@@ -183,7 +183,8 @@ public sealed class PrintSettingsRepository(DbConnectionFactory connections, ILo
                    LTRIM(RTRIM(ISNULL(r.HEADER_ID,''))),LTRIM(RTRIM(ISNULL(r.TAIL_ID,''))),
                    LTRIM(RTRIM(ISNULL(r.FOOTER_TEXT,''))),LTRIM(RTRIM(ISNULL(r.ISO_NO,''))),
                    ISNULL(r.IS_DEFAULT,0),LTRIM(RTRIM(ISNULL(r.FORMAT_ID,''))),
-                   LTRIM(RTRIM(ISNULL(r.COMPANY_ID,''))),LTRIM(RTRIM(ISNULL(c.NAME_CN,'')))
+                   LTRIM(RTRIM(ISNULL(r.COMPANY_ID,''))),LTRIM(RTRIM(ISNULL(c.NAME_CN,''))),
+                   LTRIM(RTRIM(ISNULL(r.DETAIL_TABLE,'')))
             FROM dbo.REPORT r WITH (NOLOCK)
             LEFT JOIN dbo.COMPANY c WITH (NOLOCK) ON c.COMPANY_ID=r.COMPANY_ID
             WHERE r.M_IDX=@ModuleId
@@ -209,7 +210,8 @@ public sealed class PrintSettingsRepository(DbConnectionFactory connections, ILo
                 reader.GetBoolean(6),
                 EmptyToNull(reader.GetString(7)),
                 EmptyToNull(reader.GetString(8)),
-                EmptyToNull(reader.GetString(9))));
+                EmptyToNull(reader.GetString(9)),
+                EmptyToNull(reader.GetString(10))));
         }
         return result;
     }

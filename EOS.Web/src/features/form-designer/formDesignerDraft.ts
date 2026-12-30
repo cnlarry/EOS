@@ -25,7 +25,17 @@ export const MAX_GROUP_LENGTH = 50
 
 export function toDraft(state: DesignState): DesignDraft {
   const master = [...state.master.layout].sort(byPlacement)
-  const detail = [...state.detail.layout].sort(byPlacement)
+  const tables = state.detailTables && state.detailTables.length > 0
+    ? state.detailTables
+    : [{ table: state.detail.table, title: state.detailTable ?? state.detail.table, detail: state.detail }]
+  const detailTables = tables.map(table => ({
+    table: table.table,
+    title: table.title || table.table,
+    rows: [...table.detail.layout].sort(byPlacement),
+    pool: [...table.detail.pool],
+  }))
+  const first = tables[0]
+  const detail = [...first.detail.layout].sort(byPlacement)
   return {
     moduleId: state.moduleId,
     title: state.title,
@@ -33,12 +43,13 @@ export function toDraft(state: DesignState): DesignDraft {
     dialogWidth: state.dialogWidth,
     dialogHeight: state.dialogHeight,
     masterTable: state.masterTable,
-    detailTable: state.detailTable,
+    detailTable: state.detailTable ?? first.table,
     tabs: normalizeTabs(state.tabs),
     master,
     masterPool: [...state.master.pool],
     detail,
-    detailPool: [...state.detail.pool],
+    detailPool: [...first.detail.pool],
+    detailTables,
     systemFields: state.systemFields ?? [],
     baseline: {
       tabs: normalizeTabs(state.tabs),
@@ -447,12 +458,22 @@ export function toSavePayload(
   const detail = [...draft.detail]
     .sort(byPlacement)
     .map((row) => ({ key: row.key, hidden: row.hidden }))
+  // 多明细表：按表提交全量明细版式（首表用当前工作副本，其余表原样带回，避免保存时清掉其它表明细版式）
+  const detailTables = (draft.detailTables?.length ?? 0) > 1
+    ? draft.detailTables!.map(table => ({
+        table: table.table,
+        rows: [...(table.table === draft.detailTable ? draft.detail : table.rows)]
+          .sort(byPlacement)
+          .map(row => ({ key: row.key, hidden: row.hidden })),
+      }))
+    : undefined
   return {
     baseUpdatedAt,
     idempotencyKey,
     tabs,
     master,
     detail,
+    ...(detailTables ? { detailTables } : {}),
     // 呈现配置整段随同一笔提交：服务端据此写 MODULES 三列并重发布（保存即生效）。
     // 栅格列数不在这里——它是页签级事实，随 tabs 各自提交
     openMode: draft.openMode,

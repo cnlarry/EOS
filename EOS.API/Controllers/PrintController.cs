@@ -57,7 +57,8 @@ public sealed class PrintController(
             definition, request.Key, headerId, tailId, report.CompanyId,
             rights.CanViewCost, rights.CanViewSecrecy,
             rights.DeniedMasterFields, rights.DeniedDetailFields,
-            CombineDataFilters(rights.DataFilter, reportRights.DataFilter), token);
+            CombineDataFilters(rights.DataFilter, reportRights.DataFilter), token,
+            detailTableId: report.DetailTable);
         if (data is null) return NotFound();
 
         // 用户本次选择/记忆优先；

@@ -144,7 +144,9 @@ public sealed record ReportPrintOption(
     bool IsDefault,
     string? FormatId = null,
     string? CompanyId = null,
-    string? CompanyName = null);
+    string? CompanyName = null,
+    /// <summary>报表绑定的明细表（REPORT.DETAIL_TABLE）；空 = 首张明细表。</summary>
+    string? DetailTable = null);
 
 /// <summary>页头（REPORT_HEADER）。</summary>
 public sealed record ReportHeaderOption(

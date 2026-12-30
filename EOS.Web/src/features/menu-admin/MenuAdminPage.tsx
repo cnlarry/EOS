@@ -41,7 +41,7 @@ import { describeApiError } from '../../lib/errors'
 /** 菜单编辑表单页签：**只定义"模块是什么"**（基础 / 主表 / 子表），不定义"模块怎么动"。
  *  行为配置已全部迁出（ADR-033：自定义按钮 → 230103，行为动作 → 230104），
  *  列表分组在 230102。发布结果与版本历史仍在本页——它们是**模块级**事实。 */
-type MenuFormTab = 'basic' | 'master' | 'detail'
+type MenuFormTab = string
 
 const MENU_FORM_TABS: { key: MenuFormTab; label: string }[] = [
   { key: 'basic', label: '基础' },
@@ -374,7 +374,7 @@ export function MenuAdminPage() {
   const [iconPickerModule, setIconPickerModule] = useState<MenuAdminModule | null>(null)
   const [fieldPicker, setFieldPicker] = useState<null | { target: 'sortFields' | 'detailNoFields' | 'notBackM' | 'notBack' }>(null)
   const [filterBuilderOpen, setFilterBuilderOpen] = useState(false)
-  const [formTab, setFormTab] = useState<MenuFormTab>('basic')
+  const [formTab, setFormTab] = useState<string>('basic')
   // 右键菜单视口定位：菜单树贴近屏幕下缘时翻到落点上方，不被窗口裁掉
   const contextMenuPlacement = useMenuPlacement(contextMenu?.x ?? 0, contextMenu?.y ?? 0, contextMenu !== null)
   // 当前账号在 230101 上的能力：无模块配置权时不渲染配置页签（服务端各端点独立判权，这里只决定是否展示）。
@@ -453,18 +453,28 @@ export function MenuAdminPage() {
   // 只读；没有数据源表的那一栏不出现（12 个自定义承载页只有页面、没有数据源）。
   const showMasterTab = !isCustomPage || draft?.MASTER_TABLE != null
   const showDetailTab = !isCustomPage || draft?.DETAIL_TABLE != null
-  // 页签只剩模块定义那三个：行为配置面已迁出（ADR-033），本页不再按形态/权限裁剪行为页签。
-  const formTabs = useMemo(
-    () => MENU_FORM_TABS.filter((tab) => {
+  // 页签：基础 / 主表 / 明细表；多明细形态按表拆页签（MODULE_DETAIL_TABLES），尾部带「＋ 添加明细表」入口。
+  const detailTableList = Array.isArray(draft?.DETAIL_TABLES) ? draft.DETAIL_TABLES : null
+  const formTabs = useMemo(() => {
+    const base = MENU_FORM_TABS.filter((tab) => {
       if (tab.key === 'master') return showMasterTab
-      if (tab.key === 'detail') return showDetailTab
+      if (tab.key === 'detail') return !detailTableList && showDetailTab
       return true
-    }),
-    [showMasterTab, showDetailTab],
-  )
-  // 形态或权限变化后，当前页签可能已经不在名单里（例如从工作台模块切到目录节点）：
-  // 渲染时直接落回基础页签，而不是用副作用去改状态（那会多一次渲染，且中间一帧是空白的）。
-  const activeFormTab: MenuFormTab = formTabs.some((tab) => tab.key === formTab) ? formTab : 'basic'
+    }).map(tab => ({ key: String(tab.key), label: tab.label }))
+    if (!detailTableList) return base
+    if (!isWorkbenchShape && detailTableList.length === 0) return base
+    const detailTabs = detailTableList.map((table, index) => ({
+      key: `detail:${index}`,
+      label: table.TITLE || table.DISPLAY_TITLE || table.T_ID,
+    }))
+    return [
+      ...base,
+      ...detailTabs,
+      ...(isWorkbenchShape ? [{ key: 'detail-add', label: '＋ 添加明细表' }] : []),
+    ]
+  }, [showMasterTab, showDetailTab, detailTableList, isWorkbenchShape])
+  const activeFormTab: string = formTabs.some((tab) => tab.key === formTab) ? formTab : 'basic'
+  const activeDetailIndex = activeFormTab.startsWith('detail:') ? Number(activeFormTab.slice('detail:'.length)) : -1
   // 批核能力声明了、主表却没有状态位列：能力判定会拿不到状态，配置期就要提示。
   // （曾经还看 FORM_BUTTONS 里有没有 approve/deapprove 码，该列已随迁移 320 退役。）
   // 只对统一工作台模块提示：自动批核只在工作台保存链上生效，其余形态的该标志位不会被消费。
@@ -856,24 +866,23 @@ export function MenuAdminPage() {
   const pickTable = (kind: 'master' | 'detail' | 'detailExtra', tableId: string, tableDesc: string | null) => {
     if (kind === 'detailExtra') {
       // 多明细清单：追加一张明细表（同一张表不重复加入）
+      setTableChooser(null)
       patch((d) => {
         const tables = d.DETAIL_TABLES ?? []
         if (tables.some(table => table.T_ID.toUpperCase() === tableId.toUpperCase())) return d
-        return {
-          ...d,
-          DETAIL_TABLES: [...tables, {
-            T_ID: tableId,
-            SORT_NO: (tables.length + 1) * 10,
-            TITLE: null,
-            DETAIL_NO_FIELDS: null,
-            DETAIL_NO_SAVE: false,
-            NOT_BACK_FIELDS: null,
-            DETAIL_IMPORT_ENABLED: false,
-            DISPLAY_TITLE: tableDesc ?? tableId,
-          }],
-        }
+        const next = [...tables, {
+          T_ID: tableId,
+          SORT_NO: (tables.length + 1) * 10,
+          TITLE: null,
+          DETAIL_NO_FIELDS: null,
+          DETAIL_NO_SAVE: false,
+          NOT_BACK_FIELDS: null,
+          DETAIL_IMPORT_ENABLED: false,
+          DISPLAY_TITLE: tableDesc ?? tableId,
+        }]
+        setFormTab(`detail:${next.length - 1}`)
+        return { ...d, DETAIL_TABLES: next }
       })
-      setTableChooser(null)
       return
     }
     patch((d) => ({
@@ -1212,7 +1221,17 @@ export function MenuAdminPage() {
             <div className="col-lg-7">
               {draft ? (
                 <div className="p-3 erp-menu-form">
-                  <TabbedPanel tabs={formTabs} activeKey={activeFormTab} onActiveKeyChange={setFormTab}>
+                  <TabbedPanel
+                    tabs={formTabs}
+                    activeKey={activeFormTab}
+                    onActiveKeyChange={(key) => {
+                      if (key === 'detail-add') {
+                        if (editing && draft?.MASTER_TABLE) openTableChooser('detailExtra')
+                        return
+                      }
+                      setFormTab(key)
+                    }}
+                  >
                     {activeFormTab === 'basic' && (
                       <>
                         <div className="row g-2">
@@ -1340,34 +1359,6 @@ export function MenuAdminPage() {
                           {draft.DETAIL_TABLES.length === 0 && (
                             <div className="text-secondary small mb-2">暂无明细表：点「新增明细表」从表清单选择，可配置多张。</div>
                           )}
-                          {draft.DETAIL_TABLES.map((table, index) => (
-                            <div key={`${table.T_ID}-${index}`} className="border rounded p-2 mb-2">
-                              <div className="d-flex align-items-center gap-2 mb-1">
-                                <span className="small fw-semibold">{table.T_ID}</span>
-                                {table.DISPLAY_TITLE && <span className="small text-secondary">{table.DISPLAY_TITLE}</span>}
-                                <span className="small text-secondary">顺序 {index + 1}</span>
-                                <Button size="sm" variant="ghost" disabled={!editing} title="移除该明细表" onClick={() => patch((d) => ({ ...d, DETAIL_TABLES: (d.DETAIL_TABLES ?? []).filter((_, i) => i !== index) }))}>移除</Button>
-                              </div>
-                              <div className="row g-2">
-                                <div className="col-6">
-                                  <Input label="页签标题" readOnly value={table.TITLE ?? ''} onChange={(value) => patchDetailTable(index, { TITLE: value || null })} />
-                                </div>
-                                <div className="col-6">
-                                  <Input label="关联列（按主键顺序，; 分隔；留空取同名）" readOnly value={table.FOREIGN_KEY ?? ''} onChange={(value) => patchDetailTable(index, { FOREIGN_KEY: value || null })} />
-                                </div>
-                                <div className="col-6">
-                                  <Input label="新增明细时必需字段" readOnly value={table.DETAIL_NO_FIELDS ?? ''} onChange={(value) => patchDetailTable(index, { DETAIL_NO_FIELDS: value || null })} />
-                                </div>
-                                <div className="col-6">
-                                  <Input label="不可解批字段（副表）" readOnly value={table.NOT_BACK_FIELDS ?? ''} onChange={(value) => patchDetailTable(index, { NOT_BACK_FIELDS: value || null })} />
-                                </div>
-                              </div>
-                              <div className="d-flex flex-wrap gap-3 mt-2">
-                                <Checkbox label="无明细资料不可保存" disabled={!editing} checked={table.DETAIL_NO_SAVE === true} onChange={(checked) => patchDetailTable(index, { DETAIL_NO_SAVE: checked })} />
-                                <Checkbox label="明细导入（该表）" disabled={!editing || !draft.UNIFIED_FORM_EDIT_ENABLED} checked={table.DETAIL_IMPORT_ENABLED === true} onChange={(checked) => patchDetailTable(index, { DETAIL_IMPORT_ENABLED: checked })} />
-                              </div>
-                            </div>
-                          ))}
                           <div className="d-flex flex-wrap gap-3 my-2">
                             <Checkbox label="通用查询（副表）" disabled={!editing} checked={draft.SEARCH_2} onChange={(checked) => patch((d) => ({ ...d, SEARCH_2: checked }))} />
                           </div>
@@ -1422,6 +1413,65 @@ export function MenuAdminPage() {
                       </>
                       )
                     )}
+                    {activeDetailIndex >= 0 && detailTableList?.[activeDetailIndex] && (() => {
+                      const table = detailTableList[activeDetailIndex]
+                      return (
+                        <div>
+                          <div className="d-flex align-items-center gap-2 mb-2">
+                            <span className="small fw-semibold">{table.T_ID}</span>
+                            {table.DISPLAY_TITLE && <span className="small text-secondary">{table.DISPLAY_TITLE}</span>}
+                            <span className="small text-secondary">顺序 {activeDetailIndex + 1}</span>
+                            <div className="d-flex gap-1 ms-auto">
+                              <Button size="sm" variant="ghost" title="上移该明细表" disabled={!editing || activeDetailIndex === 0} onClick={() => {
+                                patch((d) => {
+                                  const list = [...(d.DETAIL_TABLES ?? [])]
+                                  const temp = list[activeDetailIndex - 1]
+                                  list[activeDetailIndex - 1] = list[activeDetailIndex]
+                                  list[activeDetailIndex] = temp
+                                  return { ...d, DETAIL_TABLES: list }
+                                })
+                                setFormTab(`detail:${activeDetailIndex - 1}`)
+                              }}>上移</Button>
+                              <Button size="sm" variant="ghost" title="下移该明细表" disabled={!editing || activeDetailIndex >= detailTableList.length - 1} onClick={() => {
+                                patch((d) => {
+                                  const list = [...(d.DETAIL_TABLES ?? [])]
+                                  const temp = list[activeDetailIndex + 1]
+                                  list[activeDetailIndex + 1] = list[activeDetailIndex]
+                                  list[activeDetailIndex] = temp
+                                  return { ...d, DETAIL_TABLES: list }
+                                })
+                                setFormTab(`detail:${activeDetailIndex + 1}`)
+                              }}>下移</Button>
+                              <Button size="sm" variant="ghost" disabled={!editing} title="移除该明细表" onClick={() => {
+                                patch((d) => ({ ...d, DETAIL_TABLES: (d.DETAIL_TABLES ?? []).filter((_, i) => i !== activeDetailIndex) }))
+                                setFormTab(activeDetailIndex > 0 ? `detail:${activeDetailIndex - 1}` : 'basic')
+                              }}>移除</Button>
+                              {isWorkbenchShape && (
+                                <Button size="sm" icon={<IconColumns size={14} />} onClick={() => void openDefaultColumns('detail')} disabled={!editing || selectedId == null}>默认列</Button>
+                              )}
+                            </div>
+                          </div>
+                          <div className="row g-2">
+                            <div className="col-6">
+                              <Input label="页签标题" readOnly value={table.TITLE ?? ''} onChange={(value) => patchDetailTable(activeDetailIndex, { TITLE: value || null })} />
+                            </div>
+                            <div className="col-6">
+                              <Input label="关联列（按主键顺序，; 分隔；留空取同名）" readOnly value={table.FOREIGN_KEY ?? ''} onChange={(value) => patchDetailTable(activeDetailIndex, { FOREIGN_KEY: value || null })} />
+                            </div>
+                            <div className="col-6">
+                              <Input label="新增明细时必需字段" readOnly value={table.DETAIL_NO_FIELDS ?? ''} onChange={(value) => patchDetailTable(activeDetailIndex, { DETAIL_NO_FIELDS: value || null })} />
+                            </div>
+                            <div className="col-6">
+                              <Input label="不可解批字段（副表）" readOnly value={table.NOT_BACK_FIELDS ?? ''} onChange={(value) => patchDetailTable(activeDetailIndex, { NOT_BACK_FIELDS: value || null })} />
+                            </div>
+                          </div>
+                          <div className="d-flex flex-wrap gap-3 mt-2">
+                            <Checkbox label="无明细资料不可保存" disabled={!editing} checked={table.DETAIL_NO_SAVE === true} onChange={(checked) => patchDetailTable(activeDetailIndex, { DETAIL_NO_SAVE: checked })} />
+                            <Checkbox label="明细导入（该表）" disabled={!editing || !draft.UNIFIED_FORM_EDIT_ENABLED} checked={table.DETAIL_IMPORT_ENABLED === true} onChange={(checked) => patchDetailTable(activeDetailIndex, { DETAIL_IMPORT_ENABLED: checked })} />
+                          </div>
+                        </div>
+                      )
+                    })()}
                     {/* 行为配置面已迁出本页（ADR-033）：自定义按钮 → 230103，行为动作 → 230104。
                         本页只留发布与版本历史——它们是模块级事实，结构性改动仍从这里统一发布。 */}
                   </TabbedPanel>

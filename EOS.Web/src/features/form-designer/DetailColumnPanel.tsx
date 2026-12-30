@@ -1,6 +1,7 @@
 import { useDraggable, useDroppable } from '@dnd-kit/core'
 import { IconColumns, IconListDetails } from '@tabler/icons-react'
 import { ErpDataTable } from '../../components/common/ErpDataTable'
+import { ErpDetailTabsHeader } from '../../components/common/ErpDetailTabs'
 import { dragId, type DropTarget } from './formDesignerDrag'
 import type { DesignRow } from './types'
 
@@ -14,6 +15,10 @@ interface DetailColumnPanelProps {
   /** 标题栏右侧「字段管理」：打开双栏字段管理（选列 + 上下排序） */
   onManageFields: () => void
   onRowContextMenu: (key: string, x: number, y: number) => void
+  /** 多明细表页签（单表时留空，标题栏显示表名）。 */
+  detailTabs?: { table: string; title: string }[]
+  activeDetailTable?: string | null
+  onSelectDetailTable?: (table: string) => void
 }
 
 /**
@@ -36,24 +41,29 @@ export default function DetailColumnPanel({
   onSelect,
   onManageFields,
   onRowContextMenu,
+  detailTabs,
+  activeDetailTable,
+  onSelectDetailTable,
 }: DetailColumnPanelProps) {
   const columns = rows.filter(row => !row.hidden)
   return (
     <section className="card erp-detail-card erp-designer-detail">
-      <div className="card-header erp-card-toolbar">
-        <div className="d-flex gap-2 w-100 align-items-center">
-          <span className="fw-semibold small">明细列（{table}）</span>
-          <button
-            type="button"
-            className="erp-designer-add-col ms-auto"
-            title="字段管理：选择明细列并调整顺序"
-            onClick={onManageFields}
-          >
-            <IconColumns size={14} />
-            字段管理
-          </button>
-        </div>
-      </div>
+      <ErpDetailTabsHeader
+        tabs={(detailTabs ?? []).map(tab => ({ key: tab.table, label: tab.title || tab.table }))}
+        activeKey={activeDetailTable ?? null}
+        onChange={key => onSelectDetailTable?.(key)}
+        leading={<span className="erp-detail-tabs-single">明细列（{activeDetailTable || table}）</span>}
+      >
+        <button
+          type="button"
+          className="erp-designer-add-col ms-auto"
+          title="字段管理：选择明细列并调整顺序"
+          onClick={onManageFields}
+        >
+          <IconColumns size={14} />
+          字段管理
+        </button>
+      </ErpDetailTabsHeader>
       <ErpDataTable className="erp-designer-detail-table">
         <thead>
           <tr>

@@ -125,6 +125,7 @@ export default function FormDesignerPage({ moduleId, onExit }: FormDesignerPageP
   const history = useDesignerHistory<DesignDraft | null>(null)
   const draft = history.value
   const [activeTabNo, setActiveTabNo] = useState(1)
+  const [activeDetailTable, setActiveDetailTable] = useState<string | null>(null)
   const [selected, setSelected] = useState<{ table: DesignTable; key: string } | null>(null)
   /** 主表「+ 添加字段」的选择器是否打开（明细的选列与排序走「字段管理」，不用这个）。 */
   const [pickerOpen, setPickerOpen] = useState(false)
@@ -352,6 +353,7 @@ export default function FormDesignerPage({ moduleId, onExit }: FormDesignerPageP
       const next = await apiClient.get<DesignState>(`/admin/form-layout/${moduleId}`)
       setState(next)
       history.rebase(toDraft(next))
+      setActiveDetailTable(next.detailTables?.[0]?.table ?? next.detailTable)
       setActiveTabNo(1)
       setSelected(null)
       setIssues([])
@@ -465,9 +467,25 @@ export default function FormDesignerPage({ moduleId, onExit }: FormDesignerPageP
     if (!state) return
     if (history.dirty && !window.confirm('放弃未保存的修改？')) return
     history.rebase(toDraft(state))
+    setActiveDetailTable(state.detailTables?.[0]?.table ?? state.detailTable)
+    setSelected(null)
     setIssues([])
     setStatus(null)
   }, [state, history])
+
+  /** 多明细设计态切换：当前表行/池存回按表草稿，换入目标表的行与字段池（首表以外也各自可编辑）。 */
+  const switchDetailTable = (table: string) => {
+    if (!draft || table === activeDetailTable) return
+    const currentTable = draft.detailTable ?? activeDetailTable
+    const tables = (draft.detailTables ?? []).map(item => (
+      item.table === currentTable ? { ...item, rows: draft.detail, pool: draft.detailPool } : item
+    ))
+    const target = tables.find(item => item.table === table)
+    if (!target) return
+    apply({ ...draft, detailTable: table, detail: target.rows, detailPool: target.pool, detailTables: tables })
+    setActiveDetailTable(table)
+    setSelected(current => (current?.table === 'detail' ? null : current))
+  }
 
   /**
    * 选择器确认：把选中的字段追加到该表末尾。
@@ -788,9 +806,12 @@ export default function FormDesignerPage({ moduleId, onExit }: FormDesignerPageP
               onTabContextMenu={(no, x, y) => setMenu({ kind: 'tab', no, x, y })}
             />
 
-            {state.detailTable ? (
+            {state.detailTable || state.detailTables?.length ? (
               <DetailColumnPanel
-                table={state.detailTable}
+                table={activeDetailTable ?? state.detailTable ?? ''}
+                detailTabs={state.detailTables?.map(table => ({ table: table.table, title: table.title ?? table.table }))}
+                activeDetailTable={activeDetailTable}
+                onSelectDetailTable={switchDetailTable}
                 rows={canvasDraft.detail}
                 selectedKey={selected?.table === 'detail' ? selected.key : null}
                 draggingKey={dragging?.table === 'detail' ? dragging.key : null}
@@ -998,10 +1019,10 @@ export default function FormDesignerPage({ moduleId, onExit }: FormDesignerPageP
       />
 
       {/* 明细「字段管理」：双栏（待选/已选）+ 上下排序，替代明细列的拖拽排序 */}
-      {fieldManagerOpen && state.detailTable ? (
+      {fieldManagerOpen && (state.detailTable || state.detailTables?.length) ? (
         <ErpColumnSelector
           open
-          title={`字段管理（${state.detailTable}）`}
+          title={`字段管理（${activeDetailTable ?? state.detailTable ?? ''}）`}
           groups={detailColumnGroups}
           onClose={() => setFieldManagerOpen(false)}
           onSave={applyDetailColumnSelection}
