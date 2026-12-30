@@ -1,8 +1,5 @@
 import { describe, expect, it } from 'vitest'
 import {
-  HINT_TAB_LIMIT,
-  HINT_TAB_NEAR_LIMIT,
-  MAX_TABS,
   canonicalTabUrl,
   createWorkspaceState,
   fromModuleIdOf,
@@ -85,7 +82,7 @@ describe('根路径归一为首页', () => {
     const state: WorkspaceState = { tabs: [
       tab('home', '/dashboard', '首页', true),
       tab('t1', '/counter', '计数器', true),
-    ], activeId: 't1', hint: null }
+    ], activeId: 't1' }
     const next = workspaceReducer(state, { type: 'sync', id: 'tn', url: '/', label: '首页' })
     expect(next.activeId).toBe('home')
     expect(next.tabs.map((tab) => tab.url)).toEqual(['/dashboard', '/counter'])
@@ -212,34 +209,28 @@ describe('workspaceReducer', () => {  it('打开新地址新建标签并激活',
     expect(next.activeId).toBe('t9')
   })
 
-  it('剩 1 个名额时提示接近上限；撞顶只提示不新建（上限 12）', () => {
-    const nearLimit = openAll(MAX_TABS - 1)
-    expect(nearLimit.tabs).toHaveLength(MAX_TABS - 1)
-    expect(nearLimit.hint).toBe(HINT_TAB_NEAR_LIMIT)
+  it('标签数量不设上限：超过 12 个仍然继续新建并激活', () => {
+    const full = openAll(20)
+    expect(full.tabs).toHaveLength(20)
 
-    // 开满上限本身是成功动作，不再提示（提示在"剩 1 个"时已经给过）
-    const full = openAll(MAX_TABS)
-    expect(full.tabs).toHaveLength(MAX_TABS)
-    expect(full.hint).toBeNull()
-
-    const rejected = workspaceReducer(full, { type: 'open', id: 't99', url: '/workbench/9999', label: '超限' })
-    expect(rejected.tabs).toHaveLength(MAX_TABS)
-    expect(rejected.activeId).toBe(full.activeId)
-    expect(rejected.hint).toBe(HINT_TAB_LIMIT)
+    const opened = workspaceReducer(full, { type: 'open', id: 't99', url: '/workbench/9999', label: '继续打开' })
+    expect(opened.tabs).toHaveLength(21)
+    expect(opened.activeId).toBe('t99')
+    expect(opened.tabs.at(-1)).toMatchObject({ url: '/workbench/9999', mounted: true })
   })
 
   it('接管活动位的标签即使从未挂载过也会挂载（否则工作区只剩空白）', () => {
     const home = tab('home', '/dashboard', '首页', false)
     const counter = tab('t1', '/counter', '计数器', true)
-    const closed = workspaceReducer({ tabs: [home, counter], activeId: 't1', hint: null }, { type: 'close', id: 't1' })
+    const closed = workspaceReducer({ tabs: [home, counter], activeId: 't1' }, { type: 'close', id: 't1' })
     expect(closed.activeId).toBe('home')
     expect(closed.tabs[0].mounted).toBe(true)
 
-    const all = workspaceReducer({ tabs: [home, counter], activeId: 't1', hint: null }, { type: 'closeAll' })
+    const all = workspaceReducer({ tabs: [home, counter], activeId: 't1' }, { type: 'closeAll' })
     expect(all.activeId).toBe('home')
     expect(all.tabs[0].mounted).toBe(true)
 
-    const others = workspaceReducer({ tabs: [counter, home], activeId: 't1', hint: null }, { type: 'closeOthers', keepIds: ['home'], activeId: 'home' })
+    const others = workspaceReducer({ tabs: [counter, home], activeId: 't1' }, { type: 'closeOthers', keepIds: ['home'], activeId: 'home' })
     expect(others.activeId).toBe('home')
     expect(others.tabs[0].mounted).toBe(true)
   })
@@ -258,7 +249,7 @@ describe('workspaceReducer', () => {  it('打开新地址新建标签并激活',
     const state: WorkspaceState = { tabs: [
       tab('t1', '/dashboard', '首页', true),
       tab('t2', '/workbench/1606', '采购订单', true),
-    ], activeId: 't2', hint: null }
+    ], activeId: 't2' }
     const next = workspaceReducer(state, { type: 'sync', id: 'tn', url: '/dashboard', label: '首页' })
     expect(next.activeId).toBe('t1')
     expect(next.tabs.find((tab) => tab.id === 't2')?.url).toBe('/workbench/1606')
@@ -268,7 +259,7 @@ describe('workspaceReducer', () => {  it('打开新地址新建标签并激活',
     const state: WorkspaceState = { tabs: [
       tab('t1', '/workbench/1606', '采购订单', true),
       tab('t2', '/dashboard', '首页', true),
-    ], activeId: 't1', hint: null }
+    ], activeId: 't1' }
     const next = workspaceReducer(state, { type: 'sync', id: 'tn', url: '/workbench/1606/view/A?from=1615', label: '查看采购订单：A ← 请购单', fromModuleId: '1615' })
     expect(next.activeId).toBe('t1')
     expect(next.tabs[0].url).toBe('/workbench/1606/view/A?from=1615')
@@ -282,7 +273,7 @@ describe('workspaceReducer', () => {  it('打开新地址新建标签并激活',
   })
 
   it('导航 state 落到标签上（浏览顺序这类跨页上下文不能丢）', () => {
-    const state: WorkspaceState = { tabs: [tab('t1', '/workbench/1606', '采购订单', true)], activeId: 't1', hint: null }
+    const state: WorkspaceState = { tabs: [tab('t1', '/workbench/1606', '采购订单', true)], activeId: 't1' }
     const navKeys = [['A'], ['B']]
     const arrived = workspaceReducer(state, {
       type: 'sync',
@@ -302,18 +293,17 @@ describe('workspaceReducer', () => {  it('打开新地址新建标签并激活',
     const state: WorkspaceState = {
       tabs: [{ ...tab('t1', '/p1', '页面'), state: tabState }],
       activeId: 't1',
-      hint: null,
     }
     expect(workspaceReducer(state, { type: 'sync', id: 'tn', url: '/p1', label: '页面', state: tabState })).toBe(state)
   })
 
   it('标题解析不出来时保持原标签文字，不被空标题覆盖', () => {
-    const state: WorkspaceState = { tabs: [tab('t1', '/p1', '采购订单', true)], activeId: 't1', hint: null }
+    const state: WorkspaceState = { tabs: [tab('t1', '/p1', '采购订单', true)], activeId: 't1' }
     const next = workspaceReducer(state, { type: 'sync', id: 'tn', url: '/p1', label: '' })
     expect(next.tabs[0].label).toBe('采购订单')
   })
 
-  it('模块域路由（报表/打印等）也能解析出模块 ID', () => {
+  it('模块域路由（报表/打印/版式设计/兜底模块）也能解析出模块 ID', () => {
     expect(moduleIdOfUrl('/reports/1606')).toBe('1606')
     expect(moduleIdOfUrl('/print/1606')).toBe('1606')
     expect(moduleIdOfUrl('/layout-designer/1606')).toBe('1606')
@@ -325,7 +315,7 @@ describe('workspaceReducer', () => {  it('打开新地址新建标签并激活',
     const state: WorkspaceState = { tabs: [
       tab('t1', '/dashboard', '首页', true),
       tab('t2', '/workbench/1606', '采购订单', true),
-    ], activeId: 't1', hint: null }
+    ], activeId: 't1' }
     const next = workspaceReducer(state, { type: 'tabUrl', id: 't2', url: '/workbench/1606/view/A' })
     expect(next.activeId).toBe('t1')
     expect(next.tabs[1].url).toBe('/workbench/1606/view/A')
@@ -335,7 +325,7 @@ describe('workspaceReducer', () => {  it('打开新地址新建标签并激活',
     const state: WorkspaceState = { tabs: [
       tab('home', '/dashboard', '首页', true),
       tab('t2', '/workbench/1605', '请购单', true),
-    ], activeId: 'home', hint: null }
+    ], activeId: 'home' }
     expect(workspaceReducer(state, { type: 'tabUrl', id: 't2', url: '/dashboard' })).toBe(state)
     // 归一到首页地址同样受这条守卫约束（根路径不能把标签改成与首页同址）
     expect(workspaceReducer(state, { type: 'tabUrl', id: 't2', url: '/' })).toBe(state)
@@ -350,11 +340,25 @@ describe('workspaceReducer', () => {  it('打开新地址新建标签并激活',
     const state: WorkspaceState = { tabs: [
       tab('t1', '/dashboard', '首页', true),
       tab('t2', '/workbench/1606', '采购订单', false),
-    ], activeId: 't1', hint: null }
+    ], activeId: 't1' }
     const activated = workspaceReducer(state, { type: 'activate', id: 't2' })
     expect(activated.activeId).toBe('t2')
     expect(activated.tabs[1].mounted).toBe(true)
     expect(activated.tabs[0].mounted).toBe(true)
+  })
+
+  it('预挂载只标记目标标签，不切换活动标签', () => {
+    const state: WorkspaceState = { tabs: [
+      tab('t1', '/dashboard', '首页', true),
+      tab('t2', '/workbench/1606', '采购订单', false),
+    ], activeId: 't1' }
+    const mounted = workspaceReducer(state, { type: 'mount', id: 't2' })
+    expect(mounted.activeId).toBe('t1')
+    expect(mounted.tabs[1].mounted).toBe(true)
+    expect(mounted.tabs[0]).toBe(state.tabs[0])
+    // 已挂载 / 不存在时保持原对象，避免无谓重渲染
+    expect(workspaceReducer(mounted, { type: 'mount', id: 't2' })).toBe(mounted)
+    expect(workspaceReducer(mounted, { type: 'mount', id: 'missing' })).toBe(mounted)
   })
 })
 
@@ -387,26 +391,26 @@ describe('首页标签常驻', () => {
   })
 
   it('关闭首页是空操作', () => {
-    const state: WorkspaceState = { tabs: [home, counter], activeId: 'home', hint: null }
+    const state: WorkspaceState = { tabs: [home, counter], activeId: 'home' }
     expect(workspaceReducer(state, { type: 'close', id: 'home' })).toBe(state)
   })
 
   it('「关闭其它」始终保留首页', () => {
-    const state: WorkspaceState = { tabs: [home, counter, profile], activeId: 't2', hint: null }
+    const state: WorkspaceState = { tabs: [home, counter, profile], activeId: 't2' }
     const next = workspaceReducer(state, { type: 'closeOthers', keepIds: ['t2'], activeId: 't2' })
     expect(next.tabs.map((tab) => tab.url)).toEqual(['/dashboard', '/settings/profile'])
     expect(next.activeId).toBe('t2')
   })
 
   it('「关闭全部」只保留首页', () => {
-    const state: WorkspaceState = { tabs: [home, counter, profile], activeId: 't2', hint: null }
+    const state: WorkspaceState = { tabs: [home, counter, profile], activeId: 't2' }
     const next = workspaceReducer(state, { type: 'closeAll' })
     expect(next.tabs).toEqual([home])
     expect(next.activeId).toBe('home')
   })
 
   it('只剩首页时「关闭全部」保持原状态', () => {
-    const state: WorkspaceState = { tabs: [home], activeId: 'home', hint: null }
+    const state: WorkspaceState = { tabs: [home], activeId: 'home' }
     expect(workspaceReducer(state, { type: 'closeAll' })).toBe(state)
   })
 })
@@ -529,11 +533,89 @@ describe('workspaceTabs 持久化', () => {  it('序列化丢掉组件状态，�
     expect(state.tabs[1]).toMatchObject({ url: '/workbench/1606', mounted: true })
   })
 
-  it('恢复列表已满时挤掉末位，保证当前地址一定有标签', () => {
-    const saved = Array.from({ length: MAX_TABS }, (_, index) => ({ id: `t${index + 1}`, url: `/p${index + 1}`, label: `页${index + 1}` }))
+  it('恢复列表不截断：恢复多少个由上次留下的列表决定', () => {
+    const saved = Array.from({ length: 30 }, (_, index) => ({ id: `t${index + 1}`, url: `/p${index + 1}`, label: `页${index + 1}` }))
     const state = restoreWorkspaceState(saved, '/current', () => 't99')
-    expect(state.tabs).toHaveLength(MAX_TABS)
+    expect(state.tabs).toHaveLength(31)
     expect(state.tabs.at(-1)).toMatchObject({ url: '/current', mounted: true })
-    expect(state.tabs.some((tab) => tab.url === `/p${MAX_TABS}`)).toBe(false)
+    expect(state.tabs.some((tab) => tab.url === '/p30')).toBe(true)
+  })
+
+  it('拖拽排序：拖向右侧落在目标之后，拖向左侧落在目标之前', () => {
+    const state: WorkspaceState = { tabs: [
+      tab('home', '/dashboard', '首页', true),
+      tab('t1', '/p1', '页 1'),
+      tab('t2', '/p2', '页 2'),
+      tab('t3', '/p3', '页 3'),
+    ], activeId: 't1' }
+
+    const movedRight = workspaceReducer(state, { type: 'reorder', fromId: 't1', toId: 't3' })
+    expect(movedRight.tabs.map((item) => item.id)).toEqual(['home', 't2', 't3', 't1'])
+    expect(movedRight.activeId).toBe('t1')
+
+    const movedLeft = workspaceReducer(movedRight, { type: 'reorder', fromId: 't1', toId: 't2' })
+    expect(movedLeft.tabs.map((item) => item.id)).toEqual(['home', 't1', 't2', 't3'])
+  })
+
+  it('拖拽排序：首页固定首位，不能被拖走也压不到后面', () => {
+    const state: WorkspaceState = { tabs: [
+      tab('home', '/dashboard', '首页', true),
+      tab('t1', '/p1', '页 1'),
+      tab('t2', '/p2', '页 2'),
+    ], activeId: 't1' }
+
+    expect(workspaceReducer(state, { type: 'reorder', fromId: 'home', toId: 't2' })).toBe(state)
+    const droppedOnHome = workspaceReducer(state, { type: 'reorder', fromId: 't2', toId: 'home' })
+    expect(droppedOnHome.tabs.map((item) => item.id)).toEqual(['home', 't2', 't1'])
+  })
+})
+
+describe('页签两段式标题（模块锚点 + 当前位置）', () => {
+  it('锚点不随页面变化，位置从列表清空、进入单号后更新', () => {
+    let state = workspaceReducer(createWorkspaceState('/dashboard', 't1', '首页', true), {
+      type: 'open', id: 't2', url: '/workbench/1002', label: '员工档案',
+      title: { anchor: '员工档案', detail: '' },
+    })
+    expect(state.tabs[1]).toMatchObject({ anchor: '员工档案' })
+    expect(state.tabs[1].detail).toBeUndefined()
+
+    state = workspaceReducer(state, {
+      type: 'sync', id: 't3', url: '/workbench/1002/view/E1', label: '查看员工档案：E1',
+      title: { anchor: '员工档案', detail: 'E1' },
+    })
+    expect(state.tabs[1]).toMatchObject({ label: '查看员工档案：E1', anchor: '员工档案', detail: 'E1' })
+    expect(state.tabs).toHaveLength(2)
+
+    // 本次没解析出锚点时保留原值，不把模块名抹掉
+    state = workspaceReducer(state, {
+      type: 'sync', id: 't4', url: '/workbench/1002/view/E1', label: '查看员工档案：E1',
+      title: { anchor: '', detail: 'E1' },
+    })
+    expect(state.tabs[1].anchor).toBe('员工档案')
+
+    // 回到列表：位置清空，锚点仍在（标签文字不会退化成别的模块）
+    state = workspaceReducer(state, {
+      type: 'sync', id: 't5', url: '/workbench/1002', label: '员工档案',
+      title: { anchor: '员工档案', detail: '' },
+    })
+    expect(state.tabs[1]).toMatchObject({ anchor: '员工档案', detail: undefined })
+  })
+
+  it('持久化保留锚点与位置；旧条目没有分段时解析结果不变', () => {
+    const state = workspaceReducer(createWorkspaceState('/dashboard', 't1', '首页', true), {
+      type: 'open', id: 't2', url: '/workbench/1002/view/E1', label: '查看员工档案：E1',
+      title: { anchor: '员工档案', detail: 'E1' },
+    })
+    const saved = serializeTabs(state.tabs)
+    expect(saved[1]).toMatchObject({ anchor: '员工档案', detail: 'E1' })
+
+    const restored = restoreWorkspaceState(parsePersistedTabs(JSON.stringify(saved)), '/workbench/1002/view/E1', () => 't9', true)
+    expect(restored.tabs.find((item) => item.url.startsWith('/workbench/1002'))).toMatchObject({
+      anchor: '员工档案', detail: 'E1',
+    })
+
+    // 旧版本持久化条目（只有 label）：解析结果不引入新键，渲染层回退完整标题
+    expect(parsePersistedTabs(JSON.stringify([{ id: 't1', url: '/counter', label: '计数器' }]))[0])
+      .toEqual({ id: 't1', url: '/counter', label: '计数器', fromModuleId: undefined })
   })
 })

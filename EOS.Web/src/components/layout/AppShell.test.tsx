@@ -187,7 +187,7 @@ describe('AppShell', () => {
     expect(screen.getByText('LW')).toBeInTheDocument()
     // 顶部信息条已移除，工作区从标签栏开始
     expect(document.querySelector('.erp-context-bar')).toBeNull()
-    expect(document.querySelector('.page-body > .erp-tabbar')).not.toBeNull()
+    expect(document.querySelector('.page-body > .erp-workspace-tabbar')).not.toBeNull()
   })
 
   it('无 bootstrap 时使用兜底导航', () => {
@@ -751,36 +751,40 @@ describe('AppShell', () => {
     expect(screen.getByTestId('browser-location')).toHaveTextContent('/settings/profile')
   })
 
-  it('撞顶：已达上限 12 时拒绝新建，提示走轻提示而不是标签栏内', () => {
+  it('标签数量不设上限：已开 12 个仍能继续新建并激活', () => {
     const saved = Array.from({ length: 12 }, (_, index) => ({ id: `t${index + 1}`, url: `/p${index + 1}`, label: `页${index + 1}` }))
     localStorage.setItem(workspaceTabsKey('u1'), JSON.stringify(saved))
     renderShell('/p1')
-    expect(screen.getAllByRole('tab')).toHaveLength(12)
+    // 恢复时首页补在首位：12 条历史标签 + 首页 = 13
+    expect(screen.getAllByRole('tab')).toHaveLength(13)
 
     openProfileTab()
-    const toast = screen.getByRole('alert')
-    expect(toast).toHaveTextContent('标签已达上限 12 个，请先关闭一个标签')
-    expect(document.querySelector('.erp-toast-container')).toContainElement(toast)
-    // 标签栏本身不再承载提示文案
-    expect(screen.queryByText('标签已达上限 12 个，请先关闭一个标签', { selector: '.erp-tab-hint' })).toBeNull()
-    expect(screen.getAllByRole('tab')).toHaveLength(12)
-    expect(screen.getByTestId('browser-location')).toHaveTextContent('/p1')
+    expect(screen.getAllByRole('tab')).toHaveLength(14)
+    expect(screen.getByRole('tab', { name: /个人设置/ })).toBeInTheDocument()
+    expect(screen.getByTestId('browser-location')).toHaveTextContent('/settings/profile')
+    // 不再出现数量上限提示
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
   })
 
-  it('剩 1 个名额时提前提示，且提示可手动关闭', async () => {
-    // 恢复时首页会补进来，故存 9 条 → 10 个标签，再开一个正好剩 1 个名额
-    const saved = Array.from({ length: 9 }, (_, index) => ({ id: `t${index + 1}`, url: `/p${index + 1}`, label: `页${index + 1}` }))
+  it('「全部标签」入口提供可搜索的总览列表并可切换', () => {
+    const saved = Array.from({ length: 12 }, (_, index) => ({ id: `t${index + 1}`, url: `/p${index + 1}`, label: `页${index + 1}` }))
     localStorage.setItem(workspaceTabsKey('u1'), JSON.stringify(saved))
     renderShell('/p1')
-    expect(screen.getAllByRole('tab')).toHaveLength(10)
+    expect(screen.getAllByRole('tab')).toHaveLength(13)
 
-    openProfileTab()
-    expect(screen.getAllByRole('tab')).toHaveLength(11)
-    expect(screen.getByRole('alert')).toHaveTextContent('标签已开 11 个，只剩 1 个名额')
+    fireEvent.click(screen.getByRole('button', { name: '全部标签（13 个）' }))
+    const switcher = screen.getByRole('dialog', { name: '全部标签' })
+    expect(within(switcher).getByRole('searchbox', { name: '搜索标签' })).toHaveFocus()
+    expect(within(switcher).getByText('共 13 个标签')).toBeInTheDocument()
 
-    // 关闭后先淡出，动画结束才从 DOM 摘掉
-    fireEvent.click(screen.getByRole('button', { name: '关闭提示' }))
-    await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument())
+    fireEvent.change(within(switcher).getByRole('searchbox', { name: '搜索标签' }), { target: { value: '页12' } })
+    expect(within(switcher).getByRole('button', { name: '页12' })).toBeInTheDocument()
+    expect(within(switcher).queryByRole('button', { name: '页1' })).not.toBeInTheDocument()
+    expect(within(switcher).getByText('1/13')).toBeInTheDocument()
+
+    fireEvent.click(within(switcher).getByRole('button', { name: '页12' }))
+    expect(screen.queryByRole('dialog', { name: '全部标签' })).not.toBeInTheDocument()
+    expect(screen.getByTestId('browser-location')).toHaveTextContent('/p12')
   })
 
   it('刷新恢复标签列表，未激活的标签不挂载（懒挂载）', () => {

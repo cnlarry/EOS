@@ -3,10 +3,13 @@ import {
   IconChevronRight,
   IconChevronUp,
   IconFolder,
+  IconKey,
+  IconLogout,
   IconMenu2,
   IconMoon,
   IconSearch,
   IconSun,
+  IconUserCog,
 } from '@tabler/icons-react'
 import { Fragment, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, type CSSProperties } from 'react'
 import { NavLink, UNSAFE_DataRouterContext, parsePath, useLocation, useNavigate, type RouteObject } from 'react-router-dom'
@@ -32,10 +35,8 @@ import { WorkspaceTabBar } from './WorkspaceTabBar'
 import { WorkspaceDirtyContext, type TabDirtyHandlers } from './workspaceDirty'
 import {
   EMPTY_TAB_CRUMB,
-  HINT_TAB_LIMIT,
   HOME_URL,
   INDEX_URL,
-  MAX_TABS,
   TAB_BAR_HEIGHT,
   canonicalTabUrl,
   createWorkspaceState,
@@ -54,6 +55,8 @@ import {
   workspaceTabsEnabled,
   type TabCrumb,
   type TabCrumbPatch,
+  type TabTitle,
+  type WorkspaceTab,
 } from './workspaceTabs'
 
 const SIDEBAR_WIDTH_MIN = 160
@@ -371,7 +374,7 @@ export function AppShell({ routes = WORKSPACE_ROUTES }: AppShellProps = {}) {
     ? { leads: ['系统管理', '数据表维护', '数据表维护', decodeURIComponent(fieldAdminFields[1])], title: '字段' }
     : null
   const groupAdminPage = location.pathname.match(/^\/admin\/groups\/[^/]+\/(rights|button-rights|members)$/)
-  const page: { section: string; title: string } = fieldAdminCrumb
+  const page: { section: string; title: string; anchor?: string; detail?: string } = fieldAdminCrumb
     ? { section: '系统管理', title: fieldAdminCrumb.title }
     : pageCrumb
       ? { section: '系统管理', title: pageCrumb.title }
@@ -392,18 +395,24 @@ export function AppShell({ routes = WORKSPACE_ROUTES }: AppShellProps = {}) {
           return {
             section: activeGroup?.label ?? 'ERP',
             title: `${op}${moduleLabel}${docNo ? `：${docNo}` : ''}`,
+            // 模块名恒定；单号到齐前先用操作名占位，避免两段式标题先抖一下再补
+            anchor: moduleLabel,
+            detail: docNo ?? op,
           }
         })()
       : (() => {
           const meta = PAGE_META[location.pathname]
+          const title = moduleTitleForPath(location.pathname)
+            ?? meta?.title
+            ?? activeMenu?.label
+            ?? moduleLabelOfPath(location.pathname)
+            ?? UNRESOLVED_TAB_LABEL
           return {
             // 分区仍取 PAGE_META（模块页在导航树里归属的分区与之一致），标题优先模块名
             section: meta?.section ?? activeGroup?.label ?? 'ERP',
-            title: moduleTitleForPath(location.pathname)
-              ?? meta?.title
-              ?? activeMenu?.label
-              ?? moduleLabelOfPath(location.pathname)
-              ?? UNRESOLVED_TAB_LABEL,
+            title,
+            anchor: title === UNRESOLVED_TAB_LABEL ? undefined : title,
+            detail: '',
           }
         })()
   // ===== 标签工作区行为 =====
@@ -427,6 +436,32 @@ export function AppShell({ routes = WORKSPACE_ROUTES }: AppShellProps = {}) {
     // 都命中不了时用路径末段顶着（如 /settings/PRODUCT → PRODUCT），页面挂载后会被真实标题刷新
     return decodeURIComponent(pathname.split('/').filter(Boolean).pop() ?? '') || UNRESOLVED_TAB_LABEL
   }, [moduleTitleForPath, allLeaves])
+
+  /**
+   * 新标签的分段标题（模块锚点 + 当前位置）。
+   * 与 `labelForUrl` 并行：`label` 仍是完整标题（无障碍名称、悬停提示、持久化），
+   * 两段式只影响标签栏的显示——进入单据后模块名不消失，变化的是后面的位置。
+   */
+  const titleForUrl = useCallback((url: string): TabTitle | undefined => {
+    const pathname = parsePath(url).pathname || '/'
+    const moduleId = moduleIdOfUrl(url)
+    const leaf = moduleId
+      ? allLeaves.find((item) => item.route === workbenchList(moduleId))
+      : allLeaves.find((item) => item.route === pathname)
+    const action = workbenchAction(pathname)
+    if (moduleId && action) {
+      const anchor = leaf?.label ?? moduleLabelOfPath(pathname) ?? ''
+      return {
+        anchor,
+        detail: action === 'new' ? '新增' : action === 'copy' ? '复制' : action === 'view' ? '查看' : '编辑',
+      }
+    }
+    const moduleTitle = moduleTitleForPath(pathname)
+    if (moduleTitle) return { anchor: moduleTitle, detail: '' }
+    const meta = PAGE_META[pathname]
+    if (meta) return { anchor: meta.title, detail: '' }
+    return undefined
+  }, [allLeaves, moduleLabelOfPath, moduleTitleForPath])
 
   /**
    * 打开目标地址（ADR-040）：
@@ -469,6 +504,7 @@ export function AppShell({ routes = WORKSPACE_ROUTES }: AppShellProps = {}) {
         id: nextTabId(),
         url,
         label: labelForUrl(url),
+        title: titleForUrl(url),
         fromModuleId: fromModuleIdOf(url, moduleIdOfUrl(url)) ?? undefined,
         locate,
         asRecord,
@@ -483,15 +519,12 @@ export function AppShell({ routes = WORKSPACE_ROUTES }: AppShellProps = {}) {
       }
       return
     }
-    if (tabs.length >= MAX_TABS) {
-      dispatch({ type: 'hint', hint: HINT_TAB_LIMIT })
-      return
-    }
     dispatch({
       type: 'open',
       id: nextTabId(),
       url,
       label: labelForUrl(url),
+      title: titleForUrl(url),
       fromModuleId: fromModuleIdOf(url, moduleIdOfUrl(url)) ?? undefined,
       asRecord,
       openedFrom: options?.openedFrom,
@@ -502,7 +535,7 @@ export function AppShell({ routes = WORKSPACE_ROUTES }: AppShellProps = {}) {
       pendingNavRef.current = url
       navigateRef.current(url, state === undefined ? { replace: true } : { replace: true, state })
     }
-  }, [labelForUrl, nextTabId, tabsEnabled, notify])
+  }, [labelForUrl, titleForUrl, nextTabId, tabsEnabled, notify])
 
   /** 菜单类入口：左键单击时开标签，修饰键与中键保留浏览器默认行为（新窗口打开） */
   const openTabFromLink = useCallback((url: string) => tabLinkHandler(openTab, url), [openTab])
@@ -520,6 +553,52 @@ export function AppShell({ routes = WORKSPACE_ROUTES }: AppShellProps = {}) {
     }
   }, [])
   const setTabUrl = useCallback((id: string, url: string, state?: unknown) => dispatch({ type: 'tabUrl', id, url, state }), [])
+  const reorderTab = useCallback((fromId: string, toId: string) => dispatch({ type: 'reorder', fromId, toId }), [])
+  // 恢复的标签只在首次激活时挂载，第一次切过去会现加载。悬停/聚焦先把它挂到后台，
+  // 用户点下去时定义与首屏数据通常已经就绪；只挂隐藏内容，不激活、不动地址。
+  const preloadTab = useCallback((id: string) => {
+    const tab = workspaceRef.current.tabs.find((item) => item.id === id)
+    if (tab && !tab.mounted) dispatch({ type: 'mount', id })
+  }, [])
+  // 标签不设数量上限后，恢复会话只预热活动标签左右相邻的两个（最可能的下一次切换），
+  // 其余靠悬停/聚焦预挂载或首次激活时挂载；挂起后仍隐藏，不激活、不动地址。
+  useEffect(() => {
+    if (!tabsEnabled) return
+    const { tabs, activeId } = workspace
+    const index = tabs.findIndex((tab) => tab.id === activeId)
+    if (index < 0) return
+    const neighbors = [tabs[index - 1], tabs[index + 1]]
+      .filter((tab): tab is WorkspaceTab => Boolean(tab && !tab.mounted))
+    if (neighbors.length === 0) return
+    const idle = window as Window & {
+      requestIdleCallback?: (callback: () => void, options?: { timeout: number }) => number
+      cancelIdleCallback?: (handle: number) => void
+    }
+    if (typeof idle.requestIdleCallback !== 'function') return
+    const handle = idle.requestIdleCallback(
+      () => neighbors.forEach((tab) => dispatch({ type: 'mount', id: tab.id })),
+      { timeout: 2000 },
+    )
+    return () => idle.cancelIdleCallback?.(handle)
+  }, [tabsEnabled, workspace])
+
+  // Alt+1..9 直达前九个标签（浏览器没有占用这组键）；输入控件内不拦截。
+  useEffect(() => {
+    if (!tabsEnabled) return
+    const onKey = (event: KeyboardEvent) => {
+      if (!event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return
+      const match = /^(?:Digit|Numpad)([1-9])$/.exec(event.code) ?? /^([1-9])$/.exec(event.key)
+      if (!match) return
+      const target = event.target instanceof Element ? event.target : null
+      if (target?.closest('input, textarea, select, [contenteditable="true"]')) return
+      const tab = workspaceRef.current.tabs[Number(match[1]) - 1]
+      if (!tab) return
+      event.preventDefault()
+      activateTab(tab.id)
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [activateTab, tabsEnabled])
 
   /** 真正执行关闭：清掉该标签的面包屑与脏位，关闭活动标签时地址跟着接管者走 */
   const applyClose = useCallback((id: string) => {
@@ -678,6 +757,17 @@ export function AppShell({ routes = WORKSPACE_ROUTES }: AppShellProps = {}) {
   const resolvedTitle = page.title === UNRESOLVED_TAB_LABEL ? '' : page.title
   // 带来源的标签标题附上来源，否则同一模块因来源不同开出两个标签时无法区分
   const tabLabel = resolvedTitle ? (fromLabel ? `${resolvedTitle} ← ${fromLabel}` : resolvedTitle) : ''
+  /**
+   * 两段式标题：锚点取模块名，位置取单号（无单号时是操作名），来源提示跟在位置后面。
+   * 用原始字段做依赖并 memo：这个对象会进标题同步效应的依赖，每次渲染新建对象会让它空转。
+   */
+  const tabTitle = useMemo<TabTitle | undefined>(() => {
+    if (!resolvedTitle) return undefined
+    return {
+      anchor: page.anchor || resolvedTitle,
+      detail: [page.detail ?? '', fromLabel ? `← ${fromLabel}` : ''].filter(Boolean).join(' '),
+    }
+  }, [resolvedTitle, page.anchor, page.detail, fromLabel])
 
   // 标题解析不出来时在开发态留一条线索：这个地址既不在导航树里、页面也没上抛标题
   const unresolvedWarnedRef = useRef<Set<string>>(new Set())
@@ -714,22 +804,14 @@ export function AppShell({ routes = WORKSPACE_ROUTES }: AppShellProps = {}) {
       if (!shouldApplyAddressSync(pendingNavRef.current, activeUrl, activeTab?.url ?? null)) return
       pendingNavRef.current = null
     }
-    dispatch({ type: 'sync', id: nextTabId(), url: activeUrl, label: tabLabel, fromModuleId: fromParam ?? undefined, state: location.state })
-  }, [activeUrl, tabLabel, fromParam, location.state, nextTabId])
+    dispatch({ type: 'sync', id: nextTabId(), url: activeUrl, label: tabLabel, title: tabTitle, fromModuleId: fromParam ?? undefined, state: location.state })
+  }, [activeUrl, tabLabel, tabTitle, fromParam, location.state, nextTabId])
 
   // 标签列表清空后兜底重建（正常路径由关闭动作保证非空）
   useLayoutEffect(() => {
     if (workspace.tabs.length > 0) return
-    dispatch({ type: 'reset', id: nextTabId(), url: activeUrl, label: tabLabel, fromModuleId: fromParam ?? undefined, state: location.state })
-  }, [workspace.tabs.length, activeUrl, tabLabel, fromParam, location.state, nextTabId])
-
-  // 标签相关的一次性提示（撞顶、接近上限）走全局轻提示：标签栏是 34px 的横向滚动单行，
-  // 提示塞进去只会和标签抢同一条窄带，而这两种提示恰恰只在标签开满时出现
-  useEffect(() => {
-    if (!workspace.hint) return
-    notify({ message: workspace.hint, variant: 'warning' })
-    dispatch({ type: 'hint', hint: null })
-  }, [notify, workspace.hint])
+    dispatch({ type: 'reset', id: nextTabId(), url: activeUrl, label: tabLabel, title: tabTitle, fromModuleId: fromParam ?? undefined, state: location.state })
+  }, [workspace.tabs.length, activeUrl, tabLabel, tabTitle, fromParam, location.state, nextTabId])
 
   // 标签栏高度同步到根元素：轻提示浮层挂在外壳之外，拿不到 .page-body 上的内联变量
   useEffect(() => {
@@ -1178,7 +1260,8 @@ export function AppShell({ routes = WORKSPACE_ROUTES }: AppShellProps = {}) {
                         openTab(PROFILE_ROUTE)
                       }}
                     >
-                      个人设置
+                      <IconUserCog className="erp-user-menu-icon" size={16} stroke={1.7} aria-hidden="true" />
+                      <span>个人设置</span>
                     </button>
                     {/* 改密码是账号凭据操作、单次且带确认，用弹窗就地完成；
                         个人设置页只管界面偏好，不再承担它 */}
@@ -1191,10 +1274,14 @@ export function AppShell({ routes = WORKSPACE_ROUTES }: AppShellProps = {}) {
                         setPasswordModalOpen(true)
                       }}
                     >
-                      修改密码
+                      <IconKey className="erp-user-menu-icon" size={16} stroke={1.7} aria-hidden="true" />
+                      <span>修改密码</span>
                     </button>
-                    <div className="dropdown-divider" />
-                    <button className="dropdown-item text-danger" type="button" role="menuitem" onClick={handleLogout}>退出登录</button>
+                    <div className="dropdown-divider erp-user-menu-divider" role="separator" />
+                    <button className="dropdown-item erp-user-menu-danger" type="button" role="menuitem" onClick={handleLogout}>
+                      <IconLogout className="erp-user-menu-icon" size={16} stroke={1.7} aria-hidden="true" />
+                      <span>退出登录</span>
+                    </button>
                   </div>
                 )}
               </div>
@@ -1259,9 +1346,11 @@ export function AppShell({ routes = WORKSPACE_ROUTES }: AppShellProps = {}) {
               activeId={workspace.activeId}
               dirtyIds={dirtyIds}
               onActivate={activateTab}
+              onPreload={preloadTab}
               onClose={closeTab}
               onCloseOthers={closeOthers}
               onCloseAll={closeAll}
+              onReorder={reorderTab}
             />
           )}
           <WorkspaceDirtyContext.Provider value={dirtyRegistry}>
