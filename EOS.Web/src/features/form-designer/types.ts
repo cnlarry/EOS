@@ -87,7 +87,11 @@ export interface TableDesign {
 export interface DetailTableDesign {
   table: string
   title?: string
-  detail: TableDesign
+  /** 兼容两种下发形状：`{table,title,detail}` 与扁平的 `TableDesign + table` */
+  detail?: TableDesign
+  layout?: DesignRow[]
+  pool?: PoolField[]
+  customized?: boolean
 }
 
 export interface DesignState {

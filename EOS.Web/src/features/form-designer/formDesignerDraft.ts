@@ -13,10 +13,12 @@ import type {
   DesignState,
   DesignTable,
   DetailRowInput,
+  DetailTableDesign,
   PoolField,
   RowInput,
   SavePayload,
   TabInput,
+  TableDesign,
 } from './types'
 
 export const RESIDENT_TAB_NO = 1
@@ -47,6 +49,17 @@ const withLoadedCellTitle = (row: DesignRow): DesignRow => ({
 /** 设计器与运行态同口径：元数据里 IS_VISIBLE=0 的字段不进画布，也不进可选字段池。 */
 const isRuntimeVisible = (item: { userVisible: boolean }) => item.userVisible
 
+/** 设计态后端表：同时兼容 `{table,title,detail}` 与扁平 `{table,layout,pool}` 两种形状。 */
+function tableDesignOf(item: DetailTableDesign): { table: string; title: string; design: TableDesign } {
+  const design: TableDesign = item.detail ?? {
+    table: item.table,
+    layout: item.layout ?? [],
+    pool: item.pool ?? [],
+    customized: item.customized,
+  }
+  return { table: item.table, title: item.title || item.table, design }
+}
+
 export function toDraft(state: DesignState): DesignDraft {
   const master = state.master.layout
     .filter(row => !isLifecycle(row.key) && isRuntimeVisible(row))
@@ -56,15 +69,16 @@ export function toDraft(state: DesignState): DesignDraft {
     ? state.detailTables
     : [{ table: state.detail.table, title: state.detailTable ?? state.detail.table, detail: state.detail }]
   const detailTables = tables.map(table => {
-    const rows = table.detail.layout
+    const resolved = tableDesignOf(table)
+    const rows = resolved.design.layout
       .filter(row => !isLifecycle(row.key) && isRuntimeVisible(row))
       .sort(byPlacement)
       .map(withLoadedCellTitle)
     return {
-      table: table.table,
-      title: table.title || table.table,
+      table: resolved.table,
+      title: resolved.title,
       rows,
-      pool: table.detail.pool.filter(field => !isLifecycle(field.key) && isRuntimeVisible(field)),
+      pool: resolved.design.pool.filter(field => !isLifecycle(field.key) && isRuntimeVisible(field)),
     }
   })
   const selected = detailTables.find(table => table.table === state.detailTable) ?? detailTables[0]
@@ -984,7 +998,7 @@ export function applyTemplateDraft(draft: DesignDraft, source: DesignState): Des
   const detailTables = source.detailTables && source.detailTables.length > 0
     ? source.detailTables.map(table => ({
         table: table.table,
-        rows: table.detail.layout.map(row => ({
+        rows: tableDesignOf(table).design.layout.map(row => ({
           key: row.key,
           hidden: row.hidden,
           cellGroup: row.cellGroup,
