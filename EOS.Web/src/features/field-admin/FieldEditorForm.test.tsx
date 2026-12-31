@@ -137,6 +137,19 @@ describe('FieldEditorForm', () => {
     expect(screen.getByDisplayValue('admin')).toBeInTheDocument()
   })
 
+  it('基本信息页签采用标准一行三列布局', async () => {
+    const { container } = renderForm('edit', { load: vi.fn().mockResolvedValue(meta()), save: vi.fn() })
+    await waitFor(() => expect(screen.getByDisplayValue('编号')).toBeInTheDocument())
+    fireEvent.click(screen.getByRole('tab', { name: '基本信息' }))
+    const grid = container.querySelector('.row.g-3') as HTMLElement
+    expect(grid.querySelectorAll(':scope > .col-md-3, :scope > .col-md-6')).toHaveLength(0)
+    const labels = Array.from(grid.querySelectorAll('label.form-label'))
+    expect(labels.length).toBeGreaterThan(10)
+    for (const label of labels) {
+      expect(label.closest('.col-md-4')).not.toBeNull()
+    }
+  })
+
   it('高级表达式随字段一起保存（无校验/预览/发布按钮）', async () => {
     const save = vi.fn().mockResolvedValue(undefined)
     renderForm('edit', {

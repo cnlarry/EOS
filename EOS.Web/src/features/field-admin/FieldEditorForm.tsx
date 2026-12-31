@@ -656,11 +656,11 @@ export function FieldEditorForm({ mode, tableId, fieldKey, endpoints, onCancel, 
                           </div>
                         )}
                       </div>
-                      <div className="col-md-3">
+                      <div className="col-md-4">
                         <label className="form-label">列宽</label>
                         <input type="number" min="40" max="300" className="form-control" value={draft.width} onChange={event => setDraft({ ...draft, width: Number(event.target.value) })} />
                       </div>
-                      <div className="col-md-3">
+                      <div className="col-md-4">
                         <label className="form-label">对齐</label>
                         <select className="form-select" value={draft.align ?? ''} onChange={event => setDraft({ ...draft, align: event.target.value })}>
                           <option value="">默认（数字右对齐 / 其它左对齐）</option>
@@ -677,7 +677,7 @@ export function FieldEditorForm({ mode, tableId, fieldKey, endpoints, onCancel, 
                           <option value="right">右对齐</option>
                         </select>
                       </div>
-                      <div className="col-12">
+                      <div className="col-md-4">
                         <label className="form-label" htmlFor="field-display-format">显示格式</label>
                         <input
                           id="field-display-format"
@@ -694,7 +694,7 @@ export function FieldEditorForm({ mode, tableId, fieldKey, endpoints, onCancel, 
                           从下拉选常用格式，或直接输入。留空按类型默认：{defaultFieldDisplayFormat(draft.dataType)}；渲染时仍会做格式合法性校验。
                         </div>
                       </div>
-                      <div className="col-12 d-flex gap-4">
+                      <div className="col-md-4 d-flex flex-wrap gap-3">
                         <label className="form-check">
                           <input className="form-check-input" type="checkbox" checked={draft.isVisible} onChange={() => setDraft({ ...draft, isVisible: !draft.isVisible })} />
                           <span className="form-check-label">可见</span>
@@ -738,7 +738,7 @@ export function FieldEditorForm({ mode, tableId, fieldKey, endpoints, onCancel, 
                         <label className="form-label">检验顺序</label>
                         <input type="number" className="form-control" value={draft.verifyIndex ?? ''} onChange={event => setDraft({ ...draft, verifyIndex: event.target.value === '' ? null : Number(event.target.value) })} />
                       </div>
-                      <div className="col-12">
+                      <div className="col-md-4">
                         <label className="form-label">正则表达式</label>
                         <input
                           className={`form-control${regexIssue(draft.regex) ? ' is-invalid' : ''}`}
@@ -752,7 +752,7 @@ export function FieldEditorForm({ mode, tableId, fieldKey, endpoints, onCancel, 
                           <div className="form-hint">正则表达式仅对文本（TEXT/LONG_TEXT）与整数字段开放；数值/日期由类型规则保证。</div>
                         )}
                       </div>
-                      <div className="col-12">
+                      <div className="col-md-4">
                         <label className="form-label">下拉选项（FORM_OPTIONS）</label>
                         <input
                           className="form-control"
@@ -767,7 +767,7 @@ export function FieldEditorForm({ mode, tableId, fieldKey, endpoints, onCancel, 
                           <div className="form-hint">下拉选项仅对文本（TEXT/LONG_TEXT）与整数字段开放。</div>
                         )}
                       </div>
-                      <div className="col-12">
+                      <div className="col-md-4">
                         <label className="form-label" htmlFor="field-help">字段帮助（F_HELP）</label>
                         <textarea
                           id="field-help"
@@ -779,7 +779,7 @@ export function FieldEditorForm({ mode, tableId, fieldKey, endpoints, onCancel, 
                           onChange={event => setDraft({ ...draft, help: event.target.value || null })}
                         />
                       </div>
-                      <div className="col-12">
+                      <div className="col-md-4">
                         <label className="form-label" htmlFor="field-placeholder">占位提示（PLACEHOLDER）</label>
                         <input
                           id="field-placeholder"
@@ -790,7 +790,7 @@ export function FieldEditorForm({ mode, tableId, fieldKey, endpoints, onCancel, 
                           onChange={event => setDraft({ ...draft, placeholder: event.target.value || null })}
                         />
                       </div>
-                      <div className="col-md-6">
+                      <div className="col-md-4">
                         <label className="form-label" htmlFor="field-min-value">最小值（MIN_VALUE）</label>
                         <input
                           id="field-min-value"
@@ -801,7 +801,7 @@ export function FieldEditorForm({ mode, tableId, fieldKey, endpoints, onCancel, 
                           onChange={event => setDraft({ ...draft, minValue: event.target.value || null })}
                         />
                       </div>
-                      <div className="col-md-6">
+                      <div className="col-md-4">
                         <label className="form-label" htmlFor="field-max-value">最大值（MAX_VALUE）</label>
                         <input
                           id="field-max-value"
@@ -812,7 +812,7 @@ export function FieldEditorForm({ mode, tableId, fieldKey, endpoints, onCancel, 
                           onChange={event => setDraft({ ...draft, maxValue: event.target.value || null })}
                         />
                       </div>
-                      <div className="col-md-6">
+                      <div className="col-md-4">
                         <label className="form-label" htmlFor="field-verify-message">必填失败提示（VERIFY_MESSAGE）</label>
                         <input
                           id="field-verify-message"
@@ -823,7 +823,7 @@ export function FieldEditorForm({ mode, tableId, fieldKey, endpoints, onCancel, 
                           onChange={event => setDraft({ ...draft, verifyMessage: event.target.value || null })}
                         />
                       </div>
-                      <div className="col-md-6">
+                      <div className="col-md-4">
                         <label className="form-label" htmlFor="field-regex-message">正则失败提示（REGEX_MESSAGE）</label>
                         <input
                           id="field-regex-message"
@@ -834,7 +834,7 @@ export function FieldEditorForm({ mode, tableId, fieldKey, endpoints, onCancel, 
                           onChange={event => setDraft({ ...draft, regexMessage: event.target.value || null })}
                         />
                       </div>
-                      <div className="col-12 d-flex gap-4">
+                      <div className="col-md-4 d-flex flex-wrap gap-3">
                         <label className="form-check">
                           <input className="form-check-input" type="checkbox" checked={draft.isRequired} disabled={locked} onChange={() => setDraft({ ...draft, isRequired: !draft.isRequired })} />
                           <span className="form-check-label">不能为空</span>
