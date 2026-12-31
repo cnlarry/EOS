@@ -591,6 +591,7 @@ button, input, select { font: inherit; }
 .erp-dialog-md { --tblr-modal-width: 720px; width: 720px; max-width: calc(100vw - 24px); }
 .erp-dialog-lg { --tblr-modal-width: 880px; width: 880px; max-width: calc(100vw - 24px); }
 .erp-dialog-xl { --tblr-modal-width: 970px; width: 970px; max-width: calc(100vw - 24px); }
+.erp-dialog-660 { --tblr-modal-width: 660px; width: 660px; max-width: calc(100vw - 24px); }
 .erp-menu-table-list { display: flex; flex-direction: column; gap: 2px; max-height: 46vh; overflow-y: auto; }
 .erp-menu-table-option {
   display: flex;
@@ -4219,9 +4220,9 @@ button.erp-catalog-group-title:hover { background: var(--tblr-primary-lt); }
 }
 
 /* ===== 对齐 Shan.Food 选择列与页内提示样式 ===== */
-.erp-columns-dialog { max-width: calc(100vw - 24px); height: 560px; max-height: calc(100vh - 24px); max-height: calc(100dvh - 24px); }
-.erp-columns-dialog .modal-content { height: 100%; max-height: 100%; }
-.erp-columns-dialog .modal-body { flex: 1 1 auto; display: flex; flex-direction: column; overflow: hidden; min-height: 0; min-width: 0; padding: 10px; }
+.erp-columns-dialog { width: min(660px, calc(100vw - 24px)); max-width: calc(100vw - 24px); min-height: 0; height: auto; max-height: min(560px, calc(100vh - 24px)); max-height: min(560px, calc(100dvh - 24px)); }
+.erp-columns-dialog .modal-content { height: auto; max-height: min(560px, calc(100vh - 24px)); max-height: min(560px, calc(100dvh - 24px)); }
+.erp-columns-dialog .modal-body { flex: 1 1 auto; display: flex; flex-direction: column; overflow-x: hidden; overflow-y: auto; min-height: 0; min-width: 0; padding: 10px; }
 .erp-columns-layout { flex: 1 1 auto; min-height: 0; display: flex; flex-wrap: nowrap; justify-content: flex-start; align-items: stretch; gap: 18px; overflow: hidden; }
 .erp-columns-tabs { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; }
 .erp-columns-tabs .erp-tabbed-panel-body { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
@@ -4249,6 +4250,7 @@ button.erp-catalog-group-title:hover { background: var(--tblr-primary-lt); }
 .erp-column-selected-list {
   min-width: 0;
   min-height: 0;
+  max-height: min(320px, 45vh);
   margin: 0;
   padding: 0;
   list-style: none;
