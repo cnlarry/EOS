@@ -163,15 +163,6 @@ export interface SaveResponse {
   state: DesignState | null
 }
 
-export interface TemplateOption {
-  moduleId: number
-  title: string
-  masterTable: string
-  columns: number
-  hasDetail: boolean
-}
-
-/** 本地草稿：字段池与版式行在同一份结构里编辑，保存时整份提交（全量替换）。 */
 /** 可套用来源：只列共用同一主表的模块（跨主表套用会排出业务上不该出现的字段）。 */
 export interface FormLayoutTemplate {
   moduleId: number
@@ -198,8 +189,6 @@ export interface DesignDraft {
   detailPool: PoolField[]
   /** 多明细表的按表草稿（detail/detailPool 是首表/当前表工作副本，其余表行在保存时原样带回）。 */
   detailTables?: { table: string; title: string; rows: DesignRow[]; pool: PoolField[] }[]
-  /** 主表生命周期字段：画布下方的固定区预览，不参与版式编辑。 */
-  systemFields?: SystemField[]
   /** 加载时的原始版式，供"恢复该字段默认排版"与"放弃修改"使用。 */
   baseline: {
     tabs: DesignTab[]

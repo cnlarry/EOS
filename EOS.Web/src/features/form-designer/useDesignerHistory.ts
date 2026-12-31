@@ -37,24 +37,21 @@ export function useDesignerHistory<T>(initial: T, limit = 50): DesignerHistory<T
   }, [])
 
   const undo = useCallback(() => {
-    setPast((history) => {
-      if (history.length === 0) return history
-      const previous = history[history.length - 1]
-      setFuture((later) => [present, ...later])
-      setPresent(previous)
-      return history.slice(0, -1)
-    })
-  }, [present])
+    if (past.length === 0) return
+    const previous = past[past.length - 1]
+    // 不在 setState updater 里嵌套 setState：StrictMode 会双调用 updater，导致历史重复入栈
+    setPast(past.slice(0, -1))
+    setFuture([present, ...future])
+    setPresent(previous)
+  }, [past, present, future])
 
   const redo = useCallback(() => {
-    setFuture((later) => {
-      if (later.length === 0) return later
-      const next = later[0]
-      setPast((history) => [...history, present])
-      setPresent(next)
-      return later.slice(1)
-    })
-  }, [present])
+    if (future.length === 0) return
+    const next = future[0]
+    setFuture(future.slice(1))
+    setPast([...past, present])
+    setPresent(next)
+  }, [past, present, future])
 
   return {
     value: present,

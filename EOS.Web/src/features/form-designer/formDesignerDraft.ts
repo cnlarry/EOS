@@ -97,7 +97,6 @@ export function toDraft(state: DesignState): DesignDraft {
     detail,
     detailPool: selected.pool,
     detailTables,
-    systemFields: state.systemFields ?? [],
     baseline: {
       tabs: normalizeTabs(state.tabs),
       master: cloneRows(master),
@@ -744,16 +743,6 @@ function validateCellGroups(rows: readonly DesignRow[], label: string, issues: s
       issues.push(`${label}复合格 ${group} 不能混合布尔字段与其他字段。`)
     }
   }
-}
-
-/** 草稿里出现的分节（按首次出现顺序；一格的从字段个数不设上限，与服务端同口径）。 */
-export function sectionIds(draft: DesignDraft): string[] {
-  const ids: string[] = []
-  for (const row of draft.master) {
-    const id = row.sectionId?.trim()
-    if (id && !ids.includes(id)) ids.push(id)
-  }
-  return ids
 }
 
 /** 分节改名：整节一起改（分节是靠同名聚合的，只改一行会把它拆成两节）。 */

@@ -37,7 +37,7 @@ import { ErpCommandBar, type ErpCommandItem } from '../../components/common/ErpC
 import { ErpColumnSelector, type ColumnSelectorGroup } from '../../components/common/ErpColumnSelector'
 import { UnifiedChooser, type UnifiedChooserRow } from '../../components/common/UnifiedChooser'
 import { useMenuPlacement } from '../../components/common/useMenuPlacement'
-import { applyDrop, parseDragId, zoneOf, type DragSource, type DropTarget } from './formDesignerDrag'
+import { applyDrop, parseDragId, sameDropTarget, zoneOf, type DragSource, type DropTarget } from './formDesignerDrag'
 import DesignCanvas from './DesignCanvas'
 import DetailColumnPanel from './DetailColumnPanel'
 import { useDesignerHistory } from './useDesignerHistory'
@@ -175,6 +175,8 @@ export default function FormDesignerPage({ moduleId, onExit }: FormDesignerPageP
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 4 } }))
   /** 拖拽源：算预览时每帧都要读，用 ref 避免闭包读到过期的 state。 */
   const dragRef = useRef<DragSource | null>(null)
+  /** 指针上一帧的落点：落点没变就不重算预览、不触发整页重渲染。 */
+  const dragTargetRef = useRef<DropTarget>(null)
   /** 拖拽开始时的格几何快照与滚动位（落点判定的静态参照）。 */
   const cellsRef = useRef<CellGeometry[]>([])
   const scrollRef = useRef<{
@@ -344,12 +346,10 @@ export default function FormDesignerPage({ moduleId, onExit }: FormDesignerPageP
   const handleDragStart = (event: DragStartEvent) => {
     const source = parseDragId(String(event.active.id))
     dragRef.current = source
+    dragTargetRef.current = null
     snapshotCells()
     setDragging(source)
   }
-
-  /** 一格内的落点分区：主表与明细同口径（中心合并、两侧插入）。 */
-  const zoneOfCell = (offsetX: number, width: number) => zoneOf(offsetX, width)
 
   /** 指针落在格的哪一段 → 落点：只算几何，语义全部交给 applyDrop。 */
   const resolveTarget = (event: DragGeometry): DropTarget => {
@@ -363,12 +363,12 @@ export default function FormDesignerPage({ moduleId, onExit }: FormDesignerPageP
     if (cellsRef.current.length > 0) {
       const hit = cellsRef.current.find(cell => px >= cell.left && px <= cell.right && py >= cell.top && py <= cell.bottom)
       if (hit) {
-        const zone = zoneOfCell(px - hit.left, hit.right - hit.left)
+        const zone = zoneOf(px - hit.left, hit.right - hit.left)
         return zone === 'merge' ? { kind: 'merge', key: hit.key } : { kind: 'insert', key: hit.key, before: zone === 'before' }
       }
     } else if (over && data?.kind === 'cell' && data.key) {
       // 快照缺失时的兜底：退回按 over 的实时矩形判定
-      const zone = zoneOfCell(pointerX - over.rect.left, over.rect.width)
+      const zone = zoneOf(pointerX - over.rect.left, over.rect.width)
       return zone === 'merge' ? { kind: 'merge', key: data.key } : { kind: 'insert', key: data.key, before: zone === 'before' }
     }
     if (!over) return null
@@ -379,6 +379,8 @@ export default function FormDesignerPage({ moduleId, onExit }: FormDesignerPageP
 
   const handleDragMove = (event: DragMoveEvent) => {
     const target = resolveTarget(event)
+    if (sameDropTarget(dragTargetRef.current, target)) return
+    dragTargetRef.current = target
     setDropTarget(target)
     const source = dragRef.current
     if (!source || !draft || target?.kind !== 'insert') {
@@ -394,6 +396,7 @@ export default function FormDesignerPage({ moduleId, onExit }: FormDesignerPageP
     // 松手时的 over 才是最终落点；拖到空白处（over 为空）视为没有落点，不生效
     const target = event.over ? resolveTarget(event) : null
     dragRef.current = null
+    dragTargetRef.current = null
     setDragging(null)
     setDropTarget(null)
     setPreviewDraft(null)
@@ -902,6 +905,7 @@ export default function FormDesignerPage({ moduleId, onExit }: FormDesignerPageP
         onDragEnd={handleDragEnd}
         onDragCancel={() => {
           dragRef.current = null
+          dragTargetRef.current = null
           setDragging(null)
           setDropTarget(null)
           setPreviewDraft(null)

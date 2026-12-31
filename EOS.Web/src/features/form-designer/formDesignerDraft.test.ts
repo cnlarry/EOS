@@ -21,14 +21,13 @@ import {
   toSavePayload,
   validateDraft,
 } from './formDesignerDraft'
-import type { DesignRow, DesignState, PoolField } from './types'
+import type { DesignDraft, DesignRow, DesignState, PoolField } from './types'
 import {
   applyTemplateDraft,
   exportDraftFile,
   importDraftFile,
   removeSection,
   renameSection,
-  sectionIds,
   selectDetailTableDraft,
 } from './formDesignerDraft'
 
@@ -404,16 +403,18 @@ describe('分节与套用来源', () => {
   })
 
   it('分节改名整节一起改，删除分节把字段回到无分节', () => {
+    const sectionIdsOf = (draft: DesignDraft) =>
+      [...new Set(draft.master.map(item => item.sectionId?.trim()).filter((id): id is string => Boolean(id)))]
     const draft = toDraft(twoSections)
-    expect(sectionIds(draft)).toEqual(['基本信息', '金额'])
+    expect(sectionIdsOf(draft)).toEqual(['基本信息', '金额'])
 
     const renamed = renameSection(draft, '基本信息', '客户信息')
     expect(renamed.master.map(item => item.sectionId)).toEqual(['客户信息', '客户信息', '金额'])
-    expect(sectionIds(renamed)).toEqual(['客户信息', '金额'])
+    expect(sectionIdsOf(renamed)).toEqual(['客户信息', '金额'])
 
     const removed = removeSection(renamed, '客户信息')
     expect(removed.master.map(item => item.sectionId)).toEqual([null, null, '金额'])
-    expect(sectionIds(removed)).toEqual(['金额'])
+    expect(sectionIdsOf(removed)).toEqual(['金额'])
   })
 
   it('套用来源：来源专属字段被丢弃，本模块多出的字段回到字段池', () => {

@@ -33,6 +33,19 @@ export type DropTarget =
 
 export type DropResult = { draft: DesignDraft } | { rejected: string }
 
+/** 两次落点是否等价：拖拽时指针在同一落点内移动不应重复触发预览与重渲染。 */
+export function sameDropTarget(a: DropTarget, b: DropTarget): boolean {
+  if (a === b) return true
+  if (!a || !b || a.kind !== b.kind) return false
+  switch (a.kind) {
+    case 'insert': return b.kind === 'insert' && a.key === b.key && a.before === b.before
+    case 'merge': return b.kind === 'merge' && a.key === b.key
+    case 'tab': return b.kind === 'tab' && a.tabNo === b.tabNo
+    case 'section': return b.kind === 'section' && a.sectionId === b.sectionId
+    case 'remove': return true
+  }
+}
+
 export function parseDragId(id: string): DragSource | null {
   const parts = id.split(':')
   if (parts.length !== 3) return null
