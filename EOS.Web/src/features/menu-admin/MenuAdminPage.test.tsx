@@ -175,7 +175,6 @@ describe('MenuAdminPage', () => {
     apiClientMock.post.mockResolvedValue({ id: 999 })
     apiClientMock.put.mockResolvedValue(undefined)
     apiClientMock.delete.mockResolvedValue(undefined)
-    vi.spyOn(window, 'alert').mockImplementation(() => {})
   })
 
   afterEach(() => {
@@ -229,7 +228,7 @@ describe('MenuAdminPage', () => {
     enterEdit()
     fireEvent.click(screen.getByRole('button', { name: '保存' }))
     // onSuccess 以「保存成功」提示收尾，此时草稿回填已完成
-    await waitFor(() => expect(window.alert).toHaveBeenCalledWith('菜单保存成功。'))
+    await waitFor(() => expect(screen.getByText('菜单保存成功。')).toBeInTheDocument())
     expect(screen.getByText('已选择：基本参数（ID：11）')).toBeInTheDocument()
     expect(screen.getByLabelText('菜单名称')).toHaveValue('基本参数')
     expect(screen.queryByText(/请在左侧选择菜单节点/)).not.toBeInTheDocument()

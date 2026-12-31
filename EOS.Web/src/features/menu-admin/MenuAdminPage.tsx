@@ -633,10 +633,10 @@ export function MenuAdminPage() {
       setEditing(false)
       setDefaultColumnDrafts(null)
       setPublishResult(null)
-      if (!publishingRef.current) window.alert('菜单保存成功。')
+      if (!publishingRef.current) toast.notify({ variant: 'success', message: '菜单保存成功。' })
     },
     onError: (error) => {
-      window.alert(error instanceof ApiError ? `保存失败：${error.body.message}` : '保存失败。')
+      toast.notify({ variant: 'danger', title: '保存失败', message: error instanceof ApiError ? error.body.message : '保存失败。' })
     },
   })
 
@@ -677,7 +677,7 @@ export function MenuAdminPage() {
       setDraft((current) => (current && current.M_IDX === id ? { ...current, M_DESC: description } : current))
     },
     onError: (error) => {
-      window.alert(error instanceof ApiError ? `重命名失败：${error.body.message}` : '重命名失败。')
+      toast.notify({ variant: 'danger', title: '重命名失败', message: error instanceof ApiError ? error.body.message : '重命名失败。' })
     },
   })
 
@@ -692,7 +692,7 @@ export function MenuAdminPage() {
       setDraft((current) => (current && current.M_IDX === id ? { ...current, M_TAG: enabled } : current))
     },
     onError: (error) => {
-      window.alert(error instanceof ApiError ? `启停失败：${error.body.message}` : '启停失败。')
+      toast.notify({ variant: 'danger', title: '启停失败', message: error instanceof ApiError ? error.body.message : '启停失败。' })
     },
   })
 
@@ -705,10 +705,10 @@ export function MenuAdminPage() {
       notifyMenuChanged()
       setSelectedId(null)
       setDraft(null)
-      window.alert('删除成功。')
+      toast.notify({ variant: 'success', message: '删除成功。' })
     },
     onError: (error) => {
-      window.alert(error instanceof ApiError ? `删除失败：${error.body.message}` : '删除失败。')
+      toast.notify({ variant: 'danger', title: '删除失败', message: error instanceof ApiError ? error.body.message : '删除失败。' })
     },
   })
 
@@ -727,7 +727,7 @@ export function MenuAdminPage() {
       }
     },
     onError: (error) => {
-      window.alert(error instanceof ApiError ? `排序失败：${error.body.message}` : '排序失败。')
+      toast.notify({ variant: 'danger', title: '排序失败', message: error instanceof ApiError ? error.body.message : '排序失败。' })
     },
   })
 
@@ -762,7 +762,7 @@ export function MenuAdminPage() {
       }
     },
     onError: (error) => {
-      window.alert(error instanceof ApiError ? `移动失败：${error.body.message}` : '移动失败。')
+      toast.notify({ variant: 'danger', title: '移动失败', message: error instanceof ApiError ? error.body.message : '移动失败。' })
     },
   })
 
@@ -967,7 +967,7 @@ export function MenuAdminPage() {
 
   const openDefaultColumns = async (table: 'master' | 'detail') => {
     if (selectedId == null) {
-      window.alert('请先保存该菜单节点，再设置默认查询列。')
+      toast.notify({ variant: 'warning', message: '请先保存该菜单节点，再设置默认查询列。' })
       return
     }
     setDefaultColumnsLoading(true)
@@ -1020,7 +1020,7 @@ export function MenuAdminPage() {
 
   const startNewChild = () => {
     if (selectedId == null) {
-      window.alert('请先在左侧选择一父级菜单，然后再增加子节点。')
+      toast.notify({ variant: 'warning', message: '请先在左侧选择一父级菜单，然后再增加子节点。' })
       return
     }
     if (!confirmLeaveCurrent()) return
