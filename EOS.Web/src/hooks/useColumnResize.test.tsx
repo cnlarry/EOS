@@ -195,4 +195,57 @@ describe('useColumnResize', () => {
     expect(col.style.width).toBe('160px')
     rerender(<Harness storageKey="t1" minWidths={{ a: 160, b: 60 }} />)
   })
+
+  it('写回服务端的表格拖拽宽度上限为 300，与服务端钳制一致', () => {
+    const onColumnResize = vi.fn()
+    const { container } = render(<Harness storageKey="t1" persist={false} minWidths={{ a: 100, b: 60 }} onColumnResize={onColumnResize} />)
+    const table = container.querySelector('table')!
+    const handle = handleOf(table, 0)
+    fireEvent.pointerDown(handle, { clientX: 10 })
+    fireEvent.pointerMove(handle, { clientX: 600 })
+    fireEvent.pointerUp(handle, { clientX: 600 })
+    expect((table.querySelectorAll('colgroup col')[0] as HTMLTableColElement).style.width).toBe('300px')
+    expect(onColumnResize).toHaveBeenCalledWith('a', 300)
+  })
+
+  it('自适应宽度按实测内容计算并受服务端上限约束，批量自适应先量后统一落宽', () => {
+    const proto = Range.prototype as unknown as { getBoundingClientRect?: () => DOMRect }
+    const original = proto.getBoundingClientRect
+    Object.defineProperty(proto, 'getBoundingClientRect', {
+      configurable: true,
+      writable: true,
+      value: () => ({ left: 0, right: 500, width: 500, top: 0, bottom: 10, height: 10, x: 0, y: 0, toJSON: () => ({}) }) as DOMRect,
+    })
+    try {
+      const fitRef: { current: (() => Record<string, number>) | null } = { current: null }
+      const { container } = render(<Harness storageKey="t1" persist={false} minWidths={{ a: 100, b: 60 }} fitRef={fitRef} />)
+      expect(fitRef.current!()).toEqual({ a: 300, b: 300 })
+      const table = container.querySelector('table')!
+      expect((table.querySelectorAll('colgroup col')[0] as HTMLTableColElement).style.width).toBe('300px')
+      expect((table.querySelectorAll('colgroup col')[1] as HTMLTableColElement).style.width).toBe('300px')
+    } finally {
+      if (original) {
+        Object.defineProperty(proto, 'getBoundingClientRect', { configurable: true, writable: true, value: original })
+      } else {
+        delete proto.getBoundingClientRect
+      }
+    }
+  })
+
+  it('persist=false 时自适应/拖拽后的宽度在表头重渲染时不被旧数据源值打回', async () => {
+    const onColumnResize = vi.fn()
+    const { container } = render(<Harness storageKey="t1" persist={false} minWidths={{ a: 100, b: 60 }} onColumnResize={onColumnResize} />)
+    const table = container.querySelector('table')!
+    const handle = handleOf(table, 0)
+    fireEvent.pointerDown(handle, { clientX: 10 })
+    fireEvent.pointerUp(handle, { clientX: 10 })
+    fireEvent.pointerDown(handle, { clientX: 10 })
+    fireEvent.pointerUp(handle, { clientX: 10 })
+    expect(onColumnResize).toHaveBeenCalledWith('a', 48)
+    const col = () => (table.querySelectorAll('colgroup col')[0] as HTMLTableColElement).style.width
+    expect(col()).toBe('48px')
+    table.querySelector('th[data-col-key="a"]')!.appendChild(document.createElement('span'))
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(col()).toBe('48px')
+  })
 })

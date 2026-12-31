@@ -40,6 +40,15 @@ const definition = {
   masterPkOrder: ['PRO_NO', 'EDITION'],
 }
 
+const pairedDefinition = {
+  ...definition,
+  masterFields: [
+    { ...definition.masterFields[0], label: '产品编号', cellGroup: 'PRO', cellRole: 1 },
+    { ...definition.masterFields[1], key: 'PRO_NAME', label: '产品名称', width: 200, isPrimaryKey: false, isQueryable: false, cellGroup: 'PRO', cellRole: 2 },
+    ...definition.masterFields.slice(1),
+  ],
+}
+
 const records = {
   items: [
     { PRO_NO: 'P1', EDITION: 'A', QTY: '10', FLAG: true },
@@ -135,7 +144,7 @@ type RecordsMock = ((query: Record<string, string | undefined>) => unknown) | Re
 function installApiMocks(overrides: {
   records?: RecordsMock
   details?: unknown
-  definition?: unknown
+  definition?: unknown | (() => unknown)
   columnEditor?: unknown
 } = {}) {
   const recordData = overrides.records ?? records
@@ -144,7 +153,7 @@ function installApiMocks(overrides: {
   const columnEditorData = overrides.columnEditor ?? columnEditor
   apiClientMock.get.mockImplementation(async (path: string, options?: { query?: Record<string, string | undefined> }) => {
     const p = String(path)
-    if (p.endsWith('/definition')) return definitionData
+    if (p.endsWith('/definition')) return typeof definitionData === 'function' ? (definitionData as () => unknown)() : definitionData
     if (p.includes('/records')) return typeof recordData === 'function' ? recordData(options?.query ?? {}) : recordData
     if (p.includes('/details')) return detailData
     if (p.includes('/column-editor')) return columnEditorData
@@ -614,6 +623,43 @@ describe('DocumentWorkbenchPage', () => {
       { master: { PRO_NO: 48, EDITION: 48, QTY: 48, FLAG: 48 }, detail: { ITEM: 48 } },
     ))
     expect(apiClientMock.put).not.toHaveBeenCalledWith(expect.stringContaining('/field-settings/'), expect.anything())
+  })
+
+  it('合并列列宽只取主字段宽度，不叠加从字段宽度', async () => {
+    installApiMocks({ definition: pairedDefinition })
+    renderPage()
+    await loaded()
+    const th = document.querySelector('th[data-col-key="PRO_NO"]') as HTMLElement
+    expect(th).toHaveAttribute('data-col-min-width', '120')
+  })
+
+  it('合并列自适应后定义回读仍保持新宽度，不再被从字段默认宽度撑回', async () => {
+    let current = JSON.parse(JSON.stringify(pairedDefinition))
+    installApiMocks({ definition: () => current })
+    apiClientMock.put.mockImplementation(async (path: string, body?: unknown) => {
+      if (String(path) === '/document-workbench/1209/column-widths') {
+        const master = (body as { master?: Record<string, number> })?.master ?? {}
+        current = {
+          ...current,
+          masterFields: current.masterFields.map((field: { key: string; width: number }) =>
+            field.key in master ? { ...field, width: master[field.key] } : field,
+          ),
+        }
+      }
+      return undefined
+    })
+    renderPage()
+    await loaded()
+    fireEvent.click(screen.getByRole('button', { name: '自适应列宽' }))
+    await waitFor(() => expect(apiClientMock.put).toHaveBeenCalledWith(
+      '/document-workbench/1209/column-widths',
+      expect.objectContaining({ master: expect.objectContaining({ PRO_NO: 48 }) }),
+    ))
+    const th = document.querySelector('th[data-col-key="PRO_NO"]') as HTMLElement
+    const table = th.closest('table') as HTMLTableElement
+    await waitFor(() => expect(th).toHaveAttribute('data-col-min-width', '48'))
+    const col = table.querySelectorAll('colgroup col')[1] as HTMLTableColElement
+    expect(col.style.width).toBe('48px')
   })
 
   it('不提供行高切换按钮', async () => {

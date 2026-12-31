@@ -285,7 +285,9 @@ export function DocumentWorkbenchPage({ underlay = false }: { underlay?: boolean
       meta:{
         className:alignClass(field.headerAlign),
         cellClassName:alignClass(field.align, field.dataType),
-        minWidth:field.width+(companion?companion.width:0),
+        // 合并列只有一张列宽：拖拽/自适应/持久化都按主字段，不能再叠加从字段宽度，
+        // 否则保存后定义回读会把个人宽度与从字段默认宽度相加，列宽被重新撑开。
+        minWidth:field.width,
         filterable:forDetail?undefined:field.isQueryable,
         dataType:field.dataType,
         truncate:(field.dataType??'').toLowerCase()!=='bit',

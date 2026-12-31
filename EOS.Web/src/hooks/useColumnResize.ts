@@ -20,6 +20,53 @@ const defaultsByTable = new WeakMap<HTMLTableElement, Map<string, number>>()
 /** 自适应列宽的单元格测量上限：表行数远超视口时逐行测量会卡顿，采样前 N 行即可代表内容宽度 */
 const MAX_MEASURE_ROWS = 300
 
+/** 服务端列宽上限（与 WorkbenchFieldMetaMapper.FilterColumnWidths 同源），个人宽度写回后会被钳制到该值 */
+const MAX_SERVER_WIDTH = 300
+
+// 控件按自身盒子量一次（含内边距/边框），不再拆到内部文本，避免按钮组/徽标重复计算
+const ATOMIC_CONTENT_SELECTOR = 'button, input, select, textarea, img, svg, canvas, .badge, .btn, .form-check-input, .form-select, .form-control'
+// 表头里的拖拽手柄与弹出层不属于列内容
+const MEASURE_EXCLUDE_SELECTOR = '.erp-col-resizer, .erp-header-menu, .erp-column-filter-popover, .erp-sort-priority'
+
+/**
+ * 量取元素内容在当前排版下的自然宽度（不含元素自身 padding/border）。
+ *
+ * 用 Range 读取已排版内容：嵌套结构（合并列上下两行取最宽、按钮组同行取并集、不同字号的子元素）
+ * 都按真实字体与布局计算，且不会因单元格当前列宽裁剪（ellipsis）而变窄。
+ */
+function measureContentWidth(root: Element): number {
+  if (typeof document.createRange !== 'function') return 0
+  const range = document.createRange()
+  if (typeof range.getBoundingClientRect !== 'function') return 0
+  let left = Number.POSITIVE_INFINITY
+  let right = Number.NEGATIVE_INFINITY
+  const include = (rect: DOMRect) => {
+    if (!rect || rect.width <= 0) return
+    if (rect.left < left) left = rect.left
+    if (rect.right > right) right = rect.right
+  }
+  const visit = (node: Node) => {
+    if (node.nodeType === 3) {
+      const text = node.nodeValue ?? ''
+      if (text.trim().length === 0) return
+      range.selectNode(node)
+      include(range.getBoundingClientRect())
+      return
+    }
+    if (node.nodeType !== 1) return
+    const element = node as Element
+    if (element.matches(MEASURE_EXCLUDE_SELECTOR)) return
+    if (element.matches(ATOMIC_CONTENT_SELECTOR)) {
+      range.selectNode(element)
+      include(range.getBoundingClientRect())
+      return
+    }
+    for (const child of Array.from(element.childNodes)) visit(child)
+  }
+  for (const child of Array.from(root.childNodes)) visit(child)
+  return right > left ? right - left : 0
+}
+
 /**
  * 表格列宽拖拽调整。
  *
@@ -50,10 +97,32 @@ export function useColumnResize(tableRef: RefObject<HTMLTableElement | null>, st
     const MIN_WIDTH = 48
 
     let colgroup: HTMLTableColElement | null = null
-    let active: { index: number; columnKey: string; th: HTMLTableCellElement; startX: number; startWidth: number; minWidth: number; dragged: boolean } | null = null
+    let active: { index: number; columnKey: string; th: HTMLTableCellElement; startX: number; startWidth: number; minWidth: number; maxWidth: number; dragged: boolean } | null = null
     // 双击自动适配列宽的判定：记录上一次“点击（无位移）松开”的时间与列
     let lastClick: { time: number; columnKey: string } | null = null
     const defaults = defaultsByTable.get(table) ?? (defaultsByTable.set(table, new Map<string, number>()), defaultsByTable.get(table)!)
+    // 用户刚操作的列宽（拖拽/自适应）在服务端回写前先压住旧值，避免表头重渲染触发 apply 把宽度打回去。
+    const optimistic = new Map<string, number>()
+    // 记录每列最近一次看到的数据源宽度，用来识别"服务端值已变化/已回写"。
+    const lastServerMin = new Map<string, number>()
+
+    const maxWidthOf = (th: HTMLTableCellElement): number => {
+      const metaMax = parseFloat(th.dataset.colMaxWidth ?? '') || 0
+      // 写回服务端的列宽受服务端上限约束（其他列表本地持久化，不套这一上限）
+      const serverMax = persist ? 0 : MAX_SERVER_WIDTH
+      if (metaMax > 0 && serverMax > 0) return Math.min(metaMax, serverMax)
+      return metaMax > 0 ? metaMax : serverMax
+    }
+
+    /** 列宽钳制：下限取 MIN_WIDTH / minWidthFloor / 表头内容宽，上限取列声明的 maxWidth 与服务端上限。上限优先于下限。 */
+    const clampColumnWidth = (width: number, th: HTMLTableCellElement, extraMin = 0): number => {
+      const floor = th.dataset.colMinFloor === 'true' ? (parseFloat(th.dataset.colMinWidth ?? '') || 0) : 0
+      const min = Math.max(MIN_WIDTH, floor, extraMin)
+      const max = maxWidthOf(th)
+      const lower = max > 0 ? Math.min(min, max) : min
+      const clamped = Math.max(lower, width)
+      return max > 0 ? Math.min(clamped, max) : clamped
+    }
 
     const thsOf = () => Array.from(table.tHead?.querySelectorAll('th') ?? [])
     const colKeys = () => thsOf().map((th, index) => th.dataset.colKey ?? String(index))
@@ -117,14 +186,29 @@ export function useColumnResize(tableRef: RefObject<HTMLTableElement | null>, st
       const keys = colKeys()
       if (ths.length === 0) return
 
-      // 清除已不存在的列键默认值（模块切换/选择列变化时防止错位）
+      // 清除已不存在的列键缓存（模块切换/选择列变化时防止错位）
       for (const key of [...defaults.keys()]) {
         if (!keys.includes(key)) defaults.delete(key)
+      }
+      for (const key of [...optimistic.keys()]) {
+        if (!keys.includes(key)) optimistic.delete(key)
+      }
+      for (const key of [...lastServerMin.keys()]) {
+        if (!keys.includes(key)) lastServerMin.delete(key)
       }
 
       ths.forEach((th, index) => {
         const key = keys[index]
         const minWidth = parseFloat(th.dataset.colMinWidth ?? '') || 0
+        // 数据源宽度变化（服务端回写/重置/字段默认宽度调整）：清掉本地乐观覆盖，以新值为准
+        if (minWidth > 0) {
+          const previous = lastServerMin.get(key)
+          if (previous !== minWidth) {
+            lastServerMin.set(key, minWidth)
+            optimistic.delete(key)
+            if (th.dataset.colAutofit !== 'true' && defaults.get(key) !== minWidth) defaults.set(key, minWidth)
+          }
+        }
         // 初始按内容自适应的列（操作列）：默认宽度取实测内容宽度，
         // 而不是写死的 data-col-min-width，也不是表头文字那点宽度。
         if (th.dataset.colAutofit === 'true') {
@@ -135,10 +219,7 @@ export function useColumnResize(tableRef: RefObject<HTMLTableElement | null>, st
           }
           return
         }
-        if (minWidth > 0) {
-          // DISPLAY_LENGTH 是服务端来源：变化时跟随（列宽写回后自动更新）
-          if (defaults.get(key) !== minWidth) defaults.set(key, minWidth)
-        } else if (!defaults.has(key)) {
+        if (minWidth === 0 && !defaults.has(key)) {
           defaults.set(key, Math.round(th.getBoundingClientRect().width) || MIN_WIDTH)
         }
       })
@@ -153,9 +234,11 @@ export function useColumnResize(tableRef: RefObject<HTMLTableElement | null>, st
         const minWidth = parseFloat(th.dataset.colMinWidth ?? '') || 0
         // 编辑态列（data-col-min-floor）：DISPLAY_LENGTH 同时作为硬下限，历史/拖拽宽度不得低于它
         const floor = th.dataset.colMinFloor === 'true' ? minWidth : 0
-        const base = (typeof saved[key] === 'number' && saved[key] > 0) ? saved[key] : (defaults.get(key) ?? 0)
-        // 有最大宽度上限（如选择器巨量内容防护）时钳制列宽，历史/拖拽宽度同样受约束
-        const maxWidth = parseFloat(th.dataset.colMaxWidth ?? '') || 0
+        const base = (typeof saved[key] === 'number' && saved[key] > 0)
+          ? saved[key]
+          : (optimistic.get(key) ?? defaults.get(key) ?? 0)
+        // 有最大宽度上限（如选择器巨量内容防护、服务端列宽上限）时钳制列宽，历史/拖拽宽度同样受约束
+        const maxWidth = maxWidthOf(th)
         const width = maxWidth > 0 ? Math.min(Math.max(floor, base), maxWidth) : Math.max(floor, base)
         if (cols[index]) cols[index].style.width = width > 0 ? `${width}px` : ''
       })
@@ -171,61 +254,6 @@ export function useColumnResize(tableRef: RefObject<HTMLTableElement | null>, st
         handle.title = '拖动调整列宽'
         th.appendChild(handle)
       })
-    }
-
-    /**
-     * 表头内容自然宽度（不含当前列宽、不含拖拽手柄），用于计算列宽下限。
-     */
-    const measureHeaderContent = (th: HTMLTableCellElement): number => {
-      const resizer = th.querySelector('.erp-col-resizer')
-      const contentEl = Array.from(th.children).find((el) => el !== resizer) as HTMLElement | undefined
-      if (contentEl) return Math.ceil(contentEl.getBoundingClientRect().width)
-      const style = getComputedStyle(th)
-      const span = document.createElement('span')
-      span.style.cssText = 'position:absolute;visibility:hidden;white-space:nowrap;top:0;left:0;'
-      span.style.fontSize = style.fontSize
-      span.style.fontFamily = style.fontFamily
-      span.style.fontWeight = style.fontWeight
-      span.style.fontStyle = style.fontStyle
-      span.style.letterSpacing = style.letterSpacing
-      span.textContent = th.textContent ?? ''
-      document.body.appendChild(span)
-      const width = Math.ceil(span.getBoundingClientRect().width)
-      span.remove()
-      return width
-    }
-
-    /**
-     * 单元格文本内容宽度：用隐藏 span 按单元格字体测量（返回纯内容宽，不含内边距）。
-     */
-    const measureCellContent = (td: HTMLTableCellElement): number => {
-      const style = getComputedStyle(td)
-      const span = document.createElement('span')
-      span.style.cssText = 'position:absolute;visibility:hidden;white-space:nowrap;top:0;left:0;'
-      span.style.fontSize = style.fontSize
-      span.style.fontFamily = style.fontFamily
-      span.style.fontWeight = style.fontWeight
-      span.style.fontStyle = style.fontStyle
-      span.style.letterSpacing = style.letterSpacing
-      span.textContent = td.textContent ?? ''
-      document.body.appendChild(span)
-      const width = Math.ceil(span.getBoundingClientRect().width)
-      span.remove()
-      return width
-    }
-
-    /**
-     * 交互单元格（按钮组/复选框/徽标等）真实内容宽度：
-     * 同一弹性行内的控件按「宽度之和 + 间距」计算，避免按 textContent 拼接
-     * 低估按钮组宽度（如操作列 复制/编辑/删除）。
-     */
-    const measureCellInteractive = (td: HTMLTableCellElement, padding: number, border: number): number => {
-      const controls = Array.from(td.querySelectorAll('button, input, select, a, .badge'))
-      if (controls.length === 0) return 0
-      const parent = controls[0].parentElement
-      const gap = parent ? (parseFloat(getComputedStyle(parent).columnGap) || 0) : 0
-      const widths = controls.map((el) => el.getBoundingClientRect().width)
-      return widths.reduce((sum, width) => sum + width, 0) + gap * (controls.length - 1) + padding + border
     }
 
     const saveWidths = () => {
@@ -254,14 +282,16 @@ export function useColumnResize(tableRef: RefObject<HTMLTableElement | null>, st
       const thStyle = getComputedStyle(th)
       const thPadding = (parseFloat(thStyle.paddingLeft) || 0) + (parseFloat(thStyle.paddingRight) || 0)
       const thBorder = th.offsetWidth - th.clientWidth
-      const headerWidth = measureHeaderContent(th) + thPadding + thBorder
+      const headerWidth = Math.ceil(measureContentWidth(th) + thPadding + thBorder)
       let dataWidth = 0
       let measuredRows = 0
+      const columnCount = thsOf().length
       rowLoop:
       for (const tbody of table.tBodies) {
         for (const row of Array.from(tbody.rows)) {
-          // 虚拟化占位行无真实内容，跳过
+          // 虚拟化占位行 / 跨列占位行无真实单元格，跳过
           if (row.classList.contains('erp-virtual-spacer')) continue
+          if (row.cells.length !== columnCount) continue
           // 大表逐行测量会卡顿（双击/批量自适应），采样前 N 行即可代表内容宽度
           if (measuredRows >= MAX_MEASURE_ROWS) break rowLoop
           measuredRows += 1
@@ -270,18 +300,23 @@ export function useColumnResize(tableRef: RefObject<HTMLTableElement | null>, st
           const cellStyle = getComputedStyle(cell)
           const cellPadding = (parseFloat(cellStyle.paddingLeft) || 0) + (parseFloat(cellStyle.paddingRight) || 0)
           const cellBorder = cell.offsetWidth - cell.clientWidth
-          dataWidth = Math.max(
-            dataWidth,
-            measureCellContent(cell) + cellPadding + cellBorder,
-            measureCellInteractive(cell, cellPadding, cellBorder),
-          )
+          const contentWidth = measureContentWidth(cell)
+          if (contentWidth > 0) dataWidth = Math.max(dataWidth, Math.ceil(contentWidth + cellPadding + cellBorder))
         }
       }
-      const maxWidth = parseFloat(th.dataset.colMaxWidth ?? '') || 0
-      const width = maxWidth > 0
-        ? Math.min(Math.max(MIN_WIDTH, headerWidth, dataWidth), maxWidth)
-        : Math.max(MIN_WIDTH, headerWidth, dataWidth)
+      const width = Math.ceil(clampColumnWidth(Math.max(MIN_WIDTH, headerWidth, dataWidth), th))
       return { width, measuredRows }
+    }
+
+    /** 立即落一列宽度并记为本地乐观值，避免服务端回写前被表头重渲染打回旧宽度 */
+    const applyLocalWidth = (index: number, width: number) => {
+      const cols = ensureCols()
+      if (cols[index]) cols[index].style.width = `${width}px`
+      const key = colKeys()[index]
+      if (key) {
+        optimistic.set(key, width)
+        defaults.set(key, width)
+      }
     }
 
     /**
@@ -290,8 +325,8 @@ export function useColumnResize(tableRef: RefObject<HTMLTableElement | null>, st
      */
     const fitColumn = (index: number): number => {
       const { width } = measureFitWidth(index)
-      const cols = ensureCols()
-      if (cols[index]) cols[index].style.width = `${width}px`
+      if (width <= 0) return 0
+      applyLocalWidth(index, width)
       saveWidths()
       return width
     }
@@ -306,18 +341,26 @@ export function useColumnResize(tableRef: RefObject<HTMLTableElement | null>, st
     }
 
     /**
-     * 自适应全部列：跳过固定列（如选择列），应用宽度并返回「列键 → 新宽度」，
-     * 供调用方一次性批量写回服务端，避免逐列回调造成低效。
+     * 自适应全部列：跳过固定列（如选择列），先全部量完再统一落宽度并返回「列键 → 新宽度」，
+     * 供调用方一次性批量写回服务端，避免逐列回调造成低效；统一落宽也避免中途重排影响后续测量。
      */
     const fitAllColumns = (): Record<string, number> => {
-      const fitted: Record<string, number> = {}
-      thsOf().forEach((th, index) => {
+      const ths = thsOf()
+      const keys = colKeys()
+      const targets: { index: number; key: string; width: number }[] = []
+      ths.forEach((th, index) => {
         // 固定列（如选择列/冻结操作列）没有对应 FIELDS 记录，跳过，避免写回 404
         if (th.dataset.colResizable === 'false') return
-        const key = colKeys()[index]
-        const width = fitColumn(index)
-        if (key && width > 0) fitted[key] = Math.round(width)
+        const { width } = measureFitWidth(index)
+        const key = keys[index]
+        if (key && width > 0) targets.push({ index, key, width })
       })
+      const fitted: Record<string, number> = {}
+      for (const target of targets) {
+        applyLocalWidth(target.index, target.width)
+        fitted[target.key] = target.width
+      }
+      if (targets.length > 0) saveWidths()
       return fitted
     }
     if (fitRef) fitRef.current = fitAllColumns
@@ -383,10 +426,15 @@ export function useColumnResize(tableRef: RefObject<HTMLTableElement | null>, st
         activeTh.classList.remove('erp-col-resizing-active')
         active = null
         if (dragged) {
-          // 真实拖拽：持久化列宽并通知调用方
+          // 真实拖拽：持久化列宽、记住本地值并通知调用方
           saveWidths()
           const col = ensureCols()[index]
-          if (col && col.style.width) notify(columnKey, Number.parseInt(col.style.width, 10))
+          const width = col && col.style.width ? Number.parseInt(col.style.width, 10) : NaN
+          if (Number.isFinite(width) && width > 0) {
+            optimistic.set(columnKey, width)
+            defaults.set(columnKey, width)
+            notify(columnKey, width)
+          }
           lastClick = null
         } else if (lastClick && Date.now() - lastClick.time < 500 && lastClick.columnKey === columnKey) {
           // 无位移的第二次点击（双击）：自动适配列宽
@@ -405,7 +453,7 @@ export function useColumnResize(tableRef: RefObject<HTMLTableElement | null>, st
     const onPointerMove = (event: PointerEvent) => {
       if (!active) return
       if (Math.abs(event.clientX - active.startX) > 4) active.dragged = true
-      const width = Math.max(active.minWidth, active.startWidth + (event.clientX - active.startX))
+      const width = Math.min(Math.max(active.minWidth, Math.round(active.startWidth + (event.clientX - active.startX))), active.maxWidth)
       ensureCols()[active.index].style.width = `${width}px`
     }
     const onPointerDown = (event: PointerEvent) => {
@@ -423,8 +471,8 @@ export function useColumnResize(tableRef: RefObject<HTMLTableElement | null>, st
       const style = getComputedStyle(th)
       const padding = (parseFloat(style.paddingLeft) || 0) + (parseFloat(style.paddingRight) || 0)
       const border = th.offsetWidth - th.clientWidth
-      const floor = th.dataset.colMinFloor === 'true' ? (parseFloat(th.dataset.colMinWidth ?? '') || 0) : 0
-      const minWidth = Math.max(MIN_WIDTH, measureHeaderContent(th) + padding + border, floor)
+      const minWidth = clampColumnWidth(measureContentWidth(th) + padding + border, th)
+      const maxWidth = maxWidthOf(th) || Number.POSITIVE_INFINITY
       th.classList.add('erp-col-resizing-active')
       active = {
         index,
@@ -433,6 +481,7 @@ export function useColumnResize(tableRef: RefObject<HTMLTableElement | null>, st
         startX: event.clientX,
         startWidth: Number.isFinite(colWidth) && colWidth > 0 ? colWidth : th.getBoundingClientRect().width,
         minWidth,
+        maxWidth,
         dragged: false,
       }
       document.body.classList.add('erp-col-resizing')
