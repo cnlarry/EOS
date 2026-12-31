@@ -2,7 +2,7 @@ using System.Data;
 using EOS.API.Models;
 using Microsoft.Data.SqlClient;
 
-namespace EOS.API.Data;
+namespace EOS.API.Data.Workbench;
 
 /// <summary>
 /// 通用区划控件的保存期校验与名称回填：

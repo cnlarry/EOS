@@ -1,4 +1,5 @@
 using EOS.API.Data;
+using EOS.API.Data.Workbench;
 using EOS.API.Models;
 using Xunit;
 

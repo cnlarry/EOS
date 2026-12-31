@@ -1,3 +1,4 @@
+using EOS.API.Data.Metadata;
 using EOS.API.Models;
 
 namespace EOS.API.Data;

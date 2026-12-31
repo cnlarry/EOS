@@ -3,7 +3,7 @@ using System.Globalization;
 using EOS.API.Models;
 using Microsoft.Data.SqlClient;
 
-namespace EOS.API.Data;
+namespace EOS.API.Data.Workbench;
 
 /// <summary>单号预占结果。</summary>
 public sealed record NumberReservation(

@@ -1,6 +1,6 @@
 using System.Text.Json;
 
-namespace EOS.API.Data;
+namespace EOS.API.Data.Metadata;
 
 /// <summary>
 /// FIELDS.FORM_OPTIONS 中的通用区划控件配置：

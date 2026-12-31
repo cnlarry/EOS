@@ -3,6 +3,7 @@ using Microsoft.Data.SqlClient;
 
 using EOS.API.Data.Effects;
 using EOS.API.Data.Inventory;
+using EOS.API.Data.Metadata;
 using EOS.API.Data.Workbench;
 using EOS.API.Models;
 

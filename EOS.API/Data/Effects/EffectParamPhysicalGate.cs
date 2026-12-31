@@ -1,3 +1,4 @@
+using EOS.API.Data.Metadata;
 using EOS.API.Models;
 using Microsoft.Data.SqlClient;
 

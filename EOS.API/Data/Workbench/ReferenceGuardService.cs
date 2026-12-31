@@ -4,7 +4,7 @@ using System.Text.Json;
 using EOS.API.Models;
 using Microsoft.Data.SqlClient;
 
-namespace EOS.API.Data;
+namespace EOS.API.Data.Workbench;
 
 /// <summary>
 /// 引用存在性守卫：ONLY_CHOOSE 字段提交非空值时，值必须存在于其选择器来源表的目标列里。

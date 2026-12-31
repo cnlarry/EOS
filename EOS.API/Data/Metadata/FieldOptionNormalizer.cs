@@ -1,7 +1,7 @@
 using System.Text.Encodings.Web;
 using System.Text.Json;
 
-namespace EOS.API.Data;
+namespace EOS.API.Data.Metadata;
 
 /// <summary>
 /// 字段保存时校验并规范化 FIELDS.FORM_OPTIONS：能救的写法改成标准写法，救不了的拒绝（返回错误文案）。

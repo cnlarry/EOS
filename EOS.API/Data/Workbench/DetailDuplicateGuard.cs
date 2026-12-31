@@ -1,7 +1,7 @@
 using System.Globalization;
 using EOS.API.Models;
 
-namespace EOS.API.Data;
+namespace EOS.API.Data.Workbench;
 
 /// <summary>
 /// 明细重复行守卫（与前端 formValidation.validateDetailRows 同口径）：

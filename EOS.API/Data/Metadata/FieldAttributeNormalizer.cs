@@ -1,6 +1,6 @@
 using System.Globalization;
 
-namespace EOS.API.Data;
+namespace EOS.API.Data.Metadata;
 
 /// <summary>
 /// 字段录入期属性（FIELDS.PLACEHOLDER / MIN_VALUE / MAX_VALUE / VERIFY_MESSAGE / REGEX_MESSAGE）的保存期规范化：

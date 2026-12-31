@@ -1,4 +1,5 @@
 using EOS.API.Data;
+using EOS.API.Data.Metadata;
 using Xunit;
 
 namespace EOS.API.Tests;

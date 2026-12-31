@@ -2,7 +2,7 @@ using System.Data;
 using EOS.API.Models;
 using Microsoft.Data.SqlClient;
 
-namespace EOS.API.Data;
+namespace EOS.API.Data.Metadata;
 
 /// <summary>
 /// MODULE_DETAIL_TABLES 读取与主键关联列校验（多明细表模型 P2）。

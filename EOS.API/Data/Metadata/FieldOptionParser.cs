@@ -1,7 +1,7 @@
 using System.Text.Json;
 using EOS.API.Models;
 
-namespace EOS.API.Data;
+namespace EOS.API.Data.Metadata;
 
 /// <summary>
 /// FIELDS.FORM_OPTIONS 的唯一读入口（容错解析）：
