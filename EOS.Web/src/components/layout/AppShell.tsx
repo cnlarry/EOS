@@ -14,6 +14,7 @@ import {
 import { Fragment, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, type CSSProperties } from 'react'
 import { NavLink, UNSAFE_DataRouterContext, parsePath, useLocation, useNavigate, type RouteObject } from 'react-router-dom'
 import { useAuth } from '../../features/auth/authContext'
+import { useNavActiveHighlight } from '../../hooks/useNavActiveHighlight'
 import type { NavigationItem } from '../../features/auth/types'
 import { AssistantDock } from '../../features/assistant/AssistantDock'
 import { AssistantProvider } from '../../features/assistant/AssistantProvider'
@@ -220,6 +221,7 @@ export function AppShell({ routes = WORKSPACE_ROUTES }: AppShellProps = {}) {
   const [navFlyout, setNavFlyout] = useState<NavFlyoutLevel[]>([])
   const [menuQuery, setMenuQuery] = useState('')
   const searchInputRef = useRef<HTMLInputElement | null>(null)
+  const navRef = useRef<HTMLDivElement | null>(null)
   const { bootstrap, logout } = useAuth()
   const { notify } = useToast()
   // 侧栏底部用户卡：姓名/角色缺失时退回用户名，避免卡片出现空行
@@ -330,6 +332,12 @@ export function AppShell({ routes = WORKSPACE_ROUTES }: AppShellProps = {}) {
   const isFormEditor = wbAction !== null
   const workbenchId = workbenchModuleId(location.pathname)
   const basePath = workbenchId ? workbenchList(workbenchId) : location.pathname.replace(/\/(new|edit|view)$/, '')
+  // 菜单高亮块：同组内切换滑动，跨组淡入；搜索态不显示，拖拽改宽时不做位移动画
+  const navHighlightRef = useNavActiveHighlight(
+    navRef,
+    `${basePath}|${menuQuery}|${sidebarCollapsed}|${sidebarWidth}|${[...expandedIds].sort().join(',')}`,
+    { enabled: menuQuery.trim() === '', animate: !sidebarResizing },
+  )
   // 跨模块关联字段浏览（FieldBrowseLink 带入 from）：面包屑/分区按来源工作台呈现，
   // 叶子（来源模块）可点击返回原工作台列表。仅当为合法模块 ID 且不同于当前模块时生效。
   const pathModuleId = workbenchId
@@ -1025,7 +1033,11 @@ export function AppShell({ routes = WORKSPACE_ROUTES }: AppShellProps = {}) {
           depth > 1 ? ({ '--menu-gpad': `${groupPad(depth)}px` } as React.CSSProperties) : undefined
         return (
           <Fragment key={item.id}>
-            <div className={`erp-nav-group erp-nav-group-depth-${depth}`} style={groupStyle}>
+            <div
+              className={`erp-nav-group erp-nav-group-depth-${depth}`}
+              style={groupStyle}
+              data-menu-group={depth === 1 ? item.id : undefined}
+            >
               <button
                 className={`nav-link erp-nav-group-toggle ${isGroupActive ? 'group-active' : ''}${isBranchOpen ? ' group-open' : ''}`}
                 type="button"
@@ -1056,6 +1068,7 @@ export function AppShell({ routes = WORKSPACE_ROUTES }: AppShellProps = {}) {
               <div
                 className="erp-nav-children"
                 style={{ '--menu-line': `${lineSidebar(depth + 1)}px` } as React.CSSProperties}
+                data-menu-group={depth === 1 ? item.id : undefined}
               >
                 {renderChildren(item.children, depth + 1)}
               </div>
@@ -1075,6 +1088,7 @@ export function AppShell({ routes = WORKSPACE_ROUTES }: AppShellProps = {}) {
             to={item.route!}
             title={menuTip(item)}
             style={childStyle}
+            data-menu-group={depth === 1 ? item.id : undefined}
             onClick={openTabFromLink(item.route!)}
           >
             {depth === 1 && <span className="nav-link-icon"><Icon size={18} stroke={1.7} /></span>}
@@ -1157,7 +1171,8 @@ export function AppShell({ routes = WORKSPACE_ROUTES }: AppShellProps = {}) {
               )}
             </div>
           )}
-          <div className="navbar-nav">
+          <div className="navbar-nav" ref={navRef}>
+            <span className="erp-nav-active-highlight" aria-hidden="true" ref={navHighlightRef} />
             {trimmedQuery ? (
               <div className="erp-nav-search-results">
                 {searchResults.length === 0 ? (

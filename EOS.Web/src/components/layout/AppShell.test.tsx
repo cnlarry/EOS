@@ -215,6 +215,48 @@ describe('AppShell', () => {
     expect(screen.getByRole('link', { name: '销售子页' })).toBeInTheDocument()
   })
 
+  it('菜单高亮块按顶层分组选择过渡：组内滑动，跨组淡入', () => {
+    renderShell('/dashboard')
+    const marker = () => document.querySelector('.erp-nav-active-highlight') as HTMLElement
+
+    // 首帧直接落在当前项上，不播放入场动画
+    expect(marker().dataset.motion).toBe('initial')
+
+    // 首页 -> 计数器：跨顶层分组，淡入
+    fireEvent.click(screen.getByRole('link', { name: '计数器' }))
+    expect(marker().dataset.motion).toBe('fade')
+
+    // 计数器 -> 销售订单：跨组淡入；叶子靠最近的分组容器取到顶层分组标识
+    fireEvent.click(screen.getByRole('button', { name: '销售管理' }))
+    fireEvent.click(screen.getByRole('link', { name: '销售订单' }))
+    expect(marker().dataset.motion).toBe('fade')
+    expect(screen.getByRole('link', { name: '销售订单' }).closest('[data-menu-group]')?.getAttribute('data-menu-group')).toBe('sales')
+
+    // 销售订单 -> 销售子页：同属 sales 顶层分组，快速滑动
+    fireEvent.click(screen.getByRole('button', { name: '销售子组' }))
+    fireEvent.click(screen.getByRole('link', { name: '销售子页' }))
+    expect(marker().dataset.motion).toBe('slide')
+
+    // 再开计数器：跨组，淡入
+    fireEvent.click(screen.getByRole('link', { name: '计数器' }))
+    expect(marker().dataset.motion).toBe('fade')
+  })
+
+  it('多页签切换时活动块水平滑动', () => {
+    renderShell('/dashboard')
+    const marker = () => document.querySelector('.erp-tab-active-highlight') as HTMLElement
+    expect(marker().dataset.motion).toBe('initial')
+
+    fireEvent.click(screen.getByRole('link', { name: '计数器' }))
+    expect(marker().dataset.motion).toBe('slide')
+
+    fireEvent.click(screen.getByRole('tab', { name: /首页/ }))
+    expect(marker().dataset.motion).toBe('slide')
+
+    fireEvent.click(screen.getByRole('tab', { name: /计数器/ }))
+    expect(marker().dataset.motion).toBe('slide')
+  })
+
   it('菜单搜索命中后显示面包屑并可直达', () => {
     renderShell('/dashboard')
     fireEvent.click(screen.getByRole('button', { name: '销售管理' }))
