@@ -308,7 +308,7 @@
   display: grid;
   /* 与运行态同一行高基准：格里的 grid-row: span N 因此看得见（否则行高全是 auto，
      ROW_SPAN 只会把内容摊薄在几条空行上，"调成 2 行"在画板上没有任何反馈） */
-  grid-auto-rows: minmax(var(--erp-form-row-height, calc(var(--erp-form-control-height, 32px) + 10px)), auto);
+  grid-auto-rows: minmax(var(--erp-form-row-height, calc(var(--erp-form-control-height, 30px) + 10px)), auto);
   gap: 1px;
   /* 与运行态 erp-form-row 同口径：间隙用白底，不画字段之间的细线 */
   background: var(--tblr-bg-surface);
@@ -358,7 +358,7 @@
 
 /* 占位框的宽度 = 运行态控件的宽度：与运行态同一口径——两两组合（如编号 + 名称）右宽左窄（4:6），
    三组合及以上仍等宽均分（长宽高不因字段代号长短或顺序变成一长一短）。
-   高度同样取运行态控件 token（32px）：设计时看到的格子高度必须就是运行时的高度，
+   高度同样取运行态控件 token（30px）：设计时看到的格子高度必须就是运行时的高度，
    否则"一行字段在窗体里占多高"在设计态无从判断（原先 22px 的矮框会让整行看着更松）。 */
 .erp-form-cell-controls > .erp-designer-field {
   flex: 1 1 0;
@@ -388,7 +388,7 @@
   gap: 4px;
   flex: 1;
   min-width: 0;
-  height: var(--erp-form-control-height, 32px);
+  height: var(--erp-form-control-height, 30px);
   /* 与运行态输入框同一内边距（高度由 token 决定，文字靠 flex 垂直居中） */
   padding: 0 6px 0 9px;
   font-family: var(--tblr-font-monospace, monospace);

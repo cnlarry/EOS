@@ -140,7 +140,7 @@ function TextareaControl({ field, value, disabled, onChange, onBlur, error }: Co
     <textarea
       className={controlClassName(error)}
       rows={rowSpan}
-      style={{ minHeight: `calc(var(--erp-form-control-height, 32px) * ${rowSpan})` }}
+      style={{ minHeight: `calc(var(--erp-form-control-height, 30px) * ${rowSpan})` }}
       value={value}
       maxLength={field.maxLength ?? undefined}
       placeholder={field.placeholder ?? undefined}

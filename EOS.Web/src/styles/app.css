@@ -32,7 +32,7 @@
   /* 电子表格单元格留白档位：数据行与表头共用这一对值，行高随之确定
      （12px 字 × 1.43 行高 + 上下各 6.5px ≈ 30px）。放宽只改这里，不要在页面或
      feature 的 .css 里重写 padding；主表与明细表共用同一档，明细编辑行因格内是
-     统一表单控件高度（32px）的输入控件而自然更高，占位行按同一算式跟齐（见 .erp-detail-filler）。 */
+     统一表单控件高度（30px）的输入控件而自然更高，占位行按同一算式跟齐（见 .erp-detail-filler）。 */
   --erp-table-cell-pad-y: 6.5px;
   --erp-table-cell-pad-x: 5px;
 
@@ -2446,10 +2446,10 @@ button.erp-catalog-group-title:hover { background: var(--tblr-primary-lt); }
 :root {
   --erp-form-label-min: 64px;
   --erp-form-label-width: 80px;
-  --erp-form-control-height: 32px;
+  --erp-form-control-height: 30px;
   --erp-form-control-font: 13px;
   --erp-form-group-gap: 10px;
-  /* 控件与其附属按钮（选择器）的间距，复合格内按钮两侧统一使用，保证等距 */
+  /* 字段之间与组合格内各字段的间距（带选择器的字段其按钮紧贴控件，不占此间距） */
   --erp-form-control-gap: 6px;
   /* 栅格基准行高：ROW_SPAN=1 的格正好这么高（控件高度 + 上下各 5px 内边距）；
      行高 >1 的格按这个基准乘出来，否则"行高"只是空的栅格占位、界面上看不出差别 */
@@ -2471,7 +2471,7 @@ button.erp-catalog-group-title:hover { background: var(--tblr-primary-lt); }
   grid-template-columns: repeat(var(--erp-form-cols, 2), minmax(0, 1fr));
   /* 行高基准：ROW_SPAN=1 的格正好这么高（控件高度 + 上下 10px）；跨 2/3 行的格因此真的占 2/3 行高。
      minmax 而非定值——内容更高的格（多行文本框、错误提示）仍能把行撑开 */
-  grid-auto-rows: minmax(var(--erp-form-row-height, calc(var(--erp-form-control-height, 32px) + 10px)), auto);
+  grid-auto-rows: minmax(var(--erp-form-row-height, calc(var(--erp-form-control-height, 30px) + 10px)), auto);
   gap: 1px;
   background: var(--tblr-bg-surface);
 }
@@ -2534,13 +2534,37 @@ button.erp-catalog-group-title:hover { background: var(--tblr-primary-lt); }
   border-radius: var(--erp-radius-sm);
 }
 
-/* 控件行：输入控件 + 附属按钮（选择器）。间距统一取 --erp-form-control-gap，
-   不用 gap-* 工具类（!important 会压过复合格内的等距覆盖） */
+/* 控件行：输入控件 + 附属按钮（选择器）。无选择器时控件独立；带选择器时按钮紧贴控件右侧，
+   边框重叠 1px（见下方贴合规则）。 */
 .erp-control-row {
   align-items: center;
   gap: var(--erp-form-control-gap);
   flex-wrap: nowrap;
   min-width: 0;
+}
+
+/* 带选择器按钮的控件：按钮紧贴控件融为一体，不再单独留间距。
+   控件右侧两角与按钮左侧两角取直角、按钮保留右侧圆角；1px 负边距让两道边框共用一条线，
+   与统一选择器的 input-group（输入框 + 【查询】按钮）同口径。 */
+.erp-control-row:has(> .erp-chooser-btn) {
+  gap: 0;
+}
+.erp-control-row:has(> .erp-chooser-btn) > .form-control,
+.erp-control-row:has(> .erp-chooser-btn) > .form-select {
+  position: relative;
+  border-top-right-radius: 0;
+  border-bottom-right-radius: 0;
+}
+.erp-control-row:has(> .erp-chooser-btn) > .form-control:focus,
+.erp-control-row:has(> .erp-chooser-btn) > .form-select:focus {
+  z-index: 3;
+}
+.erp-control-row:has(> .erp-chooser-btn) > .btn.erp-btn.erp-chooser-btn {
+  position: relative;
+  z-index: 2;
+  margin-left: calc(-1 * var(--tblr-border-width, 1px));
+  border-top-left-radius: 0;
+  border-bottom-left-radius: 0;
 }
 
 .erp-form-cell-controls {
@@ -2839,7 +2863,7 @@ button.erp-catalog-group-title:hover { background: var(--tblr-primary-lt); }
   font-size: var(--erp-form-control-font);
 }
 
-/* 复选框与同排输入控件同档：控件高 32px，复选框取 20px 并居中，不沿用列表的 14px */
+/* 复选框与同排输入控件同档：控件高 30px，复选框取 20px 并居中，不沿用列表的 14px */
 .erp-form-grid .form-check-input,
 .erp-detail-grid .form-check-input {
   width: 20px;
@@ -3038,7 +3062,7 @@ button.erp-catalog-group-title:hover { background: var(--tblr-primary-lt); }
 /* 明细列宽对齐工作台子表：table-layout fixed + DISPLAY_LENGTH 宽度，输入框填满列 */
 .erp-detail-grid { table-layout: fixed; width: 100%; }
 .erp-detail-grid .form-control { width: 100%; min-width: 96px; }
-/* 明细行控件与主表共用同一高度 token（--erp-form-control-height）：不再设 30px 局部档位 */
+/* 明细行控件与主表共用同一高度 token（--erp-form-control-height） */
 .erp-detail-grid .form-control, .erp-detail-grid .form-select { height: var(--erp-form-control-height); min-height: var(--erp-form-control-height); padding: 3px 8px; font-size: var(--erp-font-md); }
 .erp-detail-grid .erp-form-control { width: 100%; min-width: 0; }
 .erp-detail-grid .erp-form-control .d-flex { flex-wrap: nowrap; }
