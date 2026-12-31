@@ -52,7 +52,7 @@ import { useDocumentActionRunner } from './documentActionRunner'
 import { AMOUNT_COLUMN_KEYS, AMOUNT_TRIGGER_KEYS, previewDetailAmount, previewMasterAmounts } from './amountCalculator'
 import { describeApiError } from '../../lib/errors'
 import {
-  buildKey, canonicalizeDecimalValue, chooserTitle, describeError, detailControlMinWidth, detailTableRows, emptyValue, extractDocNo, newIdempotencyKey,
+  buildKey, canonicalizeDecimalValue, chooserTitle, describeError, detailControlMinWidth, detailTableRows, emptyValue, extractDocNo, isUserWritableField, newIdempotencyKey,
   parseReturnItems, readDetailChooserSources,
   summarizeFieldErrors, withDetailChooserSource, writableFields, type DetailGridRow, type DetailTableSaveRequest, type RecordBundle, type RecordSaveResponse, type SaveRecordRequest,
 } from './formEditorUtils'
@@ -302,13 +302,20 @@ const MasterFormGrid = memo(function MasterFormGrid({ form, activeTabNo, hasTabs
     const index = focusables.indexOf(target)
     ;(focusables[index + 1] ?? focusables[0])?.focus()
   }
-  const visibleMaster = form.masterFields.filter(field => field.isVisible)
+  const visibleMaster = useMemo(() => form.masterFields.filter(field => field.isVisible), [form])
   // 有页签时只摆当前页签的字段；栅格列数取**该页签**的列数（外层已按 activeTabNo 解析好）
-  const tabFields = visibleMaster.filter(field => !hasTabs || field.tabNo === activeTabNo)
+  const tabFields = useMemo(
+    () => visibleMaster.filter(field => !hasTabs || field.tabNo === activeTabNo),
+    [visibleMaster, hasTabs, activeTabNo],
+  )
   // 整节单栅格 + 显式装箱：排布规则与设计态**共用同一份**（packFormSections），
   // 否则"设计态看着是一行、运行态变成两行"。生命周期字段已由服务端分流到固定区，
   // 不进入本段——这里只排业务字段，三种状态的字段位置才一致。
-  const sections = packFormSections(tabFields, columns, { fillHoles: true })
+  // 装箱是 O(n²) 的排布计算，必须只在字段集/列数变化时重算，不能随每次键入重跑。
+  const sections = useMemo(
+    () => packFormSections(tabFields, columns, { fillHoles: true }),
+    [tabFields, columns],
+  )
   const renderCell = (cell: FormFieldDefinition[]) => {
     const [main, ...companions] = cell
     if (companions.length === 0) {
@@ -688,7 +695,7 @@ const DetailFormGrid = memo(function DetailFormGrid({ form, detailRows, detailEr
     () => (viewing ? pairFields(visibleDetail) : visibleDetail.map(main => ({ main, companion: null }))),
     [visibleDetail, viewing],
   )
-  const editContext: DetailEditContextValue = {
+  const editContext: DetailEditContextValue = useMemo(() => ({
     fields: new Map(visibleDetail.map(field => [field.key, field])),
     companions: new Map(pairedDetail.filter(pair => pair.companion != null).map(pair => [pair.main.key, pair.companion!])),
     errors: detailErrors,
@@ -697,12 +704,21 @@ const DetailFormGrid = memo(function DetailFormGrid({ form, detailRows, detailEr
     onFieldChange,
     onChoose,
     onFieldBlur,
-  }
-  const viewIndices = sortedIndices && sortedIndices.length === detailRows.length
-    ? sortedIndices
-    : detailRows.map((_, index) => index)
-  const rowSelection = Object.fromEntries([...selectedDetailRows].map(index => [`r${index}`, true])) as RowSelectionState
-  const gridRows: DetailGridRow[] = viewIndices.map(index => ({ __id: `r${index}`, __index: index, ...detailRows[index] }))
+  }), [visibleDetail, pairedDetail, detailErrors, chooserMenuKey, chooserMenuDirection, onFieldChange, onChoose, onFieldBlur])
+  const viewIndices = useMemo(
+    () => (sortedIndices && sortedIndices.length === detailRows.length
+      ? sortedIndices
+      : detailRows.map((_, index) => index)),
+    [sortedIndices, detailRows],
+  )
+  const rowSelection = useMemo(
+    () => Object.fromEntries([...selectedDetailRows].map(index => [`r${index}`, true])) as RowSelectionState,
+    [selectedDetailRows],
+  )
+  const gridRows: DetailGridRow[] = useMemo(
+    () => viewIndices.map(index => ({ __id: `r${index}`, __index: index, ...detailRows[index] })),
+    [viewIndices, detailRows],
+  )
   // 行键取函数必须是稳定身份：表格按它算行键去重，内联箭头函数会让这份映射每次渲染都作废
   const detailRowId = useCallback((row: DetailGridRow) => row.__id, [])
   /**
@@ -1260,6 +1276,10 @@ export function FormEditorPage() {
 
   // 助手处境上报：已改未保存的字段（字段名 + 旧值 + 新值）。
   // 只报可写字段；成本位/保密位/禁止字段的剔除由服务端按模块权限二次执行。
+  const writableMasterFields = useMemo(
+    () => (formQuery.data ? writableFields(formQuery.data.masterFields) : []),
+    [formQuery.data],
+  )
   useEffect(() => {
     const definition = formQuery.data
     if (!definition) {
@@ -1267,13 +1287,13 @@ export function FormEditorPage() {
       return
     }
     const changed: SituationDirtyField[] = []
-    for (const field of writableFields(definition.masterFields)) {
+    for (const field of writableMasterFields) {
       const current = masterValues[field.key] ?? ''
       const original = originalRef.current[field.key] ?? ''
       if (current !== original) changed.push({ field: field.key, old: original, new: current })
     }
     reportDirtyFields(changed)
-  }, [masterValues, formQuery.data, recordQuery.data])
+  }, [masterValues, formQuery.data, recordQuery.data, writableMasterFields])
 
   // 离开表单即撤回上报，避免把上一张单的脏值/拒绝带到别的页面
   useEffect(() => () => {
@@ -1551,7 +1571,7 @@ export function FormEditorPage() {
   })
 
   /** 多明细页签切换：当前表行/错误存入缓存，目标表行/错误取出（单明细恒为 0，不触发）。 */
-  const switchDetailTable = (index: number) => {
+  const switchDetailTable = useCallback((index: number) => {
     const tables = detailTablesRef.current
     const target = tables[index]
     if (!target || index === activeDetailIndexRef.current) return
@@ -1568,7 +1588,7 @@ export function FormEditorPage() {
     setSortedIndices(null)
     setDetailSort(null)
     setActiveDetailIndex(index)
-  }
+  }, [detailErrors])
 
   const validateClient = (): boolean => {
     if (!formQuery.data) return false
@@ -1841,17 +1861,17 @@ export function FormEditorPage() {
    * 不能用 `writableFields`——它是"随保存提交"的口径，含只读但必填的联动列（如由币别带出的汇率）
    * 与 ONLY_CHOOSE 的选入列；那些列一旦被粘贴写值，就绕过了"只能选入"的约束。
    */
+  const writableDetailKeyCache = useRef<{ def: FormFieldDefinition[]; keys: Set<string> } | null>(null)
   const writableDetailKeys = useCallback(() => {
     const def = formDefRef.current
     if (!def) return new Set<string>()
-    return new Set(def.detailFields
-      .filter(field => field.isVisible
-        && !field.isReadonly
-        && !field.serverFilled
-        && !field.displayOnly
-        && !field.isVirtual
+    if (writableDetailKeyCache.current?.def === def.detailFields) return writableDetailKeyCache.current.keys
+    const keys = new Set(def.detailFields
+      .filter(field => isUserWritableField(field)
         && !(field.onlyChoose && field.choosers.some(source => source.active && source.table)))
       .map(field => field.key))
+    writableDetailKeyCache.current = { def: def.detailFields, keys }
+    return keys
   }, [])
 
   /** 明细字段失焦校验（稳定回调，供 memo 化明细网格使用） */
@@ -2041,12 +2061,7 @@ export function FormEditorPage() {
     // 明细多选：首条回填当前行，其余按「新增一行」初始化规则追加新行（不残留空行）
     const first = rows[0]
     if (first && mapping.length > 0) {
-      const patch: Record<string, string> = {}
-      for (const item of mapping) {
-        if (first[item.column] === undefined) continue
-        patch[item.target] = String(first[item.column] ?? '')
-      }
-      updateDetailRowValues(index, withDetailChooserSource(patch, field.key, source?.serialNo))
+      updateDetailRowValues(index, withDetailChooserSource(mappedOf({}, first), field.key, source?.serialNo))
     }
     if (field.chooseMultiple && rows.length > 1) {
       const currentRows = detailRowsRef.current
@@ -2250,6 +2265,54 @@ export function FormEditorPage() {
       </>
     )
 
+  // 所有 hook 必须在任何提前返回之前：表单未加载完时也要按同一顺序调用
+  const formData = formQuery.data
+  const detailGridTabs = useMemo(
+    () => detailTables.map(table => ({ table: table.tableId, title: table.displayTitle })),
+    [detailTables],
+  )
+  const handleSelectDetailTable = useCallback((tableId: string) => {
+    const index = detailTables.findIndex(table => table.tableId === tableId)
+    if (index >= 0) switchDetailTable(index)
+  }, [detailTables, switchDetailTable])
+  const detailActionItems = useMemo(
+    () => (formData?.userActions ?? []).filter(action => action.placement === 'detail'),
+    [formData],
+  )
+  const detailActionButtons = useMemo(
+    () => (isView && detailActionItems.length > 0 ? (
+      <div className="d-flex gap-1">
+        {detailActionItems.map(action => (
+          <Button
+            key={action.key}
+            size="sm"
+            icon={<IconPlayerPlay size={14} />}
+            disabled={!documentAction.canRun}
+            title={documentAction.canRun ? action.label : '界面有未保存改动，请先保存'}
+            onClick={() => void documentAction.run(action)}
+          >
+            {action.label}
+          </Button>
+        ))}
+      </div>
+    ) : null),
+    [isView, detailActionItems, documentAction],
+  )
+  const visibleTabs = useMemo(
+    () => (formData
+      ? formData.tabs.filter(tab => formData.masterFields.some(field => field.isVisible && field.tabNo === tab.no))
+      : []),
+    [formData],
+  )
+  const tabErrorCounts = useMemo(() => {
+    const counts = new Map<number, number>()
+    if (!formData) return counts
+    for (const field of formData.masterFields) {
+      if (field.isVisible && fieldErrors[field.key]) counts.set(field.tabNo, (counts.get(field.tabNo) ?? 0) + 1)
+    }
+    return counts
+  }, [formData, fieldErrors])
+
   if (formQuery.isPending || (isEdit && recordQuery.isPending)) return inFormShell(<LoadingState label="正在加载表单…" />)
   if (formQuery.isError) return inFormShell(<section className="card"><div className="card-body text-center py-5">{describeError(formQuery.error)}</div></section>)
   if (isEdit && recordQuery.isError) return inFormShell(<section className="card"><div className="card-body text-center py-5">{describeError(recordQuery.error)}</div></section>)
@@ -2274,8 +2337,6 @@ export function FormEditorPage() {
   const masterAmountLocked = (activeForm ?? form).detailFields.some(field => field.key.toUpperCase() === 'AMOUNT')
   // 空页签不渲染：某个页签在当前用户的可见业务字段里一个都没有（例如原来只放生命周期字段，
   // 或字段全被字段级权限挡掉），运行态就不该留一个点进去什么都没的标签。
-  const visibleTabs = form.tabs.filter(tab =>
-    form.masterFields.some(field => field.isVisible && field.tabNo === tab.no))
   const hasTabs = visibleTabs.length > 0
   const activeTabNo = hasTabs && visibleTabs.some(tab => tab.no === activeTab)
     ? activeTab
@@ -2284,17 +2345,11 @@ export function FormEditorPage() {
   // 运行态、设计器画板与保存期夹取三处同取这一处解析（resolveTabColumns），
   // 于是"页签 1 一行两列、页签 2 一行一列"在两端都成立。
   const activeTabColumns = resolveTabColumns(form.tabs, activeTabNo)
-  // Tab error badges: hidden tabs' errors shown as count badges
-  const tabErrorCounts = new Map<number, number>()
-  for (const field of form.masterFields) {
-    if (field.isVisible && fieldErrors[field.key]) tabErrorCounts.set(field.tabNo, (tabErrorCounts.get(field.tabNo) ?? 0) + 1)
-  }
 
   // 自定义按钮（单据操作）：只在浏览态出现，界面有未保存改动时禁用（操作作用于已落库的单据状态）。
   const masterActionItems = (form.userActions ?? []).filter(action => action.placement !== 'detail')
   /** 本模块的可见报表（服务端已按模块 REPORT_TAG + 例外行收紧过滤，前端不再自己判权限）。 */
   const reportOptions = moduleReports.data?.reports ?? []
-  const detailActionItems = (form.userActions ?? []).filter(action => action.placement === 'detail')
 
   // 浏览态动作（固定顺序，只由能力与权限决定；曾经的白名单配置列已随迁移 320 退役）：
   // back/prev/next/new(primary)/copy/edit/delete/approve|deapprove/history/close|unclose/attach/print/report/help
@@ -2314,7 +2369,7 @@ export function FormEditorPage() {
                 // 已结案：解批/编辑/删除禁用；已审批：批核/编辑/删除禁用；在途流程：编辑/删除禁用（按钮禁用而非隐藏，  语义）
                 const editDisabled = statusUnknown || isFinished || isConfirmed || flowInProgress
                 const deleteDisabled = statusUnknown || isFinished || isConfirmed || flowInProgress
-                const capabilityItems = buildViewToolbarItems(form, { master, isConfirmed, isFinished, flowInProgress, keyParam }, {
+                const capabilityItems = buildViewToolbarItems(form, { master, isFinished, flowInProgress, keyParam }, {
                   openApprove: () => openApprove(),
                   deapprove: () => workflow.mutate({ action: 'deapprove' }),
                   endcase: () => finish.mutate('endcase'),
@@ -2481,34 +2536,16 @@ export function FormEditorPage() {
           <DetailFormGrid
           style={split.bottomStyle}
           form={activeForm ?? form}
-          detailTabs={detailTables.map(table => ({ table: table.tableId, title: table.displayTitle }))}
+          detailTabs={detailGridTabs}
           activeDetailTable={activeDetailId}
-          onSelectDetailTable={tableId => {
-            const index = detailTables.findIndex(table => table.tableId === tableId)
-            if (index >= 0) switchDetailTable(index)
-          }}
+          onSelectDetailTable={handleSelectDetailTable}
           detailRows={detailRows}
           detailErrors={detailErrors}
           sortedIndices={sortedIndices}
           detailSort={detailSort}
           selectedDetailRows={selectedDetailRows}
           viewing={isView}
-          actions={isView && detailActionItems.length > 0 ? (
-            <div className="d-flex gap-1">
-              {detailActionItems.map(action => (
-                <Button
-                  key={action.key}
-                  size="sm"
-                  icon={<IconPlayerPlay size={14} />}
-                  disabled={!documentAction.canRun}
-                  title={documentAction.canRun ? action.label : '界面有未保存改动，请先保存'}
-                  onClick={() => void documentAction.run(action)}
-                >
-                  {action.label}
-                </Button>
-              ))}
-            </div>
-          ) : null}
+          actions={detailActionButtons}
           storageKey={detailTables.length > 1 ? `form-detail-${moduleId}-${activeDetailId ?? ''}` : `form-detail-${moduleId}`}
           onAddRow={addDetailRow}
           onImportDetail={(activeDetail?.detailImportEnabled ?? form.detailImportEnabled) ? openDetailImport : undefined}

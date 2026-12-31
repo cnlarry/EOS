@@ -351,7 +351,13 @@ export function DocumentWorkbenchPage({ underlay = false }: { underlay?: boolean
     const keys=(masterPkOrder??[]).map(column=>String(row[column]??''))
     return keys.some(key=>key!=='')?keys.join('|'):JSON.stringify(row)
   },[masterPkOrder])
-  const active=activeKey?selected[activeKey]??rows.find(row=>rowKey(row)===activeKey)??null:null
+  // 行键索引：多选/当前行都按主键值查行，线性 find 在全选 50 行时是 O(n²) 次字符串构造
+  const rowsByKey=useMemo(()=>{
+    const map=new Map<string,Record<string,unknown>>()
+    for(const row of rows)map.set(rowKey(row),row)
+    return map
+  },[rows,rowKey])
+  const active=activeKey?selected[activeKey]??rowsByKey.get(activeKey)??null:null
   // 明细卡标题摘要：优先取主键列值（用户据此识别“这是哪张单”），无主键值回退首个可查询字段
   const masterDescribe=useMemo(()=>{
     if(!active||!definition.data)return ''
@@ -515,7 +521,7 @@ export function DocumentWorkbenchPage({ underlay = false }: { underlay?: boolean
   const changeKeyword=(value:string)=>{setKeyword(value)}
   const changeMasterSort=(next:SortingState)=>{setSort(next)}
   const changeDetailSort=(next:SortingState)=>{const first=next[0];setDetailSort(first?{field:first.id,direction:first.desc?'desc':'asc'}:null)}
-  const handleRowSelectionChange=(next:RowSelectionState)=>{const selectedKeys=Object.keys(next).filter(key=>next[key]);setSelected(current=>{const result:Record<string,Record<string,unknown>>={};for(const key of selectedKeys){result[key]=current[key]??rows.find(row=>rowKey(row)===key)??{}}return result});if(selectedKeys.length===1){const only=selectedKeys[0];setActiveKey(only)}else if(selectedKeys.length===0){setActiveKey(null)}}
+  const handleRowSelectionChange=(next:RowSelectionState)=>{const selectedKeys=Object.keys(next).filter(key=>next[key]);setSelected(current=>{const result:Record<string,Record<string,unknown>>={};for(const key of selectedKeys){result[key]=current[key]??rowsByKey.get(key)??{}}return result});if(selectedKeys.length===1){const only=selectedKeys[0];setActiveKey(only)}else if(selectedKeys.length===0){setActiveKey(null)}}
   const handleRowClick=(row:Record<string,unknown>)=>{const key=rowKey(row);setSelected({[key]:row});setActiveKey(key)}
   // 新增入口只有一处：统一表单（NEW_URL/MODI_URL 已随迁移 321 物理删除，不再有自定义新增页路由）。
   // 按模块声明的打开方式开（本页签/新页签/弹窗）；弹窗方式把窗体标题与尺寸一并递过去，

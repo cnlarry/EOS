@@ -40,22 +40,66 @@ export function resolveLocale(locale?: string | null): string {
   return 'zh-CN'
 }
 
+const separatorCache = new Map<string, { group: string; decimal: string }>()
+const groupPatternCache = new Map<string, RegExp>()
+const numberFormatCache = new Map<string, Intl.NumberFormat>()
+const dateFormatCache = new Map<string, Intl.DateTimeFormat>()
+
+function getNumberFormat(locale: string, options: Intl.NumberFormatOptions): Intl.NumberFormat {
+  const key = [
+    locale,
+    options.style ?? '',
+    options.currency ?? '',
+    options.useGrouping === false ? '0' : '1',
+    options.minimumFractionDigits ?? '',
+    options.maximumFractionDigits ?? '',
+  ].join('|')
+  let formatter = numberFormatCache.get(key)
+  if (!formatter) {
+    formatter = new Intl.NumberFormat(locale, options)
+    numberFormatCache.set(key, formatter)
+  }
+  return formatter
+}
+
+function getDateFormat(locale: string): Intl.DateTimeFormat {
+  let formatter = dateFormatCache.get(locale)
+  if (!formatter) {
+    formatter = new Intl.DateTimeFormat(locale)
+    dateFormatCache.set(locale, formatter)
+  }
+  return formatter
+}
+
 /**
  * 当前 locale 的分组符与小数点符。
  * 印度是 2-2-3 分组、法语用不换行空格、德语小数点用逗号——这些都由 Intl 给出，不自己猜。
  */
 function getSeparators(locale: string): { group: string; decimal: string } {
-  const parts = new Intl.NumberFormat(locale, { useGrouping: true }).formatToParts(1234567.891)
-  return {
+  const cached = separatorCache.get(locale)
+  if (cached) return cached
+  const parts = getNumberFormat(locale, { useGrouping: true }).formatToParts(1234567.891)
+  const separators = {
     group: parts.find((part) => part.type === 'group')?.value ?? ',',
     decimal: parts.find((part) => part.type === 'decimal')?.value ?? '.',
   }
+  separatorCache.set(locale, separators)
+  return separators
+}
+
+function getGroupPattern(group: string): RegExp {
+  let pattern = groupPatternCache.get(group)
+  if (!pattern) {
+    pattern = new RegExp(group.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'g')
+    groupPatternCache.set(group, pattern)
+  }
+  return pattern
 }
 
 function formatDateValue(value: unknown, format: string | null, locale: string): string {
   const date = toDate(value)
   if (!date) return String(value)
-  if (!format?.trim()) return date.toLocaleDateString(locale)
+  if (!format?.trim()) return getDateFormat(locale).format(date)
   const tokens: Record<string, string> = {
     yyyy: String(date.getFullYear()),
     yy: String(date.getFullYear()).slice(-2),
@@ -79,7 +123,7 @@ function formatStandardNumber(num: number, code: string, digits: number | null, 
   const d = digits ?? 2
   switch (code.toUpperCase()) {
     case 'N':
-      return new Intl.NumberFormat(locale, { minimumFractionDigits: d, maximumFractionDigits: d }).format(num)
+      return getNumberFormat(locale, { minimumFractionDigits: d, maximumFractionDigits: d }).format(num)
     case 'F':
       return num.toFixed(d)
     case 'G':
@@ -89,7 +133,7 @@ function formatStandardNumber(num: number, code: string, digits: number | null, 
     case 'P':
       return `${(num * 100).toFixed(d)}%`
     case 'C':
-      return new Intl.NumberFormat(locale, { style: 'currency', currency }).format(num)
+      return getNumberFormat(locale, { style: 'currency', currency }).format(num)
     case 'D': {
       const sign = num < 0 ? '-' : ''
       return `${sign}${Math.trunc(Math.abs(num)).toString().padStart(d, '0')}`
@@ -183,7 +227,7 @@ function formatCustomNumber(num: number, formatText: string, locale: string): st
 function formatDefaultNumber(num: number, dataType: string, locale: string): string {
   const type = normalizeFieldType(dataType)
   const format = (min: number, max: number, grouping = true) =>
-    new Intl.NumberFormat(locale, { useGrouping: grouping, minimumFractionDigits: min, maximumFractionDigits: max }).format(num)
+    getNumberFormat(locale, { useGrouping: grouping, minimumFractionDigits: min, maximumFractionDigits: max }).format(num)
   switch (type) {
     case 'AMOUNT': return format(2, 2)
     case 'PRICE':
@@ -206,7 +250,7 @@ function formatNumberValue(
   const { group, decimal } = getSeparators(locale)
   // 按当前 locale 的分组符与小数点解析：德语区 "1.234,5" 与英语区 "1,234.5" 都要能读
   const rawText = String(value)
-  const groupPattern = new RegExp(group.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'g')
+  const groupPattern = getGroupPattern(group)
   const normalized = typeof value === 'number'
     ? value
     : Number(rawText.replace(groupPattern, '').replace(decimal, '.'))

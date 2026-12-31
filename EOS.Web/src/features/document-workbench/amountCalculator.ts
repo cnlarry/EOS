@@ -62,13 +62,25 @@ export function calculateAmount(
   return { amount: amountNone, taxSum: 0, amountTax: amountNone }
 }
 
+const upperKeyCache = new WeakMap<readonly { key: string }[], Set<string>>()
+
+/** 字段键（大写）集合按字段数组身份缓存：批量粘贴/填充逐行重算时不必每行重建 Set。 */
+function upperKeys(fields: readonly { key: string }[]): Set<string> {
+  let keys = upperKeyCache.get(fields)
+  if (!keys) {
+    keys = new Set(fields.map((field) => field.key.toUpperCase()))
+    upperKeyCache.set(fields, keys)
+  }
+  return keys
+}
+
 /** 按表单字段元数据从行/主表取值（TAX_RATE/TAX_TYPE 行内缺失时取主表，对齐服务端 GetDecimal）。 */
 export function previewDetailAmount(
   fields: { key: string }[],
   row: Record<string, string>,
   masterValues: Record<string, string>,
 ): Partial<Record<string, string>> | null {
-  const keys = new Set(fields.map((field) => field.key.toUpperCase()))
+  const keys = upperKeys(fields)
   if (!keys.has('AMOUNT') && !keys.has('AMOUNT_TAX') && !keys.has('TAX_SUM')) return null
   const qty = toNumber(row.QTY)
   const price = toNumber(row.PRICE)
@@ -90,7 +102,7 @@ export function previewMasterAmounts(
   masterFields: { key: string }[],
   detailRows: Record<string, string>[],
 ): Record<string, string> {
-  const keys = new Set(masterFields.map((field) => field.key.toUpperCase()))
+  const keys = upperKeys(masterFields)
   const sum: Record<string, number> = {}
   for (const column of ['AMOUNT', 'TAX_SUM', 'AMOUNT_TAX']) {
     if (!keys.has(column)) continue
