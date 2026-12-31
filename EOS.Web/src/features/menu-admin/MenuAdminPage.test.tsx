@@ -12,7 +12,6 @@ const moduleNode = (id: number, desc: string, parent: number | null): MenuAdminM
   SORT_IDX: 0, M_TAG: true, AUTO_APPROVE: false, IF_COPY: false, ERROR_NO_SAVE: false, SORT_FIELDS: null,
   MASTER_TABLE: null, FILTER: null, DETAIL_TABLE: null,
   NOT_BACK_FIELDS_M: null, NOT_BACK_FIELDS: null,
-  FORM_TABS: null, FORM_COLUMNS: null,
   MODIFIED_BY: null, MODIFIED_TIME: null,
   M_ICON: null,
   Icon: null,

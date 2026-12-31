@@ -86,8 +86,6 @@ export interface MenuAdminModule {
   DETAIL_TABLE: string | null
   NOT_BACK_FIELDS_M: string | null
   NOT_BACK_FIELDS: string | null
-  FORM_TABS: string | null
-  FORM_COLUMNS: number | null
   MODIFIED_BY: string | null
   MODIFIED_TIME: string | null
   M_ICON: string | null
@@ -204,8 +202,6 @@ const emptyDraft = (parentId: number | null): MenuAdminModule => ({
   DETAIL_TABLE: null,
   NOT_BACK_FIELDS_M: null,
   NOT_BACK_FIELDS: null,
-  FORM_TABS: null,
-  FORM_COLUMNS: null,
   MODIFIED_BY: null,
   MODIFIED_TIME: null,
   M_ICON: null,

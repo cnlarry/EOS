@@ -35,8 +35,6 @@ const moduleWithTables = (id: number, desc: string): MenuAdminModule => ({
   DETAIL_TABLE: 'PUR_RECEIVE_D',
   NOT_BACK_FIELDS_M: null,
   NOT_BACK_FIELDS: null,
-  FORM_TABS: null,
-  FORM_COLUMNS: null,
   MODIFIED_BY: null,
   MODIFIED_TIME: null,
   M_ICON: null,
