@@ -9,6 +9,7 @@ import { ErpPagination } from '../../components/common/ErpPagination'
 import { ErpSearchBox } from '../../components/common/ErpSearchBox'
 import { radioSelectColumn } from '../../components/common/erpRadioSelectColumn'
 import { Button } from '../../components/ui/Button'
+import { useToast } from '../../components/ui/toastContext'
 import { apiClient } from '../../services/api'
 import type { FieldAdminTable } from './TableAdminPage'
 import { UnmanagedFieldsModal } from './UnmanagedFieldsModal'
@@ -50,6 +51,7 @@ export function FieldAdminPage() {
   const { tableId = '' } = useParams()
   const navigate = useNavigate()
   const queryClient = useQueryClient()
+  const toast = useToast()
   const [keyword, setKeyword] = useState('')
   const [page, setPage] = useState(1)
   const [unmanagedOpen, setUnmanagedOpen] = useState(false)
@@ -80,6 +82,7 @@ export function FieldAdminPage() {
   const remove = useMutation({
     mutationFn: (fieldId: string) => apiClient.delete(`/admin/fields/${encodeURIComponent(tableId)}/${encodeURIComponent(fieldId)}`),
     onSuccess: () => { void queryClient.invalidateQueries({ queryKey: ['field-admin', 'fields'] }) },
+    onError: (error) => toast.notify({ variant: 'danger', message: describeApiError(error, '删除失败。') }),
   })
 
   const items = fields.data?.items ?? []
@@ -179,7 +182,6 @@ export function FieldAdminPage() {
         sorting={{ mode: 'server', value: sorting, onChange: (next) => { setSorting(next); setPage(1) } }}
         empty={<EmptyState title="没有找到字段" description="请调整搜索条件，或点击“新增”创建字段。" />}
       />
-      {remove.isError && <div className="alert alert-danger">{describeApiError(remove.error, '删除失败。')}</div>}
       {unmanagedOpen && (
         <UnmanagedFieldsModal
           open

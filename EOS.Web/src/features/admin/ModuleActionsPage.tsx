@@ -6,6 +6,7 @@ import { EmptyState, ErrorState, LoadingState } from '../../components/common/As
 import { ErpListGrid } from '../../components/common/ErpListGrid'
 import { TabbedPanel } from '../../components/common/TabbedPanel'
 import { Button } from '../../components/ui/Button'
+import { useToast } from '../../components/ui/toastContext'
 import { Modal } from '../../components/ui/Modal'
 import { apiClient } from '../../services/api'
 import { describeApiError } from '../../lib/errors'
@@ -101,7 +102,7 @@ export function ModuleActionsPage() {
   const [draft, setDraft] = useState<ModuleBusinessConfigDraft | null>(null)
   const [reloadSignal, setReloadSignal] = useState(0)
   const [outcome, setOutcome] = useState<ConfigSaveOutcome | null>(null)
-  const [saveError, setSaveError] = useState<string | null>(null)
+  const toast = useToast()
   // 切模块 / 刷新的脏确认都走 Modal（原生 confirm 与全站不是一套视觉）
   const [pendingModuleId, setPendingModuleId] = useState<number | null>(null)
   const [confirmReload, setConfirmReload] = useState(false)
@@ -307,7 +308,6 @@ export function ModuleActionsPage() {
     setModuleId(nextId)
     setDraft(null)
     setOutcome(null)
-    setSaveError(null)
     const url = new URL(window.location.href)
     url.searchParams.set('moduleId', String(nextId))
     window.history.replaceState({}, '', url)
@@ -340,7 +340,6 @@ export function ModuleActionsPage() {
       })
     },
     onSuccess: async (result) => {
-      setSaveError(null)
       setOutcome(result ?? null)
       // 先等新配置回来，再让面板按新的装载点重灌草稿：否则面板会用旧数据重灌一次，
       // 之后同一装载点不再接受更新，界面就停在"保存前"的草稿上。
@@ -351,7 +350,7 @@ export function ModuleActionsPage() {
     },
     onError: (error) => {
       setOutcome(null)
-      setSaveError(describeApiError(error, '保存失败。'))
+      toast.notify({ variant: 'danger', message: describeApiError(error, '保存失败。') })
     },
   })
 
@@ -359,7 +358,6 @@ export function ModuleActionsPage() {
   const reload = useCallback(() => {
     setDraft(null)
     setOutcome(null)
-    setSaveError(null)
     // 两个查询键都要失效：`module-actions` 是页面自己的（左栏 / 总览），
     // 未保存的模块配置在 `module-business-config`（面板持有）。只失效前者会"刷了个寂寞"。
     // 刷新信号等重取完成再发，否则面板会按缓存里的旧配置重灌一次草稿。
@@ -497,15 +495,15 @@ export function ModuleActionsPage() {
                 { key: 'actions', label: '动作明细' },
                 { key: 'rules', label: '规则明细' },
               ] as const).map((item) => (
-                <button
+                <Button
                   key={item.key}
-                  type="button"
-                  className={`btn ${overviewMode === item.key ? 'btn-secondary' : 'btn-outline-secondary'}`}
+                  size="sm"
+                  variant={overviewMode === item.key ? 'secondary' : 'ghost'}
                   aria-pressed={overviewMode === item.key}
                   onClick={() => setOverviewMode(item.key)}
                 >
                   {item.label}
-                </button>
+                </Button>
               ))}
             </div>
           </div>
@@ -578,7 +576,6 @@ export function ModuleActionsPage() {
             counts={draftCounts}
             extra={saveState}
           />
-          {saveError ? <div className="alert alert-danger py-2 mb-0" role="alert">{saveError}</div> : null}
           <ConfigPublishAlerts outcome={outcome} />
           {tabBar}
         </div>

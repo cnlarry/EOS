@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
+import { Button } from '../../components/ui/Button'
 import { deleteMemory, forgetAllMemory, listMemory, listPendingMemory, resolvePendingMemory, saveMemory } from './api'
 import type { PendingMemory } from './api'
 import type { AssistantMemory } from './types'
@@ -95,12 +96,12 @@ export function AssistantMemoryPanel({ onAskDigest, onClose }: {
       <div className="d-flex align-items-center justify-content-between mb-2">
         <strong>我的记忆（仅本人可见）</strong>
         <div className="d-flex gap-1">
-          <button className="btn btn-sm btn-ghost-secondary" type="button" title="请助手总结偏好与记忆" onClick={onAskDigest}>
+          <Button size="sm" variant="ghost" title="请助手总结偏好与记忆" onClick={onAskDigest}>
             今日摘要
-          </button>
-          <button className="btn btn-sm btn-ghost-secondary" type="button" aria-label="关闭记忆面板" onClick={onClose}>
+          </Button>
+          <Button size="sm" variant="ghost" aria-label="关闭记忆面板" onClick={onClose}>
             ✕
-          </button>
+          </Button>
         </div>
       </div>
       {preferences && (
@@ -117,26 +118,26 @@ export function AssistantMemoryPanel({ onAskDigest, onClose }: {
               <strong>{item.key}</strong>
               <div className="text-secondary small">{item.value}</div>
               <div className="d-flex gap-1">
-                <button className="btn btn-sm btn-primary" type="button"
+                <Button size="sm" variant="primary"
                   aria-label={`确认记住 ${item.key}`}
                   onClick={() => void handleResolve(item.id, true)}>
                   确认
-                </button>
-                <button className="btn btn-sm btn-ghost-secondary" type="button"
+                </Button>
+                <Button size="sm" variant="ghost"
                   aria-label={`拒绝记住 ${item.key}`}
                   onClick={() => void handleResolve(item.id, false)}>
                   拒绝
-                </button>
+                </Button>
               </div>
             </div>
           ))}
         </div>
       )}
       <div className="mb-2">
-        <button className="btn btn-sm btn-ghost-danger" type="button"
+        <Button size="sm" variant="ghostDanger"
           onClick={() => void handleForget()}>
           {forgetArmed ? '再次点击确认清空全部记忆' : '忘记我（清空全部记忆）'}
-        </button>
+        </Button>
       </div>
       {!loading && memories.length === 0 && (
         <div className="text-secondary small mb-2">暂无记忆，可把常用查询与偏好记下来。</div>
@@ -146,11 +147,11 @@ export function AssistantMemoryPanel({ onAskDigest, onClose }: {
           <span className="badge bg-secondary me-1">{item.type}</span>
           <strong>{item.key}</strong>
           <div className="text-secondary small">{item.value}</div>
-          <button className="btn btn-sm btn-ghost-danger" type="button"
+          <Button size="sm" variant="ghostDanger"
             aria-label={`删除记忆 ${item.key}`}
             onClick={() => void handleDelete(item.id)}>
             删除
-          </button>
+          </Button>
         </div>
       ))}
       <div>
@@ -164,10 +165,10 @@ export function AssistantMemoryPanel({ onAskDigest, onClose }: {
           value={memoryKey} onChange={(event) => setMemoryKey(event.target.value)} aria-label="记忆标题" />
         <textarea className="form-control form-control-sm" rows={2} placeholder="内容，如：先看送货单"
           value={memoryValue} onChange={(event) => setMemoryValue(event.target.value)} aria-label="记忆内容" />
-        <button className="btn btn-sm btn-primary" type="button" disabled={saving || !memoryKey.trim() || !memoryValue.trim()}
+        <Button size="sm" variant="primary" disabled={saving || !memoryKey.trim() || !memoryValue.trim()}
           onClick={() => void handleSave()}>
           记住这条
-        </button>
+        </Button>
       </div>
     </div>
   )

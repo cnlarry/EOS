@@ -62,8 +62,8 @@ html { margin-left: 0 !important; }
 body { background: var(--tblr-bg-surface-secondary); }
 button, input, select { font: inherit; }
 
-/* ===== 按钮系统（唯一真源，ADR-072）=====
-   所有动作按钮由 @shan-food/ui/components/ui/Button 渲染，类名固定为
+/* ===== 按钮系统（唯一真源）=====
+   所有动作按钮由 components/ui/Button 渲染，类名固定为
    `.btn.erp-btn` + `.erp-btn-<variant>` + `.erp-btn-<size>`（纯图标再加 `.erp-btn-icon`）。
    变体只表达语义（primary/secondary/danger/warning/ghost/ghostDanger/link），
    尺寸只表达密度（xs=24 / sm=30 / md=32）；页面不得再按上下文覆写按钮高度、圆角、
@@ -367,12 +367,12 @@ button, input, select { font: inherit; }
 .erp-sidebar-collapsed .erp-nav-search { display: none; }
 /* 折叠/展开开关：贴在侧栏右边缘的小把手。锚定在底部用户区之上而不是视口固定高度，
    用户区高度变化（展开/折叠两种排布）时把手自动跟随，不会压住用户卡 */
-.erp-sidebar-toggle { position: absolute; top: -50px; right: 1px; z-index: 5; width: 29px; min-width: 29px; max-width: 29px; height: 42px; min-height: 42px; padding: 0; border: 1px solid var(--tblr-border-color); border-right: 0; border-radius: var(--erp-radius-md) 0 0 var(--erp-radius-md); background: var(--tblr-bg-surface); color: var(--tblr-secondary); box-shadow: -3px 2px 8px rgba(24, 36, 51, .08); }
-.erp-sidebar-toggle:hover { background: var(--tblr-bg-surface-secondary); color: var(--tblr-body-color); }
+.btn.erp-btn.erp-sidebar-toggle { position: absolute; top: -50px; right: 1px; z-index: 5; width: 29px; min-width: 29px; max-width: 29px; height: 42px; min-height: 42px; padding: 0; border: 1px solid var(--tblr-border-color); border-right: 0; border-radius: var(--erp-radius-md) 0 0 var(--erp-radius-md); background: var(--tblr-bg-surface); color: var(--tblr-secondary); box-shadow: -3px 2px 8px rgba(24, 36, 51, .08); }
+.btn.erp-btn.erp-sidebar-toggle:hover { background: var(--tblr-bg-surface-secondary); color: var(--tblr-body-color); }
 /* 折叠态：72px 侧栏里贴边把手会压住菜单图标，改为用户区中、头像上方的同款圆形按钮
    （order 提到最前，与头像/模式开关同一竖线） */
-.erp-sidebar-collapsed .erp-sidebar-toggle { position: static; order: -1; width: 32px; min-width: 32px; max-width: 32px; height: 32px; min-height: 32px; border: 0; border-radius: 50%; background: transparent; box-shadow: none; }
-.erp-sidebar-collapsed .erp-sidebar-toggle:hover { background: var(--tblr-bg-surface-secondary); color: var(--tblr-primary); }
+.erp-sidebar-collapsed .btn.erp-btn.erp-sidebar-toggle { position: static; order: -1; width: 32px; min-width: 32px; max-width: 32px; height: 32px; min-height: 32px; border: 0; border-radius: 50%; background: transparent; box-shadow: none; }
+.erp-sidebar-collapsed .btn.erp-btn.erp-sidebar-toggle:hover { background: var(--tblr-bg-surface-secondary); color: var(--tblr-primary); }
 .erp-sidebar-resizer { position: fixed; top: 0; bottom: 0; left: calc(var(--erp-sidebar-width, 220px) - 3px); width: 6px; z-index: 1047; cursor: col-resize; touch-action: none; }
 .erp-sidebar-resizer:hover, .erp-sidebar-resizer:active { background: color-mix(in srgb, var(--tblr-primary) 22%, transparent); }
 .erp-sidebar-resizing { user-select: none; }
@@ -1609,6 +1609,8 @@ button.erp-catalog-group-title:hover { background: var(--tblr-primary-lt); }
 /* 列表上方的统计/说明行（"共 N 个…"）：卡头之下、表格之上的一行提示文字。
    样式（字号 / 次要色 / 内边距）就此一处定义 */
 .erp-list-header { padding: 8px 16px 0; font-size: var(--erp-font-sm); color: var(--tblr-secondary); }
+/* 列表页脚的统计/汇总行：与分页脚分开，不占表头与命令栏 */
+.erp-list-footer { padding: 8px 16px; border-top: 1px solid var(--tblr-border-color); font-size: var(--erp-font-sm); color: var(--tblr-secondary); }
 /* 查询中心：命令栏左侧的「查询范围」（模块 / 数据表 / 关键字）排成一行，窄视口换行而不是被裁 */
 .erp-search-scope { display: flex; align-items: center; gap: 8px; flex: 1 1 auto; min-width: 0; flex-wrap: wrap; }
 .erp-search-scope-select { flex: 0 0 auto; width: auto; max-width: 220px; }
@@ -1715,8 +1717,8 @@ button.erp-catalog-group-title:hover { background: var(--tblr-primary-lt); }
 .erp-sidebar-footer .erp-user-menu .dropdown-menu { top: auto; bottom: 100%; inset-inline-end: auto; inset-inline-start: 0; width: 100%; min-width: 11rem; margin: 0 0 .25rem; }
 /* 显示模式切换：单图标按钮，尺寸与悬停反馈对齐侧栏导航图标。
    最小尺寸同样要写死，否则 Tabler .btn 的最小宽高（40px）会把圆撑成椭圆 */
-.erp-theme-toggle { display: inline-flex; flex: 0 0 auto; align-items: center; justify-content: center; width: 32px; min-width: 32px; height: 32px; min-height: 32px; padding: 0; border: 0; border-radius: 50%; background: transparent; box-shadow: none; color: var(--tblr-secondary); cursor: pointer; }
-.erp-theme-toggle:hover { background: var(--tblr-bg-surface-secondary); color: var(--tblr-primary); }
+.btn.erp-btn.erp-theme-toggle { display: inline-flex; flex: 0 0 auto; align-items: center; justify-content: center; width: 32px; min-width: 32px; height: 32px; min-height: 32px; padding: 0; border: 0; border-radius: 50%; background: transparent; box-shadow: none; color: var(--tblr-secondary); cursor: pointer; }
+.btn.erp-btn.erp-theme-toggle:hover { background: var(--tblr-bg-surface-secondary); color: var(--tblr-primary); }
 /* 折叠态：头像与模式开关同尺寸、同一竖线居中排列 */
 .erp-sidebar-collapsed .erp-sidebar-footer { gap: 6px; }
 .erp-sidebar-collapsed .erp-sidebar-footer .erp-user-row { flex-direction: column; align-items: center; gap: 6px; }
@@ -1832,7 +1834,9 @@ button.erp-catalog-group-title:hover { background: var(--tblr-primary-lt); }
   pointer-events: auto;
   animation: erp-toast-in 180ms ease-out;
 }
-.erp-toast-message { flex: 1 1 auto; min-width: 0; }
+.erp-toast-message { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 2px; }
+.erp-toast-title { font-weight: 600; line-height: 1.35; }
+.erp-toast-body { min-width: 0; max-width: 100%; line-height: 1.45; overflow-wrap: anywhere; white-space: pre-wrap; }
 .erp-toast-icon { flex: 0 0 auto; margin-top: 1px; }
 /* 提示条内动作（如「复制报障编号」）：跟正文同行的次要按钮，不抢视觉但要好点 */
 .erp-toast-action { display: inline-block; margin-top: 4px; padding: 0; color: inherit; font: inherit; font-weight: 600; text-decoration: underline; background: transparent; border: 0; }
@@ -3753,6 +3757,45 @@ button.erp-catalog-group-title:hover { background: var(--tblr-primary-lt); }
    面板剩下的高度全空着（实测矮窗口下底部空 88px，高窗口下更空）。
    高度必须一层层传下去，工作台的 flex 链才接得上。 */
 .erp-page-tabs > .erp-tabbed-panel-body { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; overflow: auto; padding: 0; border: 0; background: transparent; }
+
+/* 页面级页签卡片（整页多页签的外壳）：页签行与下方内容同处一张圆角卡片，
+   激活页签底色与下方表头同色并压住分隔线；卡片内的列表卡去掉自身边框/圆角/阴影，避免双层框。 */
+.erp-page-tabs-card {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+  margin: 0;
+  overflow: hidden;
+}
+.erp-page-tabs-card > .erp-page-tabs { flex: 1 1 auto; min-height: 0; }
+.erp-page-tabs-card .erp-page-tabs > .erp-tabbed-panel-tabs {
+  flex: 0 0 auto;
+  padding: 6px 10px 0;
+  margin-bottom: 0;
+  background: var(--erp-table-header-bg);
+  border-bottom: 1px solid var(--tblr-border-color);
+}
+.erp-page-tabs-card .erp-page-tabs > .erp-tabbed-panel-tabs .nav-link {
+  margin-bottom: -1px;
+  border: 1px solid transparent;
+  border-bottom: 0;
+  border-radius: var(--erp-radius-md) var(--erp-radius-md) 0 0;
+}
+.erp-page-tabs-card .erp-page-tabs > .erp-tabbed-panel-tabs .nav-link.active {
+  background: var(--erp-table-header-bg);
+  border-color: var(--tblr-border-color);
+  border-bottom-color: var(--erp-table-header-bg);
+  box-shadow: 0 1px 0 var(--erp-table-header-bg);
+}
+.erp-page-tabs-card .erp-list-card,
+.erp-page-tabs-card .erp-detail-card {
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  background: transparent;
+}
 
 /* 3102 模型页签：供应商表（主）60% / 模型表（子）40%——与统一工作台同一套做法
    （主子表卡 + flex 比例分高度 + 两块各自内部滚动），只是比例按这一页的数据形状定：

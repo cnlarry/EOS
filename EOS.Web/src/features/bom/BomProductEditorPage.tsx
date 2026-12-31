@@ -75,7 +75,6 @@ export function BomProductEditorPage() {
   const [detailRows, setDetailRows] = useState<Record<string, string>[]>([])
   const [masterErrors, setMasterErrors] = useState<FieldErrors>({})
   const [detailErrors, setDetailErrors] = useState<FieldErrors[]>([])
-  const [saveError, setSaveError] = useState<string | null>(null)
   const [dirty, setDirty] = useState(false)
   const [compareOpen, setCompareOpen] = useState(false)
   const [compareEdition, setCompareEdition] = useState('')
@@ -116,7 +115,6 @@ export function BomProductEditorPage() {
     }))
     setMasterErrors({})
     setDetailErrors([])
-    setSaveError(null)
     setDirty(false)
   }, [form, record])
 
@@ -258,7 +256,6 @@ export function BomProductEditorPage() {
       )
     },
     onSuccess: async () => {
-      setSaveError(null)
       setDirty(false)
       // 先把 BOM 相关查询全部作废再跳：结构树一进去就要读最新数据，
       // 留一份旧缓存会让"刚保存的结构"和树上看到的不一致
@@ -269,8 +266,7 @@ export function BomProductEditorPage() {
     },
     onError: error => {
       const message = describeApiError(error, '保存失败。')
-      setSaveError(message)
-      toast.notify({ message, variant: 'danger' })
+      toast.notify({ variant: 'danger', message })
     },
   })
 
@@ -393,7 +389,6 @@ export function BomProductEditorPage() {
 
   return (
     <div className="erp-base-page erp-form-page erp-bom-form-page">
-      {saveError ? <div className="alert alert-danger mb-0">{saveError}</div> : null}
       <section className="card erp-form-card">
         <div className="card-body">
           <ErpCommandBar items={commands} ariaLabel="BOM 维护操作" />

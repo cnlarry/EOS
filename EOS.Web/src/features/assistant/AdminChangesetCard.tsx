@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { Button } from '../../components/ui/Button'
 import { applyChangeset } from './api'
 import type { AssistantAdminDraft, AssistantApplyResult } from './types'
 
@@ -53,10 +54,10 @@ export function AdminChangesetCard({ draft }: { draft: AssistantAdminDraft }) {
         </div>
       ))}
       {!draft.blocked && !result && (
-        <button className="btn btn-sm btn-danger" type="button" disabled={applying}
+        <Button size="sm" variant="danger" disabled={applying}
           onClick={() => void handleApply(draft.changeset)}>
           {applying ? '执行中…' : '确认执行（写元数据）'}
-        </button>
+        </Button>
       )}
       {error && <div className="erp-assistant-error" role="alert">{error}</div>}
       {result && (

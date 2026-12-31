@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { useMenuPlacement } from '../../components/common/useMenuPlacement'
+import { Button } from '../../components/ui/Button'
 import type { LayoutDocument } from './types'
 
 interface LayerPanelProps {
@@ -95,20 +96,20 @@ export function LayerPanel({
                     />
                     {canEdit && (
                       <span className="d-inline-flex gap-1">
-                        <button
-                          type="button"
-                          className="btn btn-sm py-0 px-1"
+                        <Button
+                          size="xs"
+                          variant="ghost"
                           title="上移一层"
                           disabled={index === 0}
                           onClick={(e) => { e.stopPropagation(); onReorder(el.id, -1) }}
-                        >↑</button>
-                        <button
-                          type="button"
-                          className="btn btn-sm py-0 px-1"
+                        >↑</Button>
+                        <Button
+                          size="xs"
+                          variant="ghost"
                           title="下移一层"
                           disabled={index === elements.length - 1}
                           onClick={(e) => { e.stopPropagation(); onReorder(el.id, 1) }}
-                        >↓</button>
+                        >↓</Button>
                       </span>
                     )}
                   </div>

@@ -300,7 +300,7 @@ export function UserAdminPage() {
           <Button size="sm" icon={<IconRefresh size={16} />} onClick={() => { itemsRef.current = []; setItems([]); setPage(1); void users.refetch() }}>刷新</Button>
           <Button size="sm" variant="primary" icon={<IconPlus size={16} />} onClick={() => setNewUserOpen(true)}>新增用户</Button>
         </div>}
-        header={users.data ? <div className="erp-list-header">共 {total} 个账号；向下滚动自动加载更多；「新增用户」为员工开户（选择器选员工）；密码为空的账号需由管理员分配密码后才能登录。</div> : undefined}
+        summary={users.data ? <span>共 {total} 个账号；向下滚动自动加载更多；「新增用户」为员工开户（选择器选员工）；密码为空的账号需由管理员分配密码后才能登录。</span> : undefined}
         tableProps={{ onEndReached: loadMore, hasMore, loadingMore }}
       />
       <SetPasswordModal

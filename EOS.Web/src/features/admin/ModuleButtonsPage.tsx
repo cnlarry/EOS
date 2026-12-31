@@ -8,7 +8,8 @@ import { EmptyState } from '../../components/common/AsyncState'
 import { ErpListGrid } from '../../components/common/ErpListGrid'
 import { ErpSearchBox } from '../../components/common/ErpSearchBox'
 import { UnifiedChooser } from '../../components/common/UnifiedChooser'
-import { Button } from '../../components/ui/Button'
+import { Button, buttonClassName } from '../../components/ui/Button'
+import { useToast } from '../../components/ui/toastContext'
 import { Modal } from '../../components/ui/Modal'
 import { apiClient } from '../../services/api'
 import { ApiError } from '../../types/api'
@@ -130,7 +131,7 @@ export function ModuleButtonsPage() {
   const [deleting, setDeleting] = useState<DeleteState | null>(null)
   const [authTarget, setAuthTarget] = useState<AuthorizationState | null>(null)
   const [outcome, setOutcome] = useState<ConfigSaveOutcome | null>(null)
-  const [pageError, setPageError] = useState<string | null>(null)
+  const toast = useToast()
   // 受控排序：只为知道"用户有没有按列重排"——分块线在按列排序后没有意义，要收起来
   const [sorting, setSorting] = useState<SortingState>([])
 
@@ -225,13 +226,12 @@ export function ModuleButtonsPage() {
       })
     },
     onSuccess: async (result) => {
-      setPageError(null)
       setOutcome(result ?? null)
       await queryClient.invalidateQueries({ queryKey: ['module-buttons'] })
     },
     onError: (error) => {
       setOutcome(null)
-      setPageError(describeSaveError(error))
+      toast.notify({ variant: 'danger', message: describeSaveError(error) })
     },
   })
 
@@ -548,9 +548,6 @@ export function ModuleButtonsPage() {
                 本页只给了查看权：能看不能改，要改请让管理员放开本配置面的 SETUP。
               </div>
             )}
-            {pageError ? (
-              <div className="px-3 pt-2"><div className="alert alert-danger py-2 mb-0" role="alert">{pageError}</div></div>
-            ) : null}
             {outcome ? (
               <div className="px-3 pt-2"><ConfigPublishAlerts outcome={outcome} /></div>
             ) : null}
@@ -767,7 +764,7 @@ export function ModuleButtonsPage() {
           onClose={() => setAuthTarget(null)}
           footer={(
             <>
-              <a className="btn btn-sm btn-outline-secondary" href="/admin/users">去用户权限设定</a>
+              <a className={buttonClassName({ variant: 'secondary', size: 'sm' })} href="/admin/users">去用户权限设定</a>
               <Button size="sm" variant="ghost" onClick={() => setAuthTarget(null)}>关闭</Button>
             </>
           )}

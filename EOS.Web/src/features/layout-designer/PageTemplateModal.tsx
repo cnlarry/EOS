@@ -68,26 +68,26 @@ export function PageTemplateModal({ doc, onApply, onClose }: PageTemplateModalPr
     >
           <div className="d-flex gap-2 mb-2">
             {(['first', 'continuation', 'last'] as const).map((key) => (
-              <button
+              <Button
                 key={key}
-                type="button"
-                className={`btn btn-sm ${tab === key ? 'btn-primary' : 'btn-outline-secondary'}`}
+                size="sm"
+                variant={tab === key ? 'primary' : 'secondary'}
                 onClick={() => setTab(key)}
               >
                 {TAB_LABELS[key]}
-              </button>
+              </Button>
             ))}
           </div>
           <div className="d-flex gap-2 mb-2">
             {(['header', 'footer'] as const).map((key) => (
-              <button
+              <Button
                 key={key}
-                type="button"
-                className={`btn btn-sm ${part === key ? 'btn-primary' : 'btn-outline-secondary'}`}
+                size="sm"
+                variant={part === key ? 'primary' : 'secondary'}
                 onClick={() => setPart(key)}
               >
                 {PART_LABELS[key]}
-              </button>
+              </Button>
             ))}
             <span className="ms-auto d-flex gap-1">
               {Object.keys(TYPE_LABELS).map((type) => (
@@ -110,13 +110,14 @@ export function PageTemplateModal({ doc, onApply, onClose }: PageTemplateModalPr
                   <div className="d-flex align-items-center gap-2 mb-1">
                     <span className="badge bg-secondary">{TYPE_LABELS[el.type] ?? el.type}</span>
                     <span className="text-secondary small font-monospace">{el.id}</span>
-                    <button
-                      type="button"
-                      className="btn btn-outline-danger btn-sm ms-auto"
+                    <Button
+                      size="sm"
+                      variant="danger"
+                      className="ms-auto"
                       onClick={() => setSection(elements.filter((e) => e.id !== el.id))}
                     >
                       删除
-                    </button>
+                    </Button>
                   </div>
                   <div className="row g-1">
                     <div className="col-2">

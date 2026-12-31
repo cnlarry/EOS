@@ -79,6 +79,33 @@ describe('ToastProvider', () => {
     expect(screen.queryByText('保存成功')).not.toBeInTheDocument()
   })
 
+  it('两行结构：未传标题按语义默认，正文可自定义标题', () => {
+    function TitledTrigger() {
+      const { notify } = useToast()
+      return (
+        <>
+          <button type="button" onClick={() => notify({ message: '单据已被其他人修改，请刷新后重试' })}>
+            失败
+          </button>
+          <button type="button" onClick={() => notify({ title: '保存失败', message: '编码重复', variant: 'danger' })}>
+            自定义
+          </button>
+        </>
+      )
+    }
+    render(<ToastProvider><TitledTrigger /></ToastProvider>)
+
+    fireEvent.click(screen.getByRole('button', { name: '失败' }))
+    const failed = screen.getByRole('status')
+    expect(failed.querySelector('.erp-toast-title')).toHaveTextContent('提示')
+    expect(failed.querySelector('.erp-toast-body')).toHaveTextContent('单据已被其他人修改，请刷新后重试')
+
+    fireEvent.click(screen.getByRole('button', { name: '自定义' }))
+    const custom = screen.getByRole('alert')
+    expect(custom.querySelector('.erp-toast-title')).toHaveTextContent('保存失败')
+    expect(custom.querySelector('.erp-toast-body')).toHaveTextContent('编码重复')
+  })
+
   it('警告类用 alert 播报，手动关闭同样走淡出', () => {
     render(<ToastProvider><WarningTrigger /></ToastProvider>)
     fireEvent.click(screen.getByRole('button', { name: '警告' }))

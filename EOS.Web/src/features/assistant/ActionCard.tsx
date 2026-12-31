@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { UnifiedChooser } from '../../components/common/UnifiedChooser'
+import { Button } from '../../components/ui/Button'
 import type { UnifiedChooserRow, UnifiedChooserSource } from '../../components/common/chooserSource'
 import { emptyValue, newIdempotencyKey, parseReturnItems, writableFields } from '../document-workbench/formEditorUtils'
 import type { FormDefinition, FormFieldDefinition } from '../document-workbench/formDefinition'
@@ -275,15 +276,15 @@ export function ActionCard({ draft }: { draft: AssistantRecordActionPreview }) {
                           value={row.values[field.key] ?? ''}
                           aria-label={`${field.label}（第 ${rowIndex + 1} 行）`}
                         />
-                        <button
-                          className="btn btn-sm btn-ghost-secondary"
-                          type="button"
+                        <Button
+                          size="sm"
+                          variant="ghost"
                           disabled={executed}
                           aria-label={`选择 ${field.label}（第 ${rowIndex + 1} 行）`}
                           onClick={() => setChooser({ rowIndex, field })}
                         >
                           选择
-                        </button>
+                        </Button>
                       </span>
                     ) : field.isReadonly ? (
                       <span className="text-secondary small">{row.values[field.key] || '—'}</span>
@@ -329,14 +330,14 @@ export function ActionCard({ draft }: { draft: AssistantRecordActionPreview }) {
       ))}
 
       <div className="erp-assistant-action-actions">
-        <button className="btn btn-sm btn-ghost-secondary" type="button"
+        <Button size="sm" variant="ghost"
           disabled={busy !== null || executed || isDelete && rows.length === 0}
           onClick={() => void handlePreview()}>
           {busy === 'preview' ? '预演中…' : '重新预演'}
-        </button>
-        <button
-          className={`btn btn-sm ${isDelete ? 'btn-danger' : 'btn-primary'}`}
-          type="button"
+        </Button>
+        <Button
+          size="sm"
+          variant={isDelete ? 'danger' : 'primary'}
           disabled={!canApply}
           onClick={() => void handleApply()}
         >
@@ -345,7 +346,7 @@ export function ActionCard({ draft }: { draft: AssistantRecordActionPreview }) {
             : isDelete
               ? `确认删除所选${selectedCount > 0 ? `（${selectedCount} 行）` : ''}`
               : '确认执行'}
-        </button>
+        </Button>
       </div>
 
       {error && <div className="erp-assistant-error" role="alert">{error}</div>}

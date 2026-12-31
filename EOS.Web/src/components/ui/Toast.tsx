@@ -15,6 +15,7 @@ interface ToastItem {
   id: string
   /** 业务键：同键提示原地更新 */
   key?: string
+  title: ReactNode
   message: ReactNode
   variant: ToastVariant
   duration: number
@@ -31,6 +32,14 @@ const VARIANT_ICONS: Record<ToastVariant, ReactNode> = {
   success: <IconCircleCheck size={16} />,
   warning: <IconAlertTriangle size={16} />,
   danger: <IconAlertCircle size={16} />,
+}
+
+/** 未显式传标题时按语义给默认标题：操作类结果先给结论，原因放正文。 */
+const DEFAULT_TITLES: Record<ToastVariant, string> = {
+  danger: '操作失败',
+  success: '操作成功',
+  warning: '提示',
+  info: '提示',
 }
 
 /**
@@ -54,21 +63,22 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     }, EXIT_DURATION)
   }, [])
 
-  const notify = useCallback(({ key, message, variant = 'info', duration, action }: ToastOptions) => {
+  const notify = useCallback(({ key, title, message, variant = 'info', duration, action }: ToastOptions) => {
     const effectiveDuration = duration ?? (action ? ACTION_DURATION : DEFAULT_DURATION)
+    const resolvedTitle = title ?? DEFAULT_TITLES[variant]
     setToasts((current) => {
       // 正在淡出的那条不参与去重：它马上要消失，重新触发应当开一条新的。
       // 带业务键的提示按 key 命中（同一件事的不同阶段原地换文案/语义/动作）；
-      // 不带的仍按「文案 + 语义」去重（既有行为）。
+      // 不带的仍按「标题 + 文案 + 语义」去重（既有行为）。
       const same = current.find((toast) => !toast.leaving
-        && (key ? toast.key === key : toast.message === message && toast.variant === variant))
+        && (key ? toast.key === key : toast.title === resolvedTitle && toast.message === message && toast.variant === variant))
       if (same) {
         return current.map((toast) => (toast.id === same.id
-          ? { ...toast, key, message, variant, duration: effectiveDuration, action, serial: toast.serial + 1 }
+          ? { ...toast, key, title: resolvedTitle, message, variant, duration: effectiveDuration, action, serial: toast.serial + 1 }
           : toast))
       }
       seq.current += 1
-      const next: ToastItem[] = [...current, { id: `toast-${seq.current}`, key, message, variant, duration: effectiveDuration, action, serial: 0, leaving: false }]
+      const next: ToastItem[] = [...current, { id: `toast-${seq.current}`, key, title: resolvedTitle, message, variant, duration: effectiveDuration, action, serial: 0, leaving: false }]
       return next.length > MAX_VISIBLE ? next.slice(next.length - MAX_VISIBLE) : next
     })
   }, [])
@@ -109,7 +119,8 @@ function ToastCard({ toast, onDismiss }: { toast: ToastItem; onDismiss: (id: str
     >
       <span className="erp-toast-icon" aria-hidden="true">{VARIANT_ICONS[variant]}</span>
       <span className="erp-toast-message">
-        {toast.message}
+        <span className="erp-toast-title">{toast.title}</span>
+        <span className="erp-toast-body">{toast.message}</span>
         {action && (
           <button type="button" className="erp-toast-action" onClick={action.onClick}>{action.label}</button>
         )}

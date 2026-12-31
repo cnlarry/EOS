@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { Button } from '../../components/ui/Button'
 import { describeApiError } from '../../lib/errors'
 import { apiClient } from '../../services/api'
 import { newIdempotencyKey } from '../document-workbench/formEditorUtils'
@@ -115,9 +116,9 @@ export function DocumentActionCard({ draft }: { draft: AssistantDocumentActionDr
         ? <div className="text-secondary small mb-2">该动作需要确认；点下面的按钮后才会写入，失败不会留下半成品。</div>
         : null}
       {error && <div className="erp-assistant-error small mb-2" role="alert">{error}</div>}
-      <button className="btn btn-sm btn-primary" type="button" disabled={busy} onClick={() => void run()}>
+      <Button size="sm" variant="primary" disabled={busy} onClick={() => void run()}>
         {busy ? '执行中…' : `确认执行：${draft.actionLabel}`}
-      </button>
+      </Button>
     </div>
   )
 }

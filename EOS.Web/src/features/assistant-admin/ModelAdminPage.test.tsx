@@ -419,7 +419,7 @@ describe('ModelAdminPage', () => {
     expect(await screen.findByText('65,536 / 8,192')).toBeInTheDocument()
     expect(screen.queryByText('1024 维')).toBeNull()
     // 段上带条数：一眼看出这家有几个对话、几个嵌入
-    expect(screen.getByRole('button', { name: '对话（1）' })).toHaveClass('btn-secondary')
+    expect(screen.getByRole('button', { name: '对话（1）' })).toHaveClass('erp-btn-secondary')
 
     fireEvent.click(screen.getByRole('button', { name: '嵌入（1）' }))
 

@@ -9,6 +9,7 @@ import { ErpListGrid } from '../../components/common/ErpListGrid'
 import { ErpSearchBox } from '../../components/common/ErpSearchBox'
 import { UnifiedChooser } from '../../components/common/UnifiedChooser'
 import { Button } from '../../components/ui/Button'
+import { useToast } from '../../components/ui/toastContext'
 import { Modal } from '../../components/ui/Modal'
 import { apiClient } from '../../services/api'
 import { describeApiError } from '../../lib/errors'
@@ -113,7 +114,7 @@ export function ModuleGroupsPage() {
   const [chooserOpen, setChooserOpen] = useState(false)
   const [deleting, setDeleting] = useState<DeleteState | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
-  const [pageError, setPageError] = useState<string | null>(null)
+  const toast = useToast()
 
   const overview = useQuery({
     queryKey: ['module-groups', 'overview'],
@@ -171,7 +172,6 @@ export function ModuleGroupsPage() {
 
   const refreshAll = useCallback(() => {
     setNotice(null)
-    setPageError(null)
     void queryClient.invalidateQueries({ queryKey: ['module-groups'] })
   }, [queryClient])
 
@@ -179,10 +179,9 @@ export function ModuleGroupsPage() {
     mutationFn: (input: { moduleId: number; groupId: number; action: 'up' | 'down' }) =>
       apiClient.post<void>(`/admin/module-groups/${input.moduleId}/${input.groupId}/move`, { action: input.action }),
     onSuccess: async () => {
-      setPageError(null)
       await queryClient.invalidateQueries({ queryKey: ['module-groups'] })
     },
-    onError: (error) => setPageError(describeApiError(error, '调整顺序失败。')),
+    onError: (error) => toast.notify({ variant: 'danger', message: describeApiError(error, '调整顺序失败。') }),
   })
 
   const save = useMutation({
@@ -219,7 +218,6 @@ export function ModuleGroupsPage() {
 
   const openCreate = useCallback(() => {
     setNotice(null)
-    setPageError(null)
     setEditor({
       mode: 'create', moduleId: null, moduleDesc: '', groupId: null,
       description: '', expression: '', error: null,
@@ -228,7 +226,6 @@ export function ModuleGroupsPage() {
 
   const openEdit = useCallback((row: GroupRow) => {
     setNotice(null)
-    setPageError(null)
     setEditor({
       mode: 'edit', moduleId: row.moduleId, moduleDesc: row.moduleDesc, groupId: row.groupId,
       description: row.description, expression: row.expression, error: null,
@@ -359,7 +356,6 @@ export function ModuleGroupsPage() {
             disabled={!canWrite}
             onClick={() => {
               setNotice(null)
-              setPageError(null)
               setDeleting({
                 moduleId: row.original.moduleId,
                 moduleDesc: row.original.moduleDesc,
@@ -409,7 +405,6 @@ export function ModuleGroupsPage() {
               </div>
             )}
             {notice ? <div className="px-3 pt-2"><div className="alert alert-success py-2 mb-0" role="alert">{notice}</div></div> : null}
-            {pageError ? <div className="px-3 pt-2"><div className="alert alert-danger py-2 mb-0" role="alert">{pageError}</div></div> : null}
           </>
         )}
         listId="module-groups"

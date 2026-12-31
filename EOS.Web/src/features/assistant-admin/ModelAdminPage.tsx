@@ -485,6 +485,7 @@ export function ModelAdminPage() {
 
   return (
     <div className="erp-base-page erp-page-fill erp-full-list-page">
+      <section className="card erp-page-tabs-card">
       <TabbedPanel label="模型与用量" className="erp-page-tabs"
         tabs={PAGE_TABS} activeKey={tab} onActiveKeyChange={setTab}>
         {tab === 'models' ? (
@@ -552,11 +553,11 @@ export function ModelAdminPage() {
                 </span>
                 <div className="btn-group btn-group-sm" role="group" aria-label="模型用途">
                   {(['CHAT', 'EMBEDDING', 'JUDGE'] as const).map(item => (
-                    <button key={item} type="button"
-                      className={`btn ${kind === item ? 'btn-secondary' : 'btn-outline-secondary'}`}
+                    <Button key={item} size="sm"
+                      variant={kind === item ? 'secondary' : 'ghost'}
                       onClick={() => setKind(item)}>
                       {KIND_SHORT[item]}（{kindCounts[item]}）
-                    </button>
+                    </Button>
                   ))}
                 </div>
                 <span className="ms-auto d-flex gap-1">
@@ -601,6 +602,7 @@ export function ModelAdminPage() {
             onRefresh={() => void quality.refetch()} />
         )}
       </TabbedPanel>
+      </section>
 
       {adding && (
         <PresetPickerDialog usedCodes={usedCodes}

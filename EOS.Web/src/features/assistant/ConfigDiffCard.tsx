@@ -1,4 +1,5 @@
 import { useRef, useState } from 'react'
+import { Button } from '../../components/ui/Button'
 import { newIdempotencyKey } from '../document-workbench/formEditorUtils'
 import { applyConfigChange, previewConfigChange } from './api'
 import type {
@@ -212,22 +213,22 @@ export function ConfigDiffCard({ draft }: { draft: AssistantConfigDiff }) {
 
       {!result && (
         <div className="erp-assistant-action-actions">
-          <button
-            className="btn btn-sm btn-outline-secondary"
-            type="button"
+          <Button
+            size="sm"
+            variant="secondary"
             disabled={busy !== null || items.length === 0}
             onClick={() => void handlePreview()}
           >
             {busy === 'preview' ? '检查中…' : '重新检查（预演 / 自检）'}
-          </button>
-          <button
-            className="btn btn-sm btn-primary"
-            type="button"
+          </Button>
+          <Button
+            size="sm"
+            variant="primary"
             disabled={busy !== null || selectedIds.length === 0}
             onClick={() => void handleApply()}
           >
             {busy === 'apply' ? '应用中…' : `应用所选 ${selectedIds.length} 项`}
-          </button>
+          </Button>
         </div>
       )}
     </div>

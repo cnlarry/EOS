@@ -10,6 +10,7 @@ import {
 } from '@tabler/icons-react'
 import { ErrorState, LoadingState } from '../../components/common/AsyncState'
 import { Button } from '../../components/ui/Button'
+import { useToast } from '../../components/ui/toastContext'
 import { Modal } from '../../components/ui/Modal'
 import { apiClient } from '../../services/api'
 import { describeApiError } from '../../lib/errors'
@@ -307,6 +308,7 @@ export function BusinessActionsPanel({
   onOutcome,
 }: BusinessActionsPanelProps) {
   const moduleId = module.M_IDX
+  const toast = useToast()
   const hasTables = module.MASTER_TABLE != null || module.DETAIL_TABLE != null
   const active = view != null
 
@@ -368,7 +370,6 @@ export function BusinessActionsPanel({
   /** 批量停用是破坏性且绕过草稿的动作，确认走 Modal（与全站同一套弹窗语言）。 */
   const [confirmDisableAll, setConfirmDisableAll] = useState(false)
   const [disableNote, setDisableNote] = useState<string | null>(null)
-  const [disableError, setDisableError] = useState<string | null>(null)
   // 已从服务端装载完成的模块编号：只有装载完成才向上报草稿，避免切换模块的瞬间
   // 用空配置覆盖主页面持有的草稿。
   const [loadedModuleId, setLoadedModuleId] = useState<number | null>(null)
@@ -400,7 +401,6 @@ export function BusinessActionsPanel({
     setViewChoice(null)
     setConfirmDisableAll(false)
     setDisableNote(null)
-    setDisableError(null)
     loadedPointRef.current = null
   }, [moduleId])
 
@@ -757,7 +757,6 @@ export function BusinessActionsPanel({
     setConfirmDisableAll(false)
     setDisablingAll(true)
     setDisableNote(null)
-    setDisableError(null)
     try {
       // 服务端写完后自动发布一次（与保存路径同语义），故这里不再需要用户另去 230101 发布。
       const result = await apiClient.post<{ moduleId: number; disabled: number; publish?: ConfigSaveOutcome['publish'] }>(
@@ -770,7 +769,7 @@ export function BusinessActionsPanel({
       void configQuery.refetch()
     } catch (error) {
       onOutcome?.(null)
-      setDisableError(describeApiError(error, '停用失败，请稍后重试。'))
+      toast.notify({ variant: 'danger', message: describeApiError(error, '停用失败，请稍后重试。') })
     } finally {
       setDisablingAll(false)
     }
@@ -797,22 +796,22 @@ export function BusinessActionsPanel({
         <div className="erp-config-pane-tools">
           {view === 'actions' ? (
             <div className="btn-group btn-group-sm" role="group" aria-label="效果链视图">
-              <button
-                type="button"
-                className={`btn ${recipeFirst ? 'btn-secondary' : 'btn-outline-secondary'}`}
+              <Button
+                size="sm"
+                variant={recipeFirst ? 'secondary' : 'ghost'}
                 onClick={() => setViewChoice('recipes')}
                 title="按业务配方配置：先选“要发生什么”，再由配方预填落到实现键"
               >
                 配方
-              </button>
-              <button
-                type="button"
-                className={`btn ${recipeFirst ? 'btn-outline-secondary' : 'btn-secondary'}`}
+              </Button>
+              <Button
+                size="sm"
+                variant={recipeFirst ? 'ghost' : 'secondary'}
                 onClick={() => setViewChoice('expert')}
                 title="键级编辑（专家模式）：逐字段编辑同一份配置，与配方视图共用草稿"
               >
                 专家（键级）
-              </button>
+              </Button>
             </div>
           ) : null}
         </div>
@@ -857,7 +856,6 @@ export function BusinessActionsPanel({
       </div>
 
       {disableNote ? <div className="alert alert-success py-1 px-2 small mb-0" role="status">{disableNote}</div> : null}
-      {disableError ? <div className="alert alert-danger py-1 px-2 small mb-0" role="alert">{disableError}</div> : null}
 
       {configQuery.isLoading || catalogQuery.isLoading || schemasQuery.isLoading ? <LoadingState /> : null}
       {configQuery.isError ? (

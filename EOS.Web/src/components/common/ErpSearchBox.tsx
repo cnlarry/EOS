@@ -1,5 +1,6 @@
 import { IconSearch, IconX } from '@tabler/icons-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { Button } from '../ui/Button'
 
 interface ErpSearchBoxProps {
   value: string
@@ -98,17 +99,17 @@ export function ErpSearchBox({
         }}
       />
       {draft && (
-        <button
-          type="button"
-          className="btn btn-ghost-danger btn-sm p-0 border-0"
+        <Button
+          iconOnly
+          size="sm"
+          variant="ghostDanger"
           aria-label="清除搜索"
+          icon={<IconX size={14} />}
           onClick={() => {
             setDraft('')
             emit('')
           }}
-        >
-          <IconX size={14} />
-        </button>
+        />
       )}
       {shortcut && <kbd>Ctrl K</kbd>}
     </div>

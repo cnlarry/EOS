@@ -11,6 +11,7 @@ import { UnifiedChooser } from '../../components/common/UnifiedChooser'
 import { emptyQueryCondition, type QueryCondition } from '../../components/common/queryCondition'
 import { Button } from '../../components/ui/Button'
 import { Modal } from '../../components/ui/Modal'
+import { useToast } from '../../components/ui/toastContext'
 import { apiClient } from '../../services/api'
 import { serializeReportFilter } from './reportFilter'
 import { describeApiError } from '../../lib/errors'
@@ -79,6 +80,7 @@ interface ReportEditorModalProps {
 /** 报表定义（REPORT）新增/编辑弹窗（2201 定制页，弹窗承载对齐 2305/2306）。 */
 function ReportEditorModal({ open, mode, row, moduleId, headers, tails, companies, onClose, onSaved }: ReportEditorModalProps) {
   const editingId = mode === 'edit' ? (row?.reportId ?? '').trim() : ''
+  const toast = useToast()
   const [draft, setDraft] = useState<Record<string, string | boolean>>({})
   const [moduleSelection, setModuleSelection] = useState<number | ''>('')
   const [moduleDesc, setModuleDesc] = useState('')
@@ -157,7 +159,7 @@ function ReportEditorModal({ open, mode, row, moduleId, headers, tails, companie
       else await apiClient.post('/report-admin/reports', body)
       onSaved()
     } catch (reason) {
-      setError(describeApiError(reason, '保存失败，请稍后重试。'))
+      toast.notify({ variant: 'danger', message: describeApiError(reason, '保存失败，请稍后重试。') })
     } finally {
       setSaving(false)
     }
@@ -366,6 +368,7 @@ interface SortEditorModalProps {
 /** 排序/分组方案（REPORT_SORT）新增/编辑弹窗。 */
 function SortEditorModal({ open, mode, row, reportId, moduleId, onClose, onSaved }: SortEditorModalProps) {
   const editingSerial = mode === 'edit' ? (row?.serialNo ?? 0) : 0
+  const toast = useToast()
   const [draft, setDraft] = useState<Record<string, string>>({})
   const [fieldPicker, setFieldPicker] = useState<{ target: 'sortFields' | 'groupFields' } | null>(null)
   const [saving, setSaving] = useState(false)
@@ -399,7 +402,7 @@ function SortEditorModal({ open, mode, row, reportId, moduleId, onClose, onSaved
       else await apiClient.post(`/report-admin/sorts?reportId=${encodeURIComponent(reportId)}`, body)
       onSaved()
     } catch (reason) {
-      setError(describeApiError(reason, '保存失败，请稍后重试。'))
+      toast.notify({ variant: 'danger', message: describeApiError(reason, '保存失败，请稍后重试。') })
     } finally {
       setSaving(false)
     }
@@ -650,7 +653,7 @@ export function ReportAdminPage() {
           <Button size="sm" icon={<IconRefresh size={16} />} onClick={() => void reports.refetch()}>刷新</Button>
           <Button size="sm" variant="primary" icon={<IconPlus size={16} />} disabled={!canWrite} title={canWrite ? undefined : readOnlyReason} onClick={() => setReportEditor({ mode: 'new' })}>新增报表</Button>
         </div>}
-        header={reports.data ? <div className="erp-list-header">共 {rows.length} 个报表{keyword.trim() ? `，筛选后 ${filteredRows.length} 个` : ''}；点击行选中报表，下方显示其排序/分组方案。</div> : undefined}
+        summary={reports.data ? <span>共 {rows.length} 个报表{keyword.trim() ? `，筛选后 ${filteredRows.length} 个` : ''}；点击行选中报表，下方显示其排序/分组方案。</span> : undefined}
       />
       <section className="card erp-detail-card">
         <div className="card-header erp-card-toolbar">

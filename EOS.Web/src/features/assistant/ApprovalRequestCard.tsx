@@ -1,4 +1,5 @@
 import { useRef, useState } from 'react'
+import { Button } from '../../components/ui/Button'
 import { newIdempotencyKey } from '../document-workbench/formEditorUtils'
 import { confirmApprovalRequest, executeApprovalAction } from './api'
 import type { ApprovalRequestAction, ApprovalRequestPayload, AssistantApprovalRequestPreview } from './types'
@@ -115,14 +116,14 @@ export function ApprovalRequestCard({ draft }: { draft: AssistantApprovalRequest
       ))}
 
       <div className="erp-assistant-action-actions">
-        <button
-          className="btn btn-sm btn-primary"
-          type="button"
+        <Button
+          size="sm"
+          variant="primary"
           disabled={busy || confirmed || selected.length === 0}
           onClick={() => void handleConfirm()}
         >
           {busy ? '提交中…' : confirmed ? '已提交' : `确认${label}所选（${selected.length} 行）`}
-        </button>
+        </Button>
       </div>
     </div>
   )

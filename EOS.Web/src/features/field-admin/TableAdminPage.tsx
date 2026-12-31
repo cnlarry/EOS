@@ -8,6 +8,7 @@ import { ErpListGrid } from '../../components/common/ErpListGrid'
 import { ErpSearchBox } from '../../components/common/ErpSearchBox'
 import { radioSelectColumn } from '../../components/common/erpRadioSelectColumn'
 import { Button } from '../../components/ui/Button'
+import { useToast } from '../../components/ui/toastContext'
 import { apiClient } from '../../services/api'
 import { TableEditorModal, type TableEditorEndpoints, type TableDetail } from './TableEditorModal'
 import { ExpressionAuditModal } from './ExpressionAuditModal'
@@ -35,6 +36,7 @@ const KIND_FILTERS = [
 export function TableAdminPage() {
   const navigate = useNavigate()
   const queryClient = useQueryClient()
+  const toast = useToast()
   const [keyword, setKeyword] = useState('')
   const [kind, setKind] = useState('')
   // 新增走「选取物理表/视图」弹窗；编辑弹窗只维护已登记的表信息
@@ -62,6 +64,7 @@ export function TableAdminPage() {
   const remove = useMutation({
     mutationFn: (tableId: string) => apiClient.delete(`/admin/tables/${encodeURIComponent(tableId)}`),
     onSuccess: () => { void queryClient.invalidateQueries({ queryKey: ['field-admin', 'tables'] }) },
+    onError: (error) => toast.notify({ variant: 'danger', message: describeApiError(error, '删除失败。') }),
   })
 
   const endpoints = useMemo<TableEditorEndpoints>(() => ({
@@ -181,7 +184,6 @@ export function TableAdminPage() {
         sorting={{ mode: 'client', value: sorting, onChange: setSorting }}
         empty={<EmptyState title="没有找到数据表" description="请调整搜索条件后重试。" />}
       />
-      {remove.isError && <div className="alert alert-danger">{describeApiError(remove.error, '删除失败。')}</div>}
       {editor && (
         <TableEditorModal
           open

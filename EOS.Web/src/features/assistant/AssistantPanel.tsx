@@ -23,6 +23,7 @@ import { AssistantMemoryPanel } from './AssistantMemoryPanel'
 import { KbDocDialog, KbSourceText } from './KbSource'
 import { MY_USAGE_PATH, SESSION_ADMIN_PATH, useAssistant, type Bubble } from './assistantContext'
 import { useOpenTab } from '../../components/layout/WorkspaceNavContext'
+import { Button } from '../../components/ui/Button'
 import { describePending, describeWhere, digestKindLabel } from './assistantText'
 import { buildSessionMarkdown, downloadText } from './sessionExport'
 import {
@@ -175,14 +176,15 @@ export function AssistantPanel({ variant, onExpand, onCollapse }: AssistantPanel
       <header className="erp-assistant-header">
         <IconRobot size={20} />
         <span className="erp-assistant-title">工作助手</span>
-        <button
-          className={variant === 'page' ? 'btn btn-sm btn-outline-secondary' : 'btn btn-icon btn-sm btn-ghost-secondary'}
-          type="button"
+        <Button
+          size="sm"
+          variant={variant === 'page' ? 'secondary' : 'ghost'}
+          iconOnly={variant !== 'page'}
+          icon={<IconPlus size={14} />}
           title="新会话" aria-label="新建会话"
           onClick={() => void a.newSession()}>
-          <IconPlus size={14} />
           {variant === 'page' && <span className="ms-1">新会话</span>}
-        </button>
+        </Button>
         {renaming ? (
           // 编辑态必须一眼看出来：只把下拉换成同尺寸输入框、文字还一样，用户会觉得"点了没反应"
           // （这正是最初的反馈），所以这里给高亮 + 明确的确认/取消。
@@ -207,18 +209,18 @@ export function AssistantPanel({ variant, onExpand, onCollapse }: AssistantPanel
               onBlur={() => void commitRename()}
             />
             {/* mousedown 先 preventDefault：否则点按钮会先让输入框失焦而触发 blur 提交 */}
-            <button className="btn btn-sm btn-primary" type="button"
+            <Button size="sm" variant="primary"
               title="保存名称" aria-label="保存名称"
               onMouseDown={(event) => event.preventDefault()}
               onClick={() => void commitRename()}>
               ✓
-            </button>
-            <button className="btn btn-sm btn-ghost-secondary" type="button"
+            </Button>
+            <Button size="sm" variant="ghost"
               title="取消（Esc）" aria-label="取消重命名"
               onMouseDown={(event) => event.preventDefault()}
               onClick={cancelRename}>
               ✕
-            </button>
+            </Button>
           </div>
         ) : (
           <select
@@ -239,11 +241,11 @@ export function AssistantPanel({ variant, onExpand, onCollapse }: AssistantPanel
         {/* 面板级动作的起点：全屏下由 CSS 给这里 `margin-left: auto`，
             把「更多 / 记忆 / 形态切换」顶到右侧，中间留白交给两段分组承担 */}
         <div className="position-relative erp-assistant-header-tools" ref={menuRef}>
-          <button className="btn btn-icon btn-sm btn-ghost-secondary" type="button"
+          <Button iconOnly size="sm" variant="ghost"
             title="更多操作" aria-label="更多操作"
-            onClick={() => setMenuOpen(value => !value)}>
-            <IconDots size={16} />
-          </button>
+            onClick={() => setMenuOpen(value => !value)}
+            icon={<IconDots size={16} />}
+          />
           {menuOpen && (
             <div className="dropdown-menu dropdown-menu-end show erp-assistant-menu">
               <button className="dropdown-item" type="button" disabled={!a.sessionId}
@@ -275,30 +277,30 @@ export function AssistantPanel({ variant, onExpand, onCollapse }: AssistantPanel
             </div>
           )}
         </div>
-        <button className="btn btn-icon btn-sm btn-ghost-secondary" type="button"
+        <Button iconOnly size="sm" variant="ghost"
           title="我的记忆（仅本人可见）" aria-label="我的记忆"
-          onClick={() => setMemoryOpen(value => !value)}>
-          <IconBookmark size={16} />
-        </button>
+          onClick={() => setMemoryOpen(value => !value)}
+          icon={<IconBookmark size={16} />}
+        />
         {variant === 'drawer' ? (
           <>
-            <button className="btn btn-icon btn-sm btn-ghost-secondary" type="button"
+            <Button iconOnly size="sm" variant="ghost"
               title="全屏（在工作区新开一个标签）" aria-label="全屏"
-              onClick={onExpand}>
-              <IconMaximize size={16} />
-            </button>
-            <button className="btn btn-icon btn-sm btn-ghost-secondary" type="button"
+              onClick={onExpand}
+              icon={<IconMaximize size={16} />}
+            />
+            <Button iconOnly size="sm" variant="ghost"
               title="关闭 (Ctrl+/)" aria-label="关闭工作助手"
-              onClick={() => a.setOpen(false)}>
-              <IconX size={16} />
-            </button>
+              onClick={() => a.setOpen(false)}
+              icon={<IconX size={16} />}
+            />
           </>
         ) : (
-          <button className="btn btn-icon btn-sm btn-ghost-secondary" type="button"
+          <Button iconOnly size="sm" variant="ghost"
             title="半屏（回到侧边抽屉）" aria-label="半屏"
-            onClick={onCollapse}>
-            <IconLayoutSidebarRightExpand size={16} />
-          </button>
+            onClick={onCollapse}
+            icon={<IconLayoutSidebarRightExpand size={16} />}
+          />
         )}
       </header>
 
@@ -352,9 +354,9 @@ export function AssistantPanel({ variant, onExpand, onCollapse }: AssistantPanel
             ) : (
               <div className="erp-assistant-situation-line text-secondary">正在读取你的处境…</div>
             )}
-            <button className="btn btn-sm btn-ghost-secondary mt-2" type="button" onClick={handleAskDigest}>
+            <Button size="sm" variant="ghost" className="mt-2" onClick={handleAskDigest}>
               查看我的偏好与记忆
-            </button>
+            </Button>
           </div>
         )}
         {a.bubbles.map(bubble => (
@@ -411,13 +413,13 @@ export function AssistantPanel({ variant, onExpand, onCollapse }: AssistantPanel
                 {bubble.role === 2 && <CopyButton text={bubble.text} />}
                 {bubble.role === 2 && <FeedbackButtons bubble={bubble} onRate={a.rateMessage} />}
                 {bubble.role === 1 && (
-                  <button className="btn btn-sm btn-ghost-secondary" type="button"
+                  <Button size="sm" variant="ghost"
                     title="把这句话记下来（仅本人可见）"
                     aria-label={`记住这条消息：${bubble.text.slice(0, 12)}`}
                     disabled={a.remembered.has(bubble.key)}
                     onClick={() => void a.remember(bubble)}>
                     {a.remembered.has(bubble.key) ? '已记住 ✓' : '记住'}
-                  </button>
+                  </Button>
                 )}
               </div>
             )}
@@ -458,15 +460,16 @@ export function AssistantPanel({ variant, onExpand, onCollapse }: AssistantPanel
       )}
 
       <footer className="erp-assistant-input">
-        <button
-          className="btn btn-sm btn-ghost-secondary erp-assistant-context-btn"
-          type="button"
+        <Button
+          size="sm"
+          variant="ghost"
+          className="erp-assistant-context-btn"
           aria-expanded={contextOpen}
           title="看看助手随消息带了哪些处境，可逐项关掉"
           onClick={() => setContextOpen(open => !open)}
         >
           处境 {situationPreview(location.pathname).length}
-        </button>
+        </Button>
         <textarea
           ref={inputRef}
           className="form-control form-control-sm"
@@ -477,16 +480,12 @@ export function AssistantPanel({ variant, onExpand, onCollapse }: AssistantPanel
           onKeyDown={handleKeyDown}
         />
         {a.streaming ? (
-          <button className="btn btn-sm btn-secondary erp-assistant-send" type="button"
-            title="停止生成" aria-label="停止生成" onClick={a.stop}>
-            <IconPlayerStop size={16} />
-          </button>
+          <Button size="sm" variant="secondary" iconOnly className="erp-assistant-send"
+            title="停止生成" aria-label="停止生成" onClick={a.stop} icon={<IconPlayerStop size={16} />} />
         ) : (
-          <button className="btn btn-sm btn-primary erp-assistant-send" type="button"
+          <Button size="sm" variant="primary" iconOnly className="erp-assistant-send"
             title="发送" aria-label="发送" disabled={!a.input.trim()}
-            onClick={() => void a.sendMessage(a.input)}>
-            <IconArrowUp size={16} />
-          </button>
+            onClick={() => void a.sendMessage(a.input)} icon={<IconArrowUp size={16} />} />
         )}
       </footer>
     </div>
@@ -553,25 +552,25 @@ function FeedbackButtons({
   const [asking, setAsking] = useState(false)
   return (
     <>
-      <button
-        className="btn btn-sm btn-ghost-secondary"
-        type="button"
+      <Button
+        size="sm"
+        variant="ghost"
         title="这条回答有用"
         aria-label="赞这条回答"
         aria-pressed={bubble.feedback === 1}
+        icon={<IconThumbUp size={14} />}
         onClick={() => {
           setAsking(false)
           void onRate(bubble, 1)
         }}
-      >
-        <IconThumbUp size={14} />
-      </button>
-      <button
-        className="btn btn-sm btn-ghost-secondary"
-        type="button"
+      />
+      <Button
+        size="sm"
+        variant="ghost"
         title="这条回答有问题"
         aria-label="踩这条回答"
         aria-pressed={bubble.feedback === -1}
+        icon={<IconThumbDown size={14} />}
         onClick={() => {
           if (bubble.feedback === -1) {
             setAsking(false)
@@ -580,27 +579,25 @@ function FeedbackButtons({
           }
           setAsking(true)
         }}
-      >
-        <IconThumbDown size={14} />
-      </button>
+      />
       {asking && (
         <span className="erp-assistant-feedback-reasons">
           {FEEDBACK_REASONS.map(reason => (
-            <button
+            <Button
               key={reason}
-              className="btn btn-sm btn-ghost-secondary"
-              type="button"
+              size="sm"
+              variant="ghost"
               onClick={() => {
                 setAsking(false)
                 void onRate(bubble, -1, reason)
               }}
             >
               {reason}
-            </button>
+            </Button>
           ))}
-          <button className="btn btn-sm btn-ghost-secondary" type="button" onClick={() => setAsking(false)}>
+          <Button size="sm" variant="ghost" onClick={() => setAsking(false)}>
             取消
-          </button>
+          </Button>
         </span>
       )}
     </>
@@ -679,11 +676,11 @@ function CopyButton({ text }: { text: string }) {
   }
 
   return (
-    <button className="btn btn-sm btn-ghost-secondary mt-1" type="button"
+    <Button size="sm" variant="ghost" className="mt-1"
       title="复制这条回答（Markdown 原文）" aria-label="复制这条回答"
       onClick={copy}>
       {copied ? '已复制 ✓' : '复制'}
-    </button>
+    </Button>
   )
 }
 
@@ -721,13 +718,13 @@ function DraftCard({ draft, onOpenForm }: { draft: AssistantFormDraft; onOpenFor
       {draft.warnings.map((warning, index) => (
         <div key={index} className="text-warning small">{warning}</div>
       ))}
-      <button
-        className="btn btn-sm btn-primary"
-        type="button"
+      <Button
+        size="sm"
+        variant="primary"
         onClick={() => onOpenForm(draft)}
       >
         带入表单填写（不自动保存）
-      </button>
+      </Button>
     </div>
   )
 }

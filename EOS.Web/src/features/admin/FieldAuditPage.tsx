@@ -84,14 +84,14 @@ export function FieldAuditPage() {
           <div className="d-flex gap-2 align-items-center">
             <div className="btn-group btn-group-sm">
               {kinds.map((item) => (
-                <button
+                <Button
                   key={item.key}
-                  type="button"
-                  className={`btn ${kind === item.key ? 'btn-primary' : 'btn-outline-primary'}`}
+                  size="sm"
+                  variant={kind === item.key ? 'primary' : 'secondary'}
                   onClick={() => setKind(item.key)}
                 >
                   {item.label}
-                </button>
+                </Button>
               ))}
             </div>
             <span className="text-secondary small">{kinds.find((item) => item.key === kind)?.desc}</span>

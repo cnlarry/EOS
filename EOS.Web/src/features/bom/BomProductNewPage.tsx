@@ -30,7 +30,6 @@ export function BomProductNewPage() {
   const [copySource, setCopySource] = useState('')
   const [copyEdition, setCopyEdition] = useState('01')
   const [chooser, setChooser] = useState<'target' | 'source' | null>(null)
-  const [error, setError] = useState<string | null>(null)
 
   const create = useMutation({
     mutationFn: async () => {
@@ -72,7 +71,7 @@ export function BomProductNewPage() {
       // 落盘后进**浏览态**：结构树是 1204 唯一的浏览入口，独立的浏览页已删除
       navigate(`/bom/product/${key.map(encodeURIComponent).join('/')}/tree`)
     },
-    onError: cause => setError(describeApiError(cause, '创建失败。')),
+    onError: cause => toast.notify({ variant: 'danger', message: describeApiError(cause, '创建失败。') }),
   })
 
   const commands = useMemo<ErpCommandItem[]>(() => [
@@ -98,7 +97,6 @@ export function BomProductNewPage() {
 
   return (
     <div className="erp-base-page erp-form-page erp-bom-form-page">
-      {error ? <div className="alert alert-danger mb-0">{error}</div> : null}
       <section className="card erp-form-card">
         <div className="card-body">
           <ErpCommandBar items={commands} ariaLabel="新建产品 BOM" />
@@ -116,7 +114,7 @@ export function BomProductNewPage() {
                   className="form-control"
                   value={proNo}
                   placeholder="选择或输入料号"
-                  onChange={event => { setProNo(event.target.value); setError(null) }}
+                  onChange={event => setProNo(event.target.value)}
                 />
                 <Button onClick={() => setChooser('target')}>选择</Button>
               </div>

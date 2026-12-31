@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
 import { useParams } from 'react-router-dom'
 import { ErrorState, LoadingState } from '../../components/common/AsyncState'
+import { useToast } from '../../components/ui/toastContext'
 import { apiClient } from '../../services/api'
 import { SystemSettingsPanel } from './SystemSettingsPanel'
 import {
@@ -27,7 +28,7 @@ export function SystemSettingsPage() {
   const [form, setForm] = useState<SettingsForm>({})
   const [saving, setSaving] = useState(false)
   const [saved, setSaved] = useState(false)
-  const [saveError, setSaveError] = useState<string | null>(null)
+  const toast = useToast()
 
   const settings = useQuery({
     queryKey: ['settings', scope],
@@ -42,13 +43,16 @@ export function SystemSettingsPage() {
     if (!window.confirm('你确定要保存吗？')) return
     setSaving(true)
     setSaved(false)
-    setSaveError(null)
     try {
       await apiClient.put(`/settings/${scope}`, form)
       setSaved(true)
     } catch (error) {
       const message = error instanceof Error ? error.message : ''
-      setSaveError(`设置失败！${message ? `（${message}）` : ''}`)
+      toast.notify({
+        variant: 'danger',
+        title: '设置失败',
+        message: message ? `设置失败！${message}` : '设置失败！',
+      })
     } finally {
       setSaving(false)
     }
@@ -64,7 +68,6 @@ export function SystemSettingsPage() {
     <div className="erp-base-page erp-page-fill">
       {/* 保存结果固定在两栏之上，不随内容滚走：改完滚到最底下才看见"到底存没存进去"是最糟的顺序 */}
       {saved && <div role="alert" className="alert alert-success py-2 mb-0">设置成功！</div>}
-      {saveError && <div role="alert" className="alert alert-danger py-2 mb-0">{saveError}</div>}
       <SystemSettingsPanel
         groups={groups}
         form={form}

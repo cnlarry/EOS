@@ -19,6 +19,7 @@ import type { NavigationItem } from '../../features/auth/types'
 import { AssistantDock } from '../../features/assistant/AssistantDock'
 import { AssistantProvider } from '../../features/assistant/AssistantProvider'
 import { useToast } from '../ui/toastContext'
+import { Button } from '../ui/Button'
 import { navigationIcons } from './navigationIcons'
 import { childPad, dotLeft, groupPad, lineSidebar } from './menuDepth'
 import { searchMenu } from './menuSearch'
@@ -1300,24 +1301,24 @@ export function AppShell({ routes = WORKSPACE_ROUTES }: AppShellProps = {}) {
                   </div>
                 )}
               </div>
-              <button
-                className="btn erp-theme-toggle"
-                type="button"
+              <Button
+                iconOnly
+                variant="ghost"
+                className="erp-theme-toggle"
                 aria-label={themeToggleLabel}
                 title={themeToggleLabel}
                 onClick={() => setThemePreference(nextTheme)}
-              >
-                {nextTheme === 'dark' ? <IconMoon size={18} stroke={1.7} aria-hidden="true" /> : <IconSun size={18} stroke={1.7} aria-hidden="true" />}
-              </button>
-              <button
-                className="btn btn-icon btn-ghost-secondary erp-sidebar-toggle d-none d-lg-inline-flex"
-                type="button"
+                icon={nextTheme === 'dark' ? <IconMoon size={18} stroke={1.7} aria-hidden="true" /> : <IconSun size={18} stroke={1.7} aria-hidden="true" />}
+              />
+              <Button
+                iconOnly
+                variant="ghost"
+                className="erp-sidebar-toggle d-none d-lg-inline-flex"
                 aria-label={sidebarCollapsed ? '展开导航' : '折叠导航'}
                 title={sidebarCollapsed ? '展开导航' : '折叠导航'}
                 onClick={() => setSidebarCollapsed((collapsed) => !collapsed)}
-              >
-                {sidebarCollapsed ? <IconChevronRight size={18} /> : <IconChevronLeft size={18} />}
-              </button>
+                icon={sidebarCollapsed ? <IconChevronRight size={18} /> : <IconChevronLeft size={18} />}
+              />
             </div>
           </div>
         </div>
@@ -1345,14 +1346,14 @@ export function AppShell({ routes = WORKSPACE_ROUTES }: AppShellProps = {}) {
       )}
 
       <div className="page-wrapper">
-        <button
-          className="btn btn-icon btn-ghost-secondary d-lg-none erp-mobile-menu-trigger"
-          type="button"
+        <Button
+          iconOnly
+          variant="ghost"
+          className="d-lg-none erp-mobile-menu-trigger"
           aria-label="打开导航"
           onClick={() => setSidebarOpen(true)}
-        >
-          <IconMenu2 size={22} />
-        </button>
+          icon={<IconMenu2 size={22} />}
+        />
 
         <main className="page-body" style={{ '--erp-tabbar-height': `${tabsEnabled ? TAB_BAR_HEIGHT : 0}px` } as CSSProperties}>
           {tabsEnabled && (

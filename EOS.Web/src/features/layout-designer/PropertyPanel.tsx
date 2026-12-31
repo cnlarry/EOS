@@ -1,5 +1,6 @@
 import type { ContractColumn, DataContract, LayoutElement } from './types'
 import { FieldAutocomplete } from './FieldAutocomplete'
+import { Button } from '../../components/ui/Button'
 
 interface PropertyPanelProps {
   element: LayoutElement
@@ -250,15 +251,15 @@ export function PropertyPanel({
               </label>
               <div className="d-flex align-items-center justify-content-between">
                 <span className="text-secondary small">列定义</span>
-                <button
-                  type="button"
-                  className="btn btn-outline-secondary btn-sm"
+                <Button
+                  size="sm"
+                  variant="secondary"
                   onClick={() => onChange({
                     columns: [...(element.columns ?? []), { field: '', label: '新列', width: 20, align: 'left' }],
                   })}
                 >
                   + 添加列
-                </button>
+                </Button>
               </div>
               {(element.columns ?? []).map((column, index) => (
                 <div key={`${column.field}-${index}`} className="border rounded p-2 d-flex flex-column gap-1">
@@ -276,14 +277,14 @@ export function PropertyPanel({
                       <option value="">字段…</option>
                       {options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
                     </select>
-                    <button
-                      type="button"
-                      className="btn btn-outline-danger btn-sm"
+                    <Button
+                      size="sm"
+                      variant="danger"
                       title="删除列"
                       onClick={() => onChange({ columns: (element.columns ?? []).filter((_, i) => i !== index) })}
                     >
                       ×
-                    </button>
+                    </Button>
                   </div>
                   <div className="d-flex gap-1">
                     <input
@@ -449,9 +450,9 @@ export function PropertyPanel({
       )}
 
       {canDesign && element.type !== 'table' && (
-        <button type="button" className="btn btn-outline-danger btn-sm" onClick={onRemove}>
+        <Button size="sm" variant="danger" onClick={onRemove}>
           删除元素
-        </button>
+        </Button>
       )}
     </div>
   )

@@ -251,20 +251,20 @@ export function OpsView({
         <h6 className="mb-0">加工单（{ops.length} 步）</h6>
         <div className="erp-config-section-actions">
           <div className="btn-group btn-group-sm" role="group" aria-label="加工单视图切换">
-            <button
-              type="button"
-              className={`btn ${opView === 'sheet' ? 'btn-secondary' : 'btn-outline-secondary'}`}
+            <Button
+              size="sm"
+              variant={opView === 'sheet' ? 'secondary' : 'ghost'}
               onClick={() => onOpViewChange('sheet')}
             >
               加工单
-            </button>
-            <button
-              type="button"
-              className={`btn ${opView === 'grid' ? 'btn-secondary' : 'btn-outline-secondary'}`}
+            </Button>
+            <Button
+              size="sm"
+              variant={opView === 'grid' ? 'secondary' : 'ghost'}
               onClick={() => onOpViewChange('grid')}
             >
               字段表
-            </button>
+            </Button>
           </div>
           <Button size="sm" icon={<IconPlus size={16} />} disabled={!canWrite} onClick={onCreateOp}>新增步骤</Button>
           {canEditOp ? (

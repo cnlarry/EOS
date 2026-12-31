@@ -133,9 +133,8 @@ function PersonMultiSelect({ value, onChange, placeholder }: { value: string[]; 
           placeholder={placeholder}
           aria-label={placeholder}
         />
-        <button type="button" className="btn btn-outline-secondary btn-sm" aria-label="收起" onClick={() => setOpen((value) => !value)}>
-          <IconChevronDown size={14} />
-        </button>
+        <Button size="sm" variant="secondary" iconOnly aria-label="收起" onClick={() => setOpen((value) => !value)}
+          icon={<IconChevronDown size={14} />} />
       </div>
       {open && (
         <div className="position-absolute start-0 end-0 z-3 bg-white border rounded-2 shadow-sm mt-1" style={{ maxHeight: 200, overflowY: 'auto' }}>
@@ -197,16 +196,13 @@ function StepCard({
           aria-label="步骤名称"
         />
         <div className="btn-group btn-group-sm">
-          <button type="button" className="btn btn-outline-secondary" aria-label="上移" disabled={index === 0} onClick={() => onMove(-1)}>
-            <IconArrowUp size={14} />
-          </button>
-          <button type="button" className="btn btn-outline-secondary" aria-label="下移" disabled={index === total - 1} onClick={() => onMove(1)}>
-            <IconArrowDown size={14} />
-          </button>
+          <Button size="sm" variant="secondary" iconOnly aria-label="上移" disabled={index === 0} onClick={() => onMove(-1)}
+            icon={<IconArrowUp size={14} />} />
+          <Button size="sm" variant="secondary" iconOnly aria-label="下移" disabled={index === total - 1} onClick={() => onMove(1)}
+            icon={<IconArrowDown size={14} />} />
         </div>
-        <button type="button" className="btn btn-sm btn-outline-danger" aria-label="删除步骤" onClick={onRemove}>
-          <IconTrash size={14} />
-        </button>
+        <Button size="sm" variant="danger" iconOnly aria-label="删除步骤" onClick={onRemove}
+          icon={<IconTrash size={14} />} />
       </div>
       <div className="card-body py-2">
         <div className="row g-2">

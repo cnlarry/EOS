@@ -31,6 +31,7 @@ import { TabbedPanel } from '../../components/common/TabbedPanel'
 import { navigationIcons } from '../../components/layout/navigationIcons'
 import { childPad, dotLeft, groupPad, lineTree } from '../../components/layout/menuDepth'
 import { Button } from '../../components/ui/Button'
+import { useToast } from '../../components/ui/toastContext'
 import { apiClient } from '../../services/api'
 import { notifyMenuChanged } from '../../services/menuEvents'
 import { ApiError } from '../../types/api'
@@ -351,6 +352,7 @@ function Checkbox({ label, checked, onChange, disabled = false }: {
 
 export function MenuAdminPage() {
   const queryClient = useQueryClient()
+  const toast = useToast()
   const [selectedId, setSelectedId] = useState<number | null>(null)
   const [draft, setDraft] = useState<MenuAdminModule | null>(null)
   /**
@@ -391,7 +393,6 @@ export function MenuAdminPage() {
   // 本次在界面上编辑过的默认查询列（未编辑的表不参与保存）
   const [defaultColumnDrafts, setDefaultColumnDrafts] = useState<Record<string, string[]> | null>(null)
   const [publishResult, setPublishResult] = useState<WorkbenchPublishResult | null>(null)
-  const [publishError, setPublishError] = useState<string | null>(null)
   const [versionsOpen, setVersionsOpen] = useState(false)
   // 发布内部会先保存，避免保存成功提示打断发布流程
   const publishingRef = useRef(false)
@@ -494,7 +495,6 @@ export function MenuAdminPage() {
   useEffect(() => {
     setDefaultColumnDrafts(null)
     setPublishResult(null)
-    setPublishError(null)
   }, [selectedId])
 
   const versionColumns = useMemo<ColumnDef<MenuModuleVersion, unknown>[]>(() => [
@@ -633,7 +633,6 @@ export function MenuAdminPage() {
       setEditing(false)
       setDefaultColumnDrafts(null)
       setPublishResult(null)
-      setPublishError(null)
       if (!publishingRef.current) window.alert('菜单保存成功。')
     },
     onError: (error) => {
@@ -658,13 +657,12 @@ export function MenuAdminPage() {
       return results[0]
     },
     onSuccess: async (result) => {
-      setPublishError(null)
       setPublishResult(result)
       await queryClient.invalidateQueries({ queryKey: ['menu-admin', 'modules'] })
     },
     onError: (error) => {
       setPublishResult(null)
-      setPublishError(describeApiError(error, '发布失败。'))
+      toast.notify({ variant: 'danger', title: '发布失败', message: describeApiError(error, '发布失败。') })
     },
   })
 
@@ -831,7 +829,6 @@ export function MenuAdminPage() {
     setDraft(selected ? { ...selected } : null)
     setDefaultColumnDrafts(null)
     setPublishResult(null)
-    setPublishError(null)
     setEditing(false)
     setFormTab('basic')
   }
@@ -1475,9 +1472,6 @@ export function MenuAdminPage() {
                     {/* 行为配置面已迁出本页（ADR-033）：自定义按钮 → 230103，行为动作 → 230104。
                         本页只留发布与版本历史——它们是模块级事实，结构性改动仍从这里统一发布。 */}
                   </TabbedPanel>
-                  {publishError && (
-                    <div className="alert alert-danger py-2 mb-0 mt-3" role="alert">发布失败：{publishError}</div>
-                  )}
                   {publishResult?.published && (
                     <div className="alert alert-success py-2 mb-0 mt-3" role="alert">
                       发布成功：{publishResult.definitionVersion ?? `module-${publishResult.moduleId}-v${publishResult.version}`}。

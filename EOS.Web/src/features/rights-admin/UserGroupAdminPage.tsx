@@ -142,7 +142,7 @@ export function UserGroupAdminPage() {
           <Button size="sm" icon={<IconRefresh size={16} />} onClick={() => void groups.refetch()}>刷新</Button>
           <Button size="sm" variant="primary" icon={<IconPlus size={16} />} onClick={() => setEditor({ mode: 'new' })}>新增</Button>
         </div>}
-        header={groups.data ? <div className="erp-list-header">共 {groups.data.length} 个用户组{keyword.trim() ? `，筛选后 ${filtered.length} 个` : ''}；操作列提供组权限/成员/编辑/删除，双击行也可编辑。</div> : undefined}
+        summary={groups.data ? <span>共 {groups.data.length} 个用户组{keyword.trim() ? `，筛选后 ${filtered.length} 个` : ''}；操作列提供组权限/成员/编辑/删除，双击行也可编辑。</span> : undefined}
       />
       {remove.isError && (
         <div className="alert alert-danger mb-0" role="alert">

@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { IconPlayerPlay, IconSearch } from '@tabler/icons-react'
 import { Button } from '../../components/ui/Button'
 import { Modal } from '../../components/ui/Modal'
+import { useToast } from '../../components/ui/toastContext'
 import { UnifiedChooser } from '../../components/common/UnifiedChooser'
 import { describeApiError } from '../../lib/errors'
 import type { BusinessAction, ValidationRule } from './BusinessActionsPanel'
@@ -55,7 +56,7 @@ export function EffectSimulationPanel({
   const [chooserOpen, setChooserOpen] = useState(false)
   const [keyColumns, setKeyColumns] = useState<string[]>([])
   const [running, setRunning] = useState(false)
-  const [error, setError] = useState<string | null>(null)
+  const toast = useToast()
   const [report, setReport] = useState<EffectSimulationReport | null>(null)
   /**
    * 按**未保存草稿**预演（默认开）：配置者问的是"我这次改完会发生什么"，
@@ -68,13 +69,12 @@ export function EffectSimulationPanel({
   const run = async () => {
     if (!recordKey || recordKey.length === 0) return
     setRunning(true)
-    setError(null)
     setReport(null)
     try {
       const draft = useDraft ? { actions, validationRules: rules ?? [] } : null
       setReport(await simulateEffectChain(moduleId, event, recordKey, draft))
     } catch (cause) {
-      setError(describeApiError(cause, '预演失败。'))
+      toast.notify({ variant: 'danger', message: describeApiError(cause, '预演失败。') })
     } finally {
       setRunning(false)
     }
@@ -82,7 +82,6 @@ export function EffectSimulationPanel({
 
   const reset = () => {
     setReport(null)
-    setError(null)
   }
 
   return (
@@ -95,7 +94,7 @@ export function EffectSimulationPanel({
         <div className="d-flex justify-content-between w-100 align-items-center flex-wrap gap-2">
           <div className="small text-secondary">预演已在事务内回滚，库内数据零变化。</div>
           <div className="d-flex gap-2">
-            <Button size="sm" variant="ghost" onClick={reset} disabled={!report && !error}>清空结果</Button>
+            <Button size="sm" variant="ghost" onClick={reset} disabled={!report}>清空结果</Button>
             <Button size="sm" onClick={onClose}>关闭</Button>
           </div>
         </div>
@@ -166,10 +165,6 @@ export function EffectSimulationPanel({
       </div>
 
       <div className="text-secondary small mb-3">{SAVE_SIMULATION_NOTE}</div>
-
-      {error ? (
-        <div className="alert alert-danger py-2 px-3" role="alert">{error}</div>
-      ) : null}
 
       {report ? <ReportView report={report} actions={actions} names={names} lookup={lookup} /> : null}
 

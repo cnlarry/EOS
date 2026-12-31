@@ -55,6 +55,8 @@ export interface ErpListGridProps<TData extends RowData> {
   actions?: ReactNode
   /** 表格上方的说明行（`.erp-list-header`） */
   header?: ReactNode
+  /** 表格下方的统计/汇总行（`.erp-list-footer`，与分页脚分开） */
+  summary?: ReactNode
   /** 表格之前、卡片之内的内容（如"当前分组筛选"提示条） */
   before?: ReactNode
   /**
@@ -106,6 +108,7 @@ export function ErpListGrid<TData extends RowData>({
   search,
   actions,
   header,
+  summary,
   before,
   regionClassName,
   children,
@@ -159,8 +162,10 @@ export function ErpListGrid<TData extends RowData>({
     ? <div className={`${regionClassName}${fetching ? ' is-loading' : ''}`}>{body}</div>
     : body
 
+  const summaryContent = summary ? <div className="erp-list-footer">{summary}</div> : null
+
   if (plain) {
-    return <>{region}{children}{footerContent}</>
+    return <>{region}{children}{summaryContent}{footerContent}</>
   }
 
   return (
@@ -169,6 +174,7 @@ export function ErpListGrid<TData extends RowData>({
       search={search}
       actions={actions}
       header={header}
+      summary={summary}
       footer={footerContent}
     >
       {before}

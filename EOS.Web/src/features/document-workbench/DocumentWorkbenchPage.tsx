@@ -692,7 +692,7 @@ export function DocumentWorkbenchPage({ underlay = false }: { underlay?: boolean
         {active&&masterDescribe?(<div className="small text-truncate" title={masterDescribe}>{masterDescribe}</div>):(<span className="small text-secondary text-nowrap">选择主表行查看明细</span>)}
         {details.isFetching&&<span className="small text-secondary ms-auto text-nowrap">正在加载明细…</span>}
       </ErpDetailTabsHeader>
-      {details.isError?<div className="alert alert-danger d-flex align-items-center justify-content-between m-2 mb-0"><span>明细数据加载失败。</span><button type="button" className="btn btn-danger btn-sm" onClick={()=>void details.refetch()}>重新加载</button></div>:<ErpListGrid
+      {details.isError?<div className="alert alert-danger d-flex align-items-center justify-content-between m-2 mb-0"><span>明细数据加载失败。</span><Button variant="danger" size="sm" onClick={()=>void details.refetch()}>重新加载</Button></div>:<ErpListGrid
         plain
         listId={`workbench-${moduleId}-detail`}
         columns={detailColumns}

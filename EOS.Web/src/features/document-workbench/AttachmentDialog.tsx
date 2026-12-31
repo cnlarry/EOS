@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useRef, useState } from 'react'
 import { IconDownload, IconTrash } from '@tabler/icons-react'
-import { Button } from '../../components/ui/Button'
+import { Button, buttonClassName } from '../../components/ui/Button'
 import { Modal } from '../../components/ui/Modal'
 import { apiClient } from '../../services/api'
 import { describeApiError } from '../../lib/errors'
@@ -140,7 +140,7 @@ export function AttachmentDialog({ moduleId, masterTable, recordKey: key, title,
                   value={remark}
                   onChange={(event) => setRemark(event.target.value)}
                 />
-                <label className={`btn btn-sm btn-outline-secondary text-nowrap mb-0${uploading || upload.isPending ? ' disabled' : ''}`}>
+                <label className={`${buttonClassName({ variant: 'secondary', size: 'sm' })} text-nowrap mb-0${uploading || upload.isPending ? ' disabled' : ''}`}>
                   {uploading || upload.isPending ? '上传中…' : '上传文件'}
                   <input ref={fileInputRef} type="file" className="d-none" onChange={(event) => { handleFile(event.target.files?.[0]); event.target.value = '' }} />
                 </label>
@@ -151,7 +151,7 @@ export function AttachmentDialog({ moduleId, masterTable, recordKey: key, title,
             ) : listQuery.isError ? (
               <div className="alert alert-danger d-flex justify-content-between align-items-center mb-0">
                 <span>{describeApiError(listQuery.error, '附件加载失败。')}</span>
-                <button type="button" className="btn btn-sm btn-danger" onClick={() => void listQuery.refetch()}>重新加载</button>
+                <Button size="sm" variant="danger" onClick={() => void listQuery.refetch()}>重新加载</Button>
               </div>
             ) : listQuery.data.length === 0 ? (
               <div className="text-center text-secondary py-4">暂无附件。</div>

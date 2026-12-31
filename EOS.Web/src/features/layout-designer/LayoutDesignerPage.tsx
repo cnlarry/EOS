@@ -178,18 +178,18 @@ function PaletteItem({ type, label }: {
 }) {
   const { attributes, listeners, setNodeRef } = useDraggable({ id: `palette:${type}` })
   return (
-    <button
+    <Button
       ref={setNodeRef}
-      type="button"
-      className="btn btn-outline-secondary d-flex align-items-center justify-content-center"
-      style={{ width: 38, height: 38, touchAction: 'none', padding: 0 }}
+      variant="secondary"
+      iconOnly
       title={label}
       aria-label={label}
+      style={{ touchAction: 'none' }}
       {...attributes}
       {...listeners}
     >
       {ELEMENT_ICONS[type]}
-    </button>
+    </Button>
   )
 }
 
@@ -1099,12 +1099,11 @@ export function LayoutDesignerPage() {
         {rightCollapsed ? (
           <div className="border-start bg-white d-flex flex-column align-items-center py-2 gap-1" style={{ width: 38 }}>
             {([['layers', '图层'], ['properties', '属性'], ['history', '历史']] as const).map(([key, label]) => (
-              <button key={key} type="button" title={label}
-                className="btn btn-sm d-flex align-items-center justify-content-center"
-                style={{ width: 30, height: 30 }}
-                onClick={() => { setRightTab(key); setRightCollapsed(false) }}>
-                {key === 'layers' ? <IconStack2 size={16} /> : key === 'properties' ? <IconSettings size={16} /> : <IconHistory size={16} />}
-              </button>
+              <Button key={key} size="sm" variant="ghost" iconOnly title={label}
+                aria-label={label}
+                onClick={() => { setRightTab(key); setRightCollapsed(false) }}
+                icon={key === 'layers' ? <IconStack2 size={16} /> : key === 'properties' ? <IconSettings size={16} /> : <IconHistory size={16} />}
+              />
             ))}
           </div>
         ) : (

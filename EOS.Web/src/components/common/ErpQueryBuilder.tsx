@@ -119,21 +119,20 @@ export function ErpQueryBuilder({
                     </div>
                   )}
                   <div className="col-auto">
-                    <button
-                      type="button"
-                      className="btn btn-ghost-danger"
+                    <Button
+                      variant="ghostDanger"
                       disabled={conditions.length === 1}
                       onClick={() => onChange(conditions.filter((_, i) => i !== index))}
                     >
                       删除
-                    </button>
+                    </Button>
                   </div>
                 </div>
               ))}
             </div>
-            <button type="button" className="btn btn-ghost-primary mt-3" onClick={() => onChange([...conditions, emptyQueryCondition()])}>
+            <Button variant="ghost" className="mt-3" onClick={() => onChange([...conditions, emptyQueryCondition()])}>
               添加条件
-            </button>
+            </Button>
     </Modal>
   )
 }

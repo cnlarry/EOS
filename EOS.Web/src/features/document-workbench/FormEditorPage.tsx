@@ -2260,8 +2260,8 @@ export function FormEditorPage() {
         <div className="card-body text-center py-5 d-flex flex-column gap-3 align-items-center">
           <span>{describeError(recordQuery.error)}</span>
           <span>
-            <button type="button" className="btn btn-secondary me-2" onClick={() => void recordQuery.refetch()}>重新加载</button>
-            <button type="button" className="btn btn-primary" onClick={back}>返回列表</button>
+            <Button variant="secondary" className="me-2" onClick={() => void recordQuery.refetch()}>重新加载</Button>
+            <Button variant="primary" onClick={back}>返回列表</Button>
           </span>
         </div>
       </section>,
@@ -2640,16 +2640,16 @@ export function FormEditorPage() {
             <ul className="list-group list-group-flush">
               {reportOptions.map(option => (
                 <li key={option.reportId} className="list-group-item d-flex justify-content-between align-items-center">
-                  <button
-                    type="button"
-                    className="btn btn-link p-0 text-start"
+                  <Button
+                    variant="link"
+                    className="text-start"
                     onClick={() => {
                       setReportListOpen(false)
                       openTab(`/report/${encodeURIComponent(option.reportId)}`, { locate: true })
                     }}
                   >
                     {option.reportName}
-                  </button>
+                  </Button>
                   {option.isDefault && <span className="badge text-bg-light">默认</span>}
                 </li>
               ))}
