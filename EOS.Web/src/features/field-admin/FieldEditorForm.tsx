@@ -875,10 +875,6 @@ export function FieldEditorForm({ mode, tableId, fieldKey, endpoints, onCancel, 
                           <span className="form-check-label">支持多笔选入</span>
                         </label>
                       </div>
-                      <div className="col-12">
-                        <label className="form-label">自定义数据选择页面</label>
-                        <input className="form-control" value={draft.choosePage ?? ''} disabled={locked} onChange={event => setDraft({ ...draft, choosePage: event.target.value })} />
-                      </div>
                     </>}
                     {section === 'sources' && <>
                       <div className="col-12 d-flex justify-content-end mb-2">

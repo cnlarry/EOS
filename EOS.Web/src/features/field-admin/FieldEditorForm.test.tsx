@@ -361,7 +361,6 @@ describe('FieldEditorForm', () => {
     fireEvent.click(screen.getByLabelText('只读'))
 
     fireEvent.click(screen.getByRole('tab', { name: '权限与行为' }))
-    const securityInputs = Array.from(body.querySelectorAll<HTMLInputElement>('input.form-control'))
     fireEvent.click(screen.getByLabelText('成本字段'))
     fireEvent.click(screen.getByLabelText('保密字段'))
     fireEvent.change(screen.getByPlaceholderText('仅允许站内相对路径'), { target: { value: '/detail' } })
@@ -370,7 +369,6 @@ describe('FieldEditorForm', () => {
     fireEvent.change(browseModuleSelect, { target: { value: '1305' } })
     fireEvent.click(screen.getByLabelText('数据仅可选入'))
     fireEvent.click(screen.getByLabelText('支持多笔选入'))
-    fireEvent.change(securityInputs[1], { target: { value: '/chooser' } })
     fireEvent.click(screen.getByRole('tab', { name: '数据来源' }))
     fireEvent.click(screen.getByRole('button', { name: '新增数据源' }))
     await waitFor(() => expect(screen.getByRole('heading', { name: '新增数据源' })).toBeInTheDocument())
@@ -389,7 +387,7 @@ describe('FieldEditorForm', () => {
       isVisible: false, isDefault: false, isQueryable: false,
       defaultValue: 'ABC', verifyIndex: 3, regex: '^\\d+$', isRequired: false, isReadonly: true,
       isCost: true, isSecrecy: true, browseUrl: '/detail', browseModuleId: 1305,
-      onlyChoose: true, chooseMultiple: true, choosePage: '/chooser',
+      onlyChoose: true, chooseMultiple: true, choosePage: null,
       canCopy: false, remark: '备注内容',
     }))
     expect(input.choosers[0]).toEqual(expect.objectContaining({

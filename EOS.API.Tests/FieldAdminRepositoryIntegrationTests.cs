@@ -347,6 +347,64 @@ public sealed class FieldAdminRepositoryIntegrationTests : IDisposable
     }
 
     [Fact]
+    public async Task FieldMetadata_RoundTripsFormOptionsBrowseUrlAndEmptyAlign()
+    {
+        if (ConnectionString.Value is null)
+        {
+            return;
+        }
+
+        var table = $"ZZ_FA_OPT_{Random.Shared.Next(100000, 999999)}";
+        _createdPhysicalTables.Add(table);
+        try
+        {
+            await ExecuteStatementsAsync($"""
+                CREATE TABLE dbo.{table} (
+                    CODE nvarchar(50) NOT NULL,
+                    QTY decimal(18,4) NULL,
+                    CONSTRAINT PK_{table} PRIMARY KEY (CODE));
+                """);
+            var registered = await _repository.RegisterPhysicalTableAsync(new(table), "IT", CancellationToken.None);
+            _createdTables.Add(registered.TableId);
+
+            // 空的 ITEM_ALIGN 表示"按字段类型默认对齐"，打开再保存不能把它固化成 left
+            var qty = await _repository.GetMetadataAsync(table, "QTY", CancellationToken.None);
+            Assert.NotNull(qty);
+            Assert.Equal("", qty!.Field.Align);
+
+            var saved = qty.Field with { Align = "", BrowseUrl = "/detail/qty", Options = "A=1;B=2" };
+            await _repository.UpdateAsync(table, "QTY", saved, qty.Field, "IT", CancellationToken.None);
+
+            var reloaded = await _repository.GetMetadataAsync(table, "QTY", CancellationToken.None);
+            Assert.NotNull(reloaded);
+            Assert.Equal("/detail/qty", reloaded!.Field.BrowseUrl);
+            Assert.Equal("A=1;B=2", reloaded.Field.Options);
+            Assert.Equal("", reloaded.Field.Align);
+
+            // 新建字段同样要落 BROWSE_URL 与 FORM_OPTIONS（不能只写在 UPDATE 里）
+            await ExecuteStatementsAsync($"ALTER TABLE dbo.{table} ADD NEWCOL nvarchar(50) NULL;");
+            var created = new FieldAdminInput(
+                Label: "新建列", DataType: "TEXT", Width: 100, Align: "", HeaderAlign: "center", Format: null,
+                IsVisible: true, IsDefault: true, IsQueryable: true, IsReadonly: false, IsRequired: false,
+                IsCost: false, IsSecrecy: false, DefaultValue: null, VerifyIndex: null, Regex: null, Remark: null,
+                BrowseUrl: "/detail/new", BrowseModuleId: 1305, OnlyChoose: false, ChooseMultiple: false, ChoosePage: null,
+                Choosers: [], CanCopy: true, Options: "X=1;Y=2");
+            await _repository.CreateAsync(new CreateFieldAdminRequest(table, "NEWCOL", created), "IT", CancellationToken.None);
+
+            var newMeta = await _repository.GetMetadataAsync(table, "NEWCOL", CancellationToken.None);
+            Assert.NotNull(newMeta);
+            Assert.Equal("/detail/new", newMeta!.Field.BrowseUrl);
+            Assert.Equal("X=1;Y=2", newMeta.Field.Options);
+            Assert.Equal(1305, newMeta.Field.BrowseModuleId);
+        }
+        finally
+        {
+            await CleanupCreatedTablesAsync();
+            await CleanupPhysicalTablesAsync();
+        }
+    }
+
+    [Fact]
     public async Task UpdateTable_RejectsOptimisticLockConflict()
     {
         if (ConnectionString.Value is null)

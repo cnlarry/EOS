@@ -705,14 +705,14 @@ public sealed class FieldAdminRepository(
         await connection.OpenAsync(token);
         const string sql = """
             SELECT LTRIM(RTRIM(F_ID)),COALESCE(NULLIF(NULLIF(NULLIF(LTRIM(RTRIM(F_DESC)),''),'NULL'),'&nbsp;'),LTRIM(RTRIM(F_ID))),COALESCE(F_TYPE,'TEXT'),
-                   COALESCE(DISPLAY_LENGTH,100),COALESCE(NULLIF(ITEM_ALIGN,''),'left'),COALESCE(NULLIF(HEADER_ALIGN,''),'center'),
+                   COALESCE(DISPLAY_LENGTH,100),LTRIM(RTRIM(ISNULL(ITEM_ALIGN,''))),COALESCE(NULLIF(HEADER_ALIGN,''),'center'),
                    DISPLAY_FORMAT,CAST(COALESCE(IS_VISIBLE,1) AS bit),CAST(COALESCE(IS_DEFAULT_FIELDS,0) AS bit),
                    CAST(COALESCE(IS_QUERY,1) AS bit),CAST(COALESCE(IS_READONLY,0) AS bit),CAST(COALESCE(IS_VERIFY,0) AS bit),
                    CAST(COALESCE(IS_COST,0) AS bit),CAST(COALESCE(IS_SECRECY,0) AS bit),DFT_VALUE,VERIFY_INDEX,REGEX,F_REMARK,
                    BROWSE_URL,BROWSE_M_IDX,CAST(COALESCE(ONLY_CHOOSE,0) AS bit),CAST(COALESCE(CHOOSE_MULTI,0) AS bit),CHOOSE_PAGE,
                    CAST(COALESCE(IS_VIRTUAL,0) AS bit),VIRTUAL_EXP,CAST(COALESCE(CAN_COPY,1) AS bit),CAST(COALESCE(IS_AUTOINC,0) AS bit),
                    CONVERT_FUNCTION,MODIFIED_BY,MODIFIED_TIME,CAST(COALESCE(IS_PK,0) AS bit),F_HELP,
-                   PLACEHOLDER,MIN_VALUE,MAX_VALUE,VERIFY_MESSAGE,REGEX_MESSAGE
+                   PLACEHOLDER,MIN_VALUE,MAX_VALUE,VERIFY_MESSAGE,REGEX_MESSAGE,FORM_OPTIONS
             FROM dbo.FIELDS WITH (NOLOCK)
             WHERE T_ID=@TableId AND LTRIM(RTRIM(F_ID))=@FieldId;
             """;
@@ -747,10 +747,12 @@ public sealed class FieldAdminRepository(
         var maxValue = reader.IsDBNull(34) ? null : reader.GetString(34);
         var verifyMessage = reader.IsDBNull(35) ? null : reader.GetString(35);
         var regexMessage = reader.IsDBNull(36) ? null : reader.GetString(36);
+        var formOptions = reader.IsDBNull(37) ? null : reader.GetString(37);
         await reader.CloseAsync();
         input = input with
         {
             Choosers = await ReadFieldChoosersAsync(connection, null, tableId, field, token),
+            Options = formOptions,
             Help = help,
             Placeholder = placeholder,
             MinValue = minValue,
@@ -998,13 +1000,13 @@ public sealed class FieldAdminRepository(
                  REGEX,DISPLAY_LENGTH,DISPLAY_FORMAT,HEADER_ALIGN,ITEM_ALIGN,IS_VERIFY,VERIFY_INDEX,
                  IS_READONLY,IS_VISIBLE,IS_VIRTUAL,IS_AUTOINC,IS_QUERY,IS_COST,IS_SECRECY,DFT_VALUE,
                  CAN_COPY,IS_DEFAULT_FIELDS,CONVERT_FUNCTION,F_REMARK,F_HELP,
-                 PLACEHOLDER,MIN_VALUE,MAX_VALUE,VERIFY_MESSAGE,REGEX_MESSAGE,MODIFIED_BY,MODIFIED_TIME)
+                 PLACEHOLDER,MIN_VALUE,MAX_VALUE,VERIFY_MESSAGE,REGEX_MESSAGE,FORM_OPTIONS,MODIFIED_BY,MODIFIED_TIME)
             VALUES
-                (@TableId,@FieldId,@Label,@DataType,NULL,@BrowseModuleId,@OnlyChoose,@ChoosePage,@ChooseMultiple,
+                (@TableId,@FieldId,@Label,@DataType,@BrowseUrl,@BrowseModuleId,@OnlyChoose,@ChoosePage,@ChooseMultiple,
                  @Regex,@Width,@Format,@HeaderAlign,@Align,@Required,@VerifyIndex,
                  @Readonly,@Visible,0,0,@Queryable,@Cost,@Secrecy,@DefaultValue,
                  @CanCopy,@Default,@ConvertFunction,@Remark,@Help,
-                 @Placeholder,@MinValue,@MaxValue,@VerifyMessage,@RegexMessage,@UpdatedBy,GETDATE());
+                 @Placeholder,@MinValue,@MaxValue,@VerifyMessage,@RegexMessage,@FormOptions,@UpdatedBy,GETDATE());
             """;
         await using var command = new SqlCommand(sql, connection, transaction);
         AddIdentity(command, request.TableId, request.FieldId);
@@ -1184,12 +1186,12 @@ public sealed class FieldAdminRepository(
         string fieldId,
         CancellationToken token)
     {
-        // Snapshot defaults must mirror GetMetadataAsync ('left' align, 'TEXT' type):
+        // Snapshot defaults must mirror GetMetadataAsync ('TEXT' type, empty align = by-type default):
         // the optimistic lock compares the client round-tripped snapshot against this read,
         // so any defaulting mismatch reports a phantom concurrent modification on every save.
         const string sql = """
              SELECT COALESCE(NULLIF(NULLIF(NULLIF(LTRIM(RTRIM(F_DESC)),''),'NULL'),'&nbsp;'),LTRIM(RTRIM(F_ID))),COALESCE(F_TYPE,'TEXT'),COALESCE(DISPLAY_LENGTH,100),
-                    COALESCE(NULLIF(LTRIM(RTRIM(ITEM_ALIGN)),''),'left'),COALESCE(NULLIF(HEADER_ALIGN,''),'center'),DISPLAY_FORMAT,
+                    LTRIM(RTRIM(ISNULL(ITEM_ALIGN,''))),COALESCE(NULLIF(HEADER_ALIGN,''),'center'),DISPLAY_FORMAT,
                    CAST(COALESCE(IS_VISIBLE,1) AS bit),CAST(COALESCE(IS_DEFAULT_FIELDS,0) AS bit),CAST(COALESCE(IS_QUERY,1) AS bit),
                    CAST(COALESCE(IS_READONLY,0) AS bit),CAST(COALESCE(IS_VERIFY,0) AS bit),CAST(COALESCE(IS_COST,0) AS bit),
                    CAST(COALESCE(IS_SECRECY,0) AS bit),DFT_VALUE,VERIFY_INDEX,REGEX,F_REMARK,BROWSE_URL,BROWSE_M_IDX,
