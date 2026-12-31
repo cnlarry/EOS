@@ -152,8 +152,8 @@
    **居中显示**（左右 auto 外边距）：拖动右下角改尺寸时以中心为轴向外/向内收放，
    与运行态弹窗（fixed + inset + auto margin）同一个定位口径；上边距固定 10px。
    overflow: hidden 让子元素按卡的圆角裁剪——否则工具条/字段区的方角会盖掉圆角边框。
-   左右/上不给画板内边距：页签行贴住卡边框，字段区的 10px 12px 12px 由
-   .erp-designer-sections 提供——否则页签下边框会在左右各断 12px，看着不像同一张卡 */
+   左右/上不给画板内边距：页签行贴住卡边框，字段区的 10px 内边距由
+   .erp-designer-sections 提供——否则页签下边框会在左右各断 10px，看着不像同一张卡 */
 .erp-designer-canvas.is-dialog {
   position: relative;
   flex: 0 0 auto;
@@ -282,16 +282,16 @@
 .erp-designer-shell .erp-designer-canvas:not(.is-dialog) > .erp-form-grid {
   border: 0;
   border-radius: 0;
-  padding: 0;
+  padding: 10px;
 }
 
 /* 字段区按运行态整页表单的 erp-form-grid 口径：白卡已有边框/圆角，网格不再重复描边，
-   只用 10px 12px 12px 内边距与页签行留白一致。 */
+   内边距 10px 与统一表单浏览/编辑态的字段网格一致，控件不贴卡边。 */
 .erp-designer-sections {
   margin-top: 0;
   border: 0;
   border-radius: 0;
-  padding: 10px 12px 12px;
+  padding: 10px;
 }
 
 /* 弹窗方式里字段区与运行态 erp-form-grid 同一条高度链：
@@ -308,7 +308,7 @@
   display: grid;
   /* 与运行态同一行高基准：格里的 grid-row: span N 因此看得见（否则行高全是 auto，
      ROW_SPAN 只会把内容摊薄在几条空行上，"调成 2 行"在画板上没有任何反馈） */
-  grid-auto-rows: minmax(var(--erp-form-row-height, 36px), auto);
+  grid-auto-rows: minmax(var(--erp-form-row-height, calc(var(--erp-form-control-height, 32px) + 10px)), auto);
   gap: 1px;
   /* 与运行态 erp-form-row 同口径：间隙用白底，不画字段之间的细线 */
   background: var(--tblr-bg-surface);

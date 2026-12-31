@@ -931,23 +931,23 @@ export default function FormDesignerPage({ moduleId, onExit }: FormDesignerPageP
               // 拖右下角改窗体尺寸：与「表单呈现」写同一份草稿，保存时随版式一起提交
               onResizeDialog={size => apply(setDialogSize(draft, size))}
             />
-
-            {state.detailTables?.length || state.detailTable ? (
-              <DetailColumnPanel
-                table={activeDetailTable ?? state.detailTables?.[0]?.table ?? state.detailTable ?? ''}
-                rows={canvasDraft.detail}
-                selectedKey={selected?.table === 'detail' ? selected.key : null}
-                draggingKey={dragging?.table === 'detail' ? dragging.key : null}
-                dropTarget={dropTarget}
-                detailTabs={(state.detailTables ?? []).map(detail => ({ table: detail.table, title: detail.title ?? detail.table }))}
-                activeDetailTable={activeDetailTable}
-                onSelectDetailTable={switchDetailTable}
-                onSelect={key => setSelected({ table: 'detail', key })}
-                onManageFields={() => setFieldManagerOpen(true)}
-                onRowContextMenu={(key, x, y) => setMenu({ kind: 'cell', table: 'detail', key, x, y })}
-              />
-            ) : null}
           </div>
+          {/* 明细列面板与主画布分列：主画布自己滚动，明细面板固定在下方，不被画布内容推走 */}
+          {state.detailTables?.length || state.detailTable ? (
+            <DetailColumnPanel
+              table={activeDetailTable ?? state.detailTables?.[0]?.table ?? state.detailTable ?? ''}
+              rows={canvasDraft.detail}
+              selectedKey={selected?.table === 'detail' ? selected.key : null}
+              draggingKey={dragging?.table === 'detail' ? dragging.key : null}
+              dropTarget={dropTarget}
+              detailTabs={(state.detailTables ?? []).map(detail => ({ table: detail.table, title: detail.title ?? detail.table }))}
+              activeDetailTable={activeDetailTable}
+              onSelectDetailTable={switchDetailTable}
+              onSelect={key => setSelected({ table: 'detail', key })}
+              onManageFields={() => setFieldManagerOpen(true)}
+              onRowContextMenu={(key, x, y) => setMenu({ kind: 'cell', table: 'detail', key, x, y })}
+            />
+          ) : null}
         </div>
         {/* 右键精修：纯拖拽对精细操作不友好，右键给全量动作（与「+」选择器同一批草稿操作） */}
         {menu ? (

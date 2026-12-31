@@ -32,7 +32,7 @@
   /* 电子表格单元格留白档位：数据行与表头共用这一对值，行高随之确定
      （12px 字 × 1.43 行高 + 上下各 6.5px ≈ 30px）。放宽只改这里，不要在页面或
      feature 的 .css 里重写 padding；主表与明细表共用同一档，明细编辑行因格内是
-     30px 的输入控件而自然更高，占位行按同一算式跟齐（见 .erp-detail-filler）。 */
+     统一表单控件高度（32px）的输入控件而自然更高，占位行按同一算式跟齐（见 .erp-detail-filler）。 */
   --erp-table-cell-pad-y: 6.5px;
   --erp-table-cell-pad-x: 5px;
 
@@ -2442,14 +2442,14 @@ button.erp-catalog-group-title:hover { background: var(--tblr-primary-lt); }
 :root {
   --erp-form-label-min: 64px;
   --erp-form-label-width: 80px;
-  --erp-form-control-height: 26px;
-  --erp-form-control-font: 12px;
+  --erp-form-control-height: 32px;
+  --erp-form-control-font: 13px;
   --erp-form-group-gap: 10px;
   /* 控件与其附属按钮（选择器）的间距，复合格内按钮两侧统一使用，保证等距 */
   --erp-form-control-gap: 6px;
-  /* 栅格基准行高：ROW_SPAN=1 的格正好这么高（控件 26px + 上下内边距）；
+  /* 栅格基准行高：ROW_SPAN=1 的格正好这么高（控件高度 + 上下各 5px 内边距）；
      行高 >1 的格按这个基准乘出来，否则"行高"只是空的栅格占位、界面上看不出差别 */
-  --erp-form-row-height: 36px;
+  --erp-form-row-height: calc(var(--erp-form-control-height) + 10px);
 }
 
 .erp-form-grid {
@@ -2465,9 +2465,9 @@ button.erp-catalog-group-title:hover { background: var(--tblr-primary-lt); }
 .erp-form-row {
   display: grid;
   grid-template-columns: repeat(var(--erp-form-cols, 2), minmax(0, 1fr));
-  /* 行高基准：ROW_SPAN=1 一格 36px；跨 2/3 行的格因此真的占 2/3 行高。
+  /* 行高基准：ROW_SPAN=1 的格正好这么高（控件高度 + 上下 10px）；跨 2/3 行的格因此真的占 2/3 行高。
      minmax 而非定值——内容更高的格（多行文本框、错误提示）仍能把行撑开 */
-  grid-auto-rows: minmax(var(--erp-form-row-height, 36px), auto);
+  grid-auto-rows: minmax(var(--erp-form-row-height, calc(var(--erp-form-control-height, 32px) + 10px)), auto);
   gap: 1px;
   background: var(--tblr-bg-surface);
 }
@@ -2831,16 +2831,27 @@ button.erp-catalog-group-title:hover { background: var(--tblr-primary-lt); }
 .erp-form-cell-controls .form-select {
   height: var(--erp-form-control-height);
   min-height: var(--erp-form-control-height);
-  padding: 2px 7px;
+  padding: 4px 9px;
   font-size: var(--erp-form-control-font);
 }
 
+/* 复选框与同排输入控件同档：控件高 32px，复选框取 20px 并居中，不沿用列表的 14px */
+.erp-form-grid .form-check-input,
+.erp-detail-grid .form-check-input {
+  width: 20px;
+  height: 20px;
+  margin-top: 0;
+}
+
 .erp-form-grid textarea.form-control,
-.erp-form-cell-controls textarea.form-control { height: auto; min-height: 52px; }
+.erp-form-cell-controls textarea.form-control { height: auto; min-height: calc(var(--erp-form-control-height) * 2); }
 
 /* 选择器按钮：图标化；
    边框颜色与输入控件一致（outline-secondary 的 secondary 色与 form-control 边框色不同） */
-.erp-chooser-btn {
+/* 选择器触发器挂在动作按钮上（.btn.erp-btn），基座给的是 30px 高 + 左右内边距的横条，
+   故这里必须带上 .btn.erp-btn 前缀压过基座权重——否则宽高/内边距被基座盖掉，
+   按钮变成长方形、比同排输入框高。 */
+.btn.erp-btn.erp-chooser-btn {
   display: inline-grid;
   place-items: center;
   /* 与同排输入框同高、正方形：Tabler 的 .btn 带 min-width/min-height（btn-sm 为 32px），
@@ -2851,12 +2862,14 @@ button.erp-catalog-group-title:hover { background: var(--tblr-primary-lt); }
   min-height: var(--erp-form-control-height);
   padding: 0;
   flex: 0 0 auto;
+  /* 圆角与输入控件同源（--tblr-border-radius，与 form-control 的边框半径同一 token） */
+  border-radius: var(--tblr-border-radius);
   border-color: var(--tblr-border-color);
   color: var(--tblr-secondary);
   background: var(--tblr-bg-surface);
 }
-.erp-chooser-btn:hover,
-.erp-chooser-btn:focus-visible {
+.btn.erp-btn.erp-chooser-btn:hover,
+.btn.erp-btn.erp-chooser-btn:focus-visible {
   border-color: var(--tblr-border-color);
   color: var(--tblr-body-color);
   background: var(--tblr-bg-surface-secondary);
@@ -2870,20 +2883,20 @@ button.erp-catalog-group-title:hover { background: var(--tblr-primary-lt); }
    ① 按钮与菜单**同底色**（hover 态也要同色——鼠标正停在按钮上，否则按钮变灰而菜单不变）；
    ② 按钮**不透明 + 抬到菜单之上**（z-index 高于菜单与遮罩），才能盖住菜单朝它的那条边框；
    ③ 菜单朝按钮那一侧**上提 1px**（见 .erp-source-menu.is-down/is-up），被盖住的正是那 1px 边框。 */
-.erp-chooser-btn.is-menu-open,
-.erp-chooser-btn.is-menu-open-up,
-.erp-chooser-btn.is-menu-open:hover,
-.erp-chooser-btn.is-menu-open-up:hover {
+.btn.erp-btn.erp-chooser-btn.is-menu-open,
+.btn.erp-btn.erp-chooser-btn.is-menu-open-up,
+.btn.erp-btn.erp-chooser-btn.is-menu-open:hover,
+.btn.erp-btn.erp-chooser-btn.is-menu-open-up:hover {
   position: relative;
   z-index: 1083;
   background: var(--tblr-bg-surface);
 }
-.erp-chooser-btn.is-menu-open {
+.btn.erp-btn.erp-chooser-btn.is-menu-open {
   border-bottom-width: 0;
   border-bottom-left-radius: 0;
   border-bottom-right-radius: 0;
 }
-.erp-chooser-btn.is-menu-open-up {
+.btn.erp-btn.erp-chooser-btn.is-menu-open-up {
   border-top-width: 0;
   border-top-left-radius: 0;
   border-top-right-radius: 0;
@@ -3021,14 +3034,12 @@ button.erp-catalog-group-title:hover { background: var(--tblr-primary-lt); }
 /* 明细列宽对齐工作台子表：table-layout fixed + DISPLAY_LENGTH 宽度，输入框填满列 */
 .erp-detail-grid { table-layout: fixed; width: 100%; }
 .erp-detail-grid .form-control { width: 100%; min-width: 96px; }
-.erp-detail-grid .form-control, .erp-detail-grid .form-select { height: 30px; min-height: 30px; padding: 3px 8px; font-size: var(--erp-font-md); }
-/* 明细行控件高 30px：选择器按钮跟随同一 token，才不会比输入框矮/高 */
-.erp-detail-grid { --erp-form-control-height: 30px; }
+/* 明细行控件与主表共用同一高度 token（--erp-form-control-height）：不再设 30px 局部档位 */
+.erp-detail-grid .form-control, .erp-detail-grid .form-select { height: var(--erp-form-control-height); min-height: var(--erp-form-control-height); padding: 3px 8px; font-size: var(--erp-font-md); }
 .erp-detail-grid .erp-form-control { width: 100%; min-width: 0; }
 .erp-detail-grid .erp-form-control .d-flex { flex-wrap: nowrap; }
 .erp-detail-grid .erp-form-control .d-flex > .form-control,
 .erp-detail-grid .erp-form-control .d-flex > .form-select { flex: 1 1 auto; width: auto; min-width: 96px; }
-.erp-detail-grid .form-check-input { width: 14px; height: 14px; margin-top: 0; }
 /* 明细网格 Excel 化：编辑态由 td 承担网格线（边框合并沿用 .table 的 collapse，相邻格共用
    1px 线），输入控件去掉自身边框/圆角/底色并铺满单元格，看起来"单元格边框 = 输入控件边框"；
    聚焦与校验错误画在单元格上（内嵌描边）。浏览态不画网格线，沿用普通表格底线。 */
@@ -3056,12 +3067,19 @@ button.erp-catalog-group-title:hover { background: var(--tblr-primary-lt); }
 .erp-detail-grid.is-editing .erp-detail-edit-cell .form-select {
   width: 100%;
   min-width: 0;
-  height: 30px;
   border: 0;
   border-radius: 0;
   background-color: transparent;
   box-shadow: none;
   outline: 0;
+}
+/* 格内值不贴单元格边框：左右留 8px；下拉的指示箭头单独留出右侧空间 */
+.erp-detail-grid.is-editing .erp-detail-edit-cell .form-control {
+  padding: 3px 8px;
+}
+.erp-detail-grid.is-editing .erp-detail-edit-cell .form-select {
+  padding: 3px 8px;
+  padding-inline-end: var(--tblr-control-select-indicator-padding);
 }
 .erp-detail-grid.is-editing .erp-detail-edit-cell .form-control:focus,
 .erp-detail-grid.is-editing .erp-detail-edit-cell .form-select:focus {
@@ -3081,15 +3099,56 @@ button.erp-catalog-group-title:hover { background: var(--tblr-primary-lt); }
   border: 0;
   padding-right: 8px;
 }
-.erp-detail-grid.is-editing .erp-detail-edit-cell .erp-chooser-btn { flex: 0 0 auto; height: 26px; width: 28px; margin-right: 2px; }
+/* 明细格内的选择器按钮并入单元格右侧：透明无边框、与控件同高，仅保留图标与悬停底色 */
+.erp-detail-grid.is-editing .erp-detail-edit-cell .erp-chooser-btn {
+  flex: 0 0 auto;
+  width: 28px;
+  min-width: 28px;
+  height: var(--erp-form-control-height);
+  min-height: var(--erp-form-control-height);
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--tblr-secondary);
+}
+.erp-detail-grid.is-editing .erp-detail-edit-cell .erp-chooser-btn:hover,
+.erp-detail-grid.is-editing .erp-detail-edit-cell .erp-chooser-btn:focus-visible {
+  border: 0;
+  background: color-mix(in srgb, var(--tblr-body-color) 7%, transparent);
+  color: var(--tblr-body-color);
+}
+/* 明细布尔格：让开关铺满单元格并垂直居中，高度与其它控件同档 */
+.erp-detail-grid.is-editing .erp-detail-edit-cell .erp-boolean-switch {
+  width: 100%;
+  height: var(--erp-form-control-height);
+  min-height: var(--erp-form-control-height);
+  margin: 0;
+  padding-inline-start: 0;
+  justify-content: center;
+}
+.erp-detail-grid.is-editing .erp-detail-edit-cell .erp-boolean-switch .form-check-input {
+  float: none;
+  margin-inline-start: 0;
+}
 .erp-detail-readonly-cell { color: var(--tblr-secondary); }
 .erp-detail-grid.is-editing > tbody > tr:not(.erp-row-active) > td.erp-detail-edit-cell.erp-detail-readonly-cell {
   background-color: var(--tblr-bg-surface-secondary);
 }
-.erp-detail-readonly-cell-content { display: block; padding: 5px 8px; min-height: 30px; line-height: 20px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.erp-detail-readonly-cell-content { display: block; padding: 4px 8px; min-height: var(--erp-form-control-height); line-height: calc(var(--erp-form-control-height) - 8px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.erp-detail-grid.is-editing .erp-detail-edit-cell.erp-detail-readonly-cell .erp-form-static {
+  display: block;
+  width: 100%;
+  min-height: var(--erp-form-control-height);
+  padding: 4px 8px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--tblr-secondary);
+  line-height: calc(var(--erp-form-control-height) - 8px);
+}
 /* 明细空行占位：行数不足 5 时补足，保持网格完整（不参与保存）。
-   高度按编辑行的算式给（30px 输入控件 + 上下同一档留白），随留白 token 自动跟齐 */
-.erp-detail-filler td { height: calc(30px + var(--erp-table-cell-pad-y) * 2); }
+   高度按编辑行的算式给（统一表单控件高度 + 上下同一档留白），随 token 自动跟齐 */
+.erp-detail-filler td { height: calc(var(--erp-form-control-height) + var(--erp-table-cell-pad-y) * 2); }
 
 /* 统一表单：视口撑满（与工作台一致），主表单占剩余位置、明细固定高度，各自内部滚动。
    主表单卡与明细卡之间取 10px，与工作台、全站留白口径统一 */

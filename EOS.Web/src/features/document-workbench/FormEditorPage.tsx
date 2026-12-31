@@ -681,7 +681,13 @@ const DetailFormGrid = memo(function DetailFormGrid({ form, detailRows, detailEr
   }
 
   const visibleDetail = useMemo(() => form.detailFields.filter(field => field.isVisible), [form])
-  const pairedDetail = useMemo(() => pairFields(visibleDetail), [visibleDetail])
+  // 明细复合格只在浏览态成对展示（名称在上、编号在下）；表内编辑不合并列：
+  // 每列各自是独立可编辑的字段（含各自的选择器按钮），不被合并列挤成"主字段控件 + 从字段只读文本"。
+  // 复合格定义（CELL_GROUP/CELL_ROLE/CELL_TITLE）与浏览态成对展示保留，供后续明细场景使用。
+  const pairedDetail = useMemo(
+    () => (viewing ? pairFields(visibleDetail) : visibleDetail.map(main => ({ main, companion: null }))),
+    [visibleDetail, viewing],
+  )
   const editContext: DetailEditContextValue = {
     fields: new Map(visibleDetail.map(field => [field.key, field])),
     companions: new Map(pairedDetail.filter(pair => pair.companion != null).map(pair => [pair.main.key, pair.companion!])),

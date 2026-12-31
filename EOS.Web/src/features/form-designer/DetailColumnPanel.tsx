@@ -133,6 +133,7 @@ function DetailPlaceholderCell({
   return (
     <td
       className={classes.join(' ')}
+      data-designer-cell={row.key}
       onClick={() => onSelect(row.key)}
       onContextMenu={event => {
         if (!onContextMenu) return
