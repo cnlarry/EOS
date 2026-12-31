@@ -129,8 +129,8 @@ public sealed class RestrictedExpressionService(DbConnectionFactory connections)
     }
 
     /// <summary>
-    /// 写路径护栏：显示型跨表引用不再允许新增/修改自由 VIRTUAL_EXP。
-    /// 判据：单引用（表.列，与运行时单引用解析同源）且未命中迁移基线（存量原文豁免）。
+    /// 写路径护栏：显示型跨表引用不允许新增/修改自由 VIRTUAL_EXP。
+    /// 判据：单引用（表.列，与运行时单引用解析同源）一律拒绝，无存量豁免；
     /// 已配置结构化显示关系（FIELD_RELATION.RELATION_KIND='DISPLAY'）的字段禁止再写自由表达式。
     /// 返回 true 表示本次请求已被拦下（错误已写入 errors）。
     /// </summary>
@@ -160,23 +160,6 @@ public sealed class RestrictedExpressionService(DbConnectionFactory connections)
             // 四则/函数/CASE/常量等计算型表达式不受此约束
             return false;
         }
-        var baseline = false;
-        try
-        {
-            await using var baselineCommand = new SqlCommand(
-                "SELECT TOP 1 1 FROM dbo.FIELD_VIRTUAL_EXP_BASELINE WITH (NOLOCK) WHERE T_ID=@Table AND F_ID=@Field AND UPPER(LTRIM(RTRIM(VIRTUAL_EXP)))=UPPER(LTRIM(RTRIM(@Expression)));",
-                connection);
-            baselineCommand.Parameters.Add("@Table", SqlDbType.NVarChar, 100).Value = tableName;
-            baselineCommand.Parameters.Add("@Field", SqlDbType.NVarChar, 100).Value = fieldName;
-            baselineCommand.Parameters.Add("@Expression", SqlDbType.NVarChar, 2000).Value = expression.Trim();
-            baseline = await baselineCommand.ExecuteScalarAsync(token) is not null;
-        }
-        catch (SqlException ex) when (ex.Number == 208)
-        {
-            // 迁移基线尚未落库时按无豁免处理（fail-closed）
-            baseline = false;
-        }
-        if (baseline) return false;
         errors.Add(
             $"显示型跨表引用不再允许使用自由虚拟表达式（VIRTUAL_EXP = {expression}）。" +
             $"请改用结构化显示关系（在 FIELD_RELATION 登记 RELATION_KIND='DISPLAY'：FROM 为 {tableName}.{fieldName}，TO 为来源表/别名.列）并清空 VIRTUAL_EXP；" +
