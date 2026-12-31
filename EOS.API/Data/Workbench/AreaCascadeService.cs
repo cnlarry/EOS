@@ -14,7 +14,29 @@ internal static class AreaCascadeService
 {
     internal sealed record Result(IReadOnlyList<FieldError> Errors, IReadOnlyList<(string Key, string Value)> Filled);
 
+    internal sealed record AreaListItem(string AreaCode, string AreaName, string? ParentCode, int AreaLevel);
+
     private sealed record AreaRow(string AreaCode, string AreaName, int AreaLevel, string? ProvinceName, string? CityName);
+
+    internal static async Task<IReadOnlyList<AreaListItem>> ListAsync(SqlConnection connection, CancellationToken token)
+    {
+        const string sql = """
+            SELECT AREA_CODE, AREA_NAME, PARENT_CODE, CAST(AREA_LEVEL AS int)
+            FROM dbo.AREA ORDER BY AREA_CODE;
+            """;
+        await using var command = new SqlCommand(sql, connection);
+        await using var reader = await command.ExecuteReaderAsync(token);
+        var rows = new List<AreaListItem>();
+        while (await reader.ReadAsync(token))
+        {
+            rows.Add(new AreaListItem(
+                reader.GetString(0).Trim(),
+                reader.GetString(1).Trim(),
+                reader.IsDBNull(2) ? null : reader.GetString(2).Trim(),
+                reader.GetInt32(3)));
+        }
+        return rows;
+    }
 
     public static async Task<Result> ApplyAsync(
         SqlConnection connection,

@@ -1,8 +1,7 @@
-using System.Data;
 using EOS.API.Data;
+using EOS.API.Data.Workbench;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.Data.SqlClient;
 
 namespace EOS.API.Controllers;
 
@@ -18,23 +17,6 @@ public sealed class AreaController(DbConnectionFactory connections) : Controller
     {
         await using var connection = connections.Create();
         await connection.OpenAsync(token);
-        const string sql = """
-            SELECT AREA_CODE, AREA_NAME, PARENT_CODE, CAST(AREA_LEVEL AS int)
-            FROM dbo.AREA ORDER BY AREA_CODE;
-            """;
-        await using var command = new SqlCommand(sql, connection);
-        await using var reader = await command.ExecuteReaderAsync(token);
-        var rows = new List<AreaRow>();
-        while (await reader.ReadAsync(token))
-        {
-            rows.Add(new AreaRow(
-                reader.GetString(0).Trim(),
-                reader.GetString(1).Trim(),
-                reader.IsDBNull(2) ? null : reader.GetString(2).Trim(),
-                reader.GetInt32(3)));
-        }
-        return Ok(rows);
+        return Ok(await AreaCascadeService.ListAsync(connection, token));
     }
-
-    private sealed record AreaRow(string AreaCode, string AreaName, string? ParentCode, int AreaLevel);
 }
