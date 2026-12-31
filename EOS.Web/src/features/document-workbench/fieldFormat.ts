@@ -12,7 +12,7 @@ import {
   isBooleanFieldType,
   isDateLikeFieldType,
   isNumericFieldType,
-  resolveFieldType,
+  normalizeFieldType,
 } from '../../lib/fieldTypes'
 
 const NUMERIC_TYPES = new Set([
@@ -180,8 +180,8 @@ function formatCustomNumber(num: number, formatText: string, locale: string): st
  * - INTEGER 不分组（序号/项次/编号是标识符，不能显示成 1,024）；
  * - 文本等非数值类型原样。
  */
-function formatDefaultNumber(num: number, dataType: string, locale: string, numericRole?: string | null): string {
-  const type = resolveFieldType(dataType, numericRole)
+function formatDefaultNumber(num: number, dataType: string, locale: string): string {
+  const type = normalizeFieldType(dataType)
   const format = (min: number, max: number, grouping = true) =>
     new Intl.NumberFormat(locale, { useGrouping: grouping, minimumFractionDigits: min, maximumFractionDigits: max }).format(num)
   switch (type) {
@@ -202,7 +202,6 @@ function formatNumberValue(
   dataType: string,
   locale: string,
   currency: string,
-  numericRole?: string | null,
 ): string {
   const { group, decimal } = getSeparators(locale)
   // 按当前 locale 的分组符与小数点解析：德语区 "1.234,5" 与英语区 "1,234.5" 都要能读
@@ -214,7 +213,7 @@ function formatNumberValue(
   const num = typeof value === 'number' ? value : normalized
   if (!Number.isFinite(num)) return String(value)
   const formatText = format?.trim()
-  if (!formatText) return formatDefaultNumber(num, dataType, locale, numericRole)
+  if (!formatText) return formatDefaultNumber(num, dataType, locale)
   const standard = /^([NnFfGgEePpCcDdXx])(\d{0,2})$/.exec(formatText)
   if (standard) return formatStandardNumber(num, standard[1], standard[2] ? Number(standard[2]) : null, locale, currency)
   if (!/[0#]/.test(formatText)) return String(num)
@@ -226,11 +225,6 @@ export interface FormatOptions {
   locale?: string | null
   /** `C` 格式使用的 ISO 4217 币别，缺省取单据币别，再缺省为 CNY。 */
   currency?: string | null
-  /**
-   * 字段的数值语义族（`FIELDS.NUMERIC_ROLE`）：金额默认固定两位小数。
-   * 它不在定义快照里，由 `numeric-context` 端点单独下发；取不到时按数据类型兜底。
-   */
-  numericRole?: string | null
 }
 
 export function formatFieldValue(
@@ -247,12 +241,12 @@ export function formatFieldValue(
   if (isBooleanFieldType(dataType)) return value ? '是' : '否'
   if (isDateLikeFieldType(dataType)) return formatDateValue(value, format, locale)
   // 文本类型也可能配置数字/日期格式（库内 nvarchar/TEXT 存在 '0.##' 与 'yyyy-MM-dd'），按格式特征判断
-  const numericLike = isNumericFieldType(dataType, options?.numericRole)
+  const numericLike = isNumericFieldType(dataType)
     || NUMERIC_TYPES.has(type)
     || /^[NnFfGgEePpCcDdXx]\d{0,2}$/.test(formatText)
     || formatText.includes('0')
     || formatText.includes('#')
-  if (numericLike) return formatNumberValue(value, format, dataType, locale, currency, options?.numericRole)
+  if (numericLike) return formatNumberValue(value, format, dataType, locale, currency)
   if (/[yMdHhms]/i.test(formatText)) return formatDateValue(value, format, locale)
   return String(value)
 }

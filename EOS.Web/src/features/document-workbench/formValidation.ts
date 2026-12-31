@@ -9,7 +9,7 @@ import {
   isIntegerFieldType,
   isPhysicalFloatType,
   isTextFieldType,
-  numericRoleForFieldType,
+  numericFamilyForFieldType,
 } from '../../lib/fieldTypes'
 
 export type FieldErrors = Record<string, string>
@@ -62,8 +62,6 @@ export interface NumericContext {
   currencyDecimals: Record<string, number>
   currencyRounding: Record<string, string>
   unitDecimals: Record<string, number>
-  /** 本模块主子表的字段语义族：F_ID → AMOUNT/QTY/PRICE/RATE/PERCENT */
-  fieldRoles: Record<string, string>
 }
 
 /** 单次判定的业务精度：金额取单据币别，数量取该行单位。 */
@@ -74,14 +72,10 @@ interface NumericLimit {
 
 function resolveLimit(
   field: FormFieldDefinition,
-  context: NumericContext | undefined,
   amountDecimals: number | undefined,
   quantityDecimals: number | undefined,
 ): NumericLimit | null {
-  const role = context?.fieldRoles[field.key.toUpperCase()]
-    ?? field.numericRole
-    ?? numericRoleForFieldType(field.dataType)
-    ?? undefined
+  const role = numericFamilyForFieldType(field.dataType) ?? undefined
   if (!role) return null
   if (role === 'AMOUNT' && amountDecimals != null) return { role, decimals: amountDecimals }
   if (role === 'QTY' && quantityDecimals != null) return { role, decimals: quantityDecimals }
@@ -232,7 +226,7 @@ function validateFields(
   const errors: FieldErrors = {}
   for (const field of fields) {
     if (!field.isVisible || field.isReadonly || field.serverFilled) continue
-    const limit = resolveLimit(field, scope?.context, scope?.amountDecimals, quantityDecimals)
+    const limit = resolveLimit(field, scope?.amountDecimals, quantityDecimals)
     const verdict = evaluateField(field, values[field.key], limit)
     if (verdict.code !== 'ok') errors[field.key] = verdictMessage(verdict)
   }

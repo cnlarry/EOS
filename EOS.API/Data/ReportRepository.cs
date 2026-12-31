@@ -895,7 +895,7 @@ public sealed class ReportRepository(DbConnectionFactory connections, ILogger<Re
         const string sql="""
             SELECT LTRIM(RTRIM(f.F_ID)),COALESCE(NULLIF(LTRIM(RTRIM(f.F_DESC)),''),LTRIM(RTRIM(f.F_ID))),
                    COALESCE(NULLIF(LTRIM(RTRIM(f.F_TYPE)),''),'TEXT'),COALESCE(f.IS_COST,0),COALESCE(f.IS_SECRECY,0),
-                   LTRIM(RTRIM(ISNULL(f.DISPLAY_FORMAT,''))),LTRIM(RTRIM(ISNULL(f.NUMERIC_ROLE,''))),
+                   LTRIM(RTRIM(ISNULL(f.DISPLAY_FORMAT,''))),
                    (SELECT TYPE_NAME(c.user_type_id) FROM sys.columns c
                       JOIN sys.objects o ON o.object_id=c.object_id AND o.type IN ('U','V')
                       JOIN sys.schemas s ON s.schema_id=o.schema_id AND s.name=N'dbo'
@@ -916,11 +916,9 @@ public sealed class ReportRepository(DbConnectionFactory connections, ILogger<Re
             if(Convert.ToBoolean(reader.GetValue(3))&&!canViewCost)continue;
             if(Convert.ToBoolean(reader.GetValue(4))&&!canViewSecrecy)continue;
             var displayFormat=reader.GetString(5);
-            var numericRole=reader.GetString(6);
-            var physicalType=reader.IsDBNull(7)?null:reader.GetString(7).Trim();
+            var physicalType=reader.IsDBNull(6)?null:reader.GetString(6).Trim();
             columns.Add(new ReportColumn(key,reader.GetString(1),reader.GetString(2),
                 string.IsNullOrWhiteSpace(displayFormat)?null:displayFormat.Trim(),
-                NumericRole:string.IsNullOrWhiteSpace(numericRole)?null:numericRole.Trim(),
                 PhysicalDataType:string.IsNullOrWhiteSpace(physicalType)?null:physicalType));
         }
         await reader.DisposeAsync();

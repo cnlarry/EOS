@@ -31,24 +31,17 @@ public static class NumericDisplay
     public static string AmountFormat(int decimals) =>
         decimals <= 0 ? "#,##0" : "#,##0." + new string('0', Math.Min(decimals, 6));
 
-    /// <summary>未配置显式格式时的默认格式（语义类型唯一决定，旧语义族标签仅兼容兜底）。</summary>
+    /// <summary>未配置显式格式时的默认格式（语义类型唯一决定）。</summary>
     public static string DefaultFormat(
-        string? numericRole, string? dataType, int amountDecimals = DefaultAmountDecimals)
+        string? dataType, int amountDecimals = DefaultAmountDecimals)
     {
-        var effective = FieldTypeCatalog.Resolve(dataType, numericRole);
+        var effective = FieldTypeCatalog.Normalize(dataType);
         if (FieldTypeCatalog.IsNumeric(effective))
         {
             return FieldTypeCatalog.DefaultDisplayFormat(effective, amountDecimals);
         }
-        if (string.Equals(numericRole, "AMOUNT", StringComparison.OrdinalIgnoreCase))
-        {
-            return AmountFormat(amountDecimals);
-        }
         return IsIntegerType(dataType) ? IntegerFormat : QuantityFormat;
     }
-
-    private static bool IsAmountRole(string? numericRole) =>
-        string.Equals(numericRole, "AMOUNT", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>显式格式是否可用（非空且命中白名单）。</summary>
     private static bool HasUsableFormat(string? explicitFormat)
@@ -82,11 +75,11 @@ public static class NumericDisplay
     /// 而不是回退到默认。前端 <c>fieldFormat.ts</c> 有同样一道校验。
     /// </summary>
     public static string Resolve(
-        string? explicitFormat, string? numericRole, string? dataType, int amountDecimals = DefaultAmountDecimals)
+        string? explicitFormat, string? dataType, int amountDecimals = DefaultAmountDecimals)
     {
         return HasUsableFormat(explicitFormat)
             ? explicitFormat!.Trim()
-            : DefaultFormat(numericRole, dataType, amountDecimals);
+            : DefaultFormat(dataType, amountDecimals);
     }
 
     /// <summary>
@@ -96,24 +89,23 @@ public static class NumericDisplay
     public static string Format(
         object? value,
         string? explicitFormat,
-        string? numericRole = null,
         string? dataType = null,
         int amountDecimals = DefaultAmountDecimals)
     {
         if (value is null or DBNull) return string.Empty;
         if (!IsNumeric(value)) return Convert.ToString(value, CultureInfo.InvariantCulture)?.Trim() ?? string.Empty;
 
-        var format = Resolve(explicitFormat, numericRole, dataType, amountDecimals);
-        // 既没有类型也没有语义时（PDF 主表取值、版式里没标 format 的列），按值的形态兜底：
+        var format = Resolve(explicitFormat, dataType, amountDecimals);
+        // 没有类型信息时（PDF 主表取值、版式里没标 format 的列），按值的形态兜底：
         // 整数值是序号/编号/行号一类标识，分组会让 1024 变成 1,024；带小数才按数量格式。
         if (!HasUsableFormat(explicitFormat) && string.IsNullOrWhiteSpace(dataType)
-            && !IsAmountRole(numericRole) && IsIntegralValue(value))
+            && IsIntegralValue(value))
         {
             format = IntegerFormat;
         }
         // 无显式格式的百分比：按类型默认显示为“最多 2 位、去尾零 + 字面量 %”，不乘除 100。
         if (!HasUsableFormat(explicitFormat)
-            && FieldTypeCatalog.Resolve(dataType, numericRole) == FieldTypeCatalog.Percent)
+            && FieldTypeCatalog.Normalize(dataType) == FieldTypeCatalog.Percent)
         {
             return FormatPercent(value);
         }
@@ -123,7 +115,7 @@ public static class NumericDisplay
         }
         catch (FormatException)
         {
-            var fallback = DefaultFormat(numericRole, dataType, amountDecimals);
+            var fallback = DefaultFormat(dataType, amountDecimals);
             try
             {
                 return ((IFormattable)value).ToString(fallback, CultureInfo.InvariantCulture);

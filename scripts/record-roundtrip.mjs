@@ -111,7 +111,7 @@ async function api(page, method, path, body, extraHeaders) {
 
 // ===== 值生成 =====
 const isBit = field => String(field.dataType ?? '').toLowerCase().includes('bit')
-const isNumeric = field => /decimal|numeric|money|smallmoney|float|real/.test(String(field.dataType ?? '').toLowerCase())
+const isNumeric = field => /decimal|numeric|money|smallmoney|float|real|amount|price|qty|rate|percent/.test(String(field.dataType ?? '').toLowerCase())
 const isInteger = field => /(^|[^a-z])(tinyint|smallint|int|bigint)/.test(String(field.dataType ?? '').toLowerCase())
 const isDateOnly = field => /^date$/i.test(String(field.dataType ?? '').trim())
 const isDateTime = field => /datetime|smalldatetime|datetime2/.test(String(field.dataType ?? '').toLowerCase())
@@ -242,7 +242,7 @@ function synthesizeByRegex(field, runTag, seq) {
 /**
  * 按字段类型造一个合法值。返回 null 表示"造不出来"，由调用方记 UNFILLABLE。
  *
- * 数值列的小数位不能只看列声明的 scale：`numeric-context` 把字段分成 QTY / PRICE / AMOUNT /
+ * 数值列的小数位不能只看列声明的 scale：字段的抽象类型（F_TYPE）分成 QTY / PRICE / AMOUNT /
  * RATE / PERCENT，其中**数量的可接受小数位由该行的单位精度决定**（PCS/箱/张为 0 位、
  * 米/千克为 3 位），与 `decimal(18,6)` 的物理声明无关。按列 scale 造 1.2500 会撞上
  * 「小数位超出精度（最多 0 位）」——探针值不合法，模块被记成 create-rejected，白丢覆盖。
@@ -251,7 +251,7 @@ function synthesizeByRegex(field, runTag, seq) {
  *
  * `filterValues` 命中时优先：模块判别字段必须取模块过滤条件要求的值，否则整张单都建不进去。
  */
-function generateValue(field, runTag, seq, roleByKey, filterValues) {
+function generateValue(field, runTag, seq, filterValues) {
   const filterHit = filterValues?.get(String(field.key ?? '').toUpperCase())
   if (filterHit !== undefined && filterHit !== '') return filterHit
   if (ZERO_AMOUNT_KEYS.has(String(field.key ?? '').toUpperCase()) && isNumeric(field)) return '0'
@@ -261,7 +261,7 @@ function generateValue(field, runTag, seq, roleByKey, filterValues) {
   const byRegex = synthesizeByRegex(field, runTag, seq)
   if (byRegex !== null) return byRegex
   if (isNumeric(field)) {
-    const role = String(roleByKey?.[String(field.key ?? '').toUpperCase()] ?? '').toUpperCase()
+    const role = String(field.dataType ?? '').trim().toUpperCase()
     if (role === 'QTY') return '1'
     if (role === 'PRICE' || role === 'AMOUNT' || role === 'RATE' || role === 'PERCENT') return '1.25'
     const scale = Number.isFinite(field.scale) ? Math.max(0, Math.min(Number(field.scale), 4)) : 2
@@ -693,12 +693,8 @@ async function roundtrip(page, moduleId, runTag, findings, extra) {
     return { moduleId, capability: 'side-effect', title: form.title, autoApprove, hasWorkflow: Boolean(form.hasWorkflow) }
   }
 
-  // 数值列的业务角色（QTY / PRICE / AMOUNT / RATE / PERCENT）：造值时的小数位按角色定，
-  // 不按列声明的 scale（见 generateValue）。取不到就退化为按列 scale 造值。
-  const numericContext = await api(page, 'GET', `/api/v1/document-workbench/${moduleId}/numeric-context`)
-  const roleByKey = numericContext.status === 200 && numericContext.json?.fieldRoles
-    ? numericContext.json.fieldRoles
-    : null
+  // 数值列的业务角色（QTY / PRICE / AMOUNT / RATE / PERCENT）：造值时的小数位按抽象类型定，
+  // 不按列声明的 scale（见 generateValue）。
   // 模块过滤条件里的等值项：判别字段按它造值，选择器字段按它挑候选行（见 parseModuleFilter）。
   const filterValues = parseModuleFilter(definition.json?.moduleFilter)
 
@@ -740,7 +736,7 @@ async function roundtrip(page, moduleId, runTag, findings, extra) {
       ? generateKeyValue(field, runTag, seq, filterValues)
       : (filterHit !== undefined && filterHit !== ''
         ? filterHit
-        : (String(form.defaultValues?.[field.key] ?? '').trim() || String(field.defaultValue ?? '').trim() || generateValue(field, runTag, seq, roleByKey, filterValues)))
+        : (String(form.defaultValues?.[field.key] ?? '').trim() || String(field.defaultValue ?? '').trim() || generateValue(field, runTag, seq, filterValues)))
     if (raw === null || raw === '') { unsolved.push(field.key); continue }
     values[field.key] = raw
   }
@@ -796,7 +792,7 @@ async function roundtrip(page, moduleId, runTag, findings, extra) {
       // 数值列一律不吃默认值：物理默认约束与版式默认值普遍是 0，提交 0 会让服务端的
       // 金额/数量链算出一份"合法但没内容"的单据（汇总对不上，或数量为 0 让分配结果变 0）。
       const preset = DERIVED_AMOUNT_KEYS.has(key) || isNumeric(field) ? '' : String(field.defaultValue ?? '').trim()
-      const raw = preset || generateValue(field, runTag, ++seq, roleByKey)
+      const raw = preset || generateValue(field, runTag, ++seq)
       if (raw === null || raw === '') { detailUnsolved.push(field.key); continue }
       row[field.key] = raw
     }
@@ -810,7 +806,7 @@ async function roundtrip(page, moduleId, runTag, findings, extra) {
       // 厂商/客户，本库这组探针值下可能一条候选都没有（`{m.supplier_id}` 指向的厂商没有未结单据）。
       // 这属于**造值边界**，不是缺陷：退回造值继续走完回环，只记一条 info，
       // 否则整个模块会被判 unfillable、彻底失去覆盖（创建/读回/改/删都不再验）。
-      const fallback = generateValue(field, runTag, ++seq, roleByKey)
+      const fallback = generateValue(field, runTag, ++seq)
       if (fallback === null || fallback === '') { detailUnsolved.push(field.key); continue }
       row[field.key] = fallback
       findings.push({

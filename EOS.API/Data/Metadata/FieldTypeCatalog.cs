@@ -121,21 +121,6 @@ public static class FieldTypeCatalog
         };
     }
 
-    /// <summary>
-    /// 结合旧语义标签解析最终类型：旧快照/旧元数据里 <c>dataType=decimal</c> 且带 <c>AMOUNT</c>
-    /// 语义族时仍归到对应族；抽象类型本身已带语义，标签不再覆盖它。
-    /// </summary>
-    public static string Resolve(string? dataType, string? numericRole)
-    {
-        var normalized = Normalize(dataType);
-        if (normalized == Decimal && !string.IsNullOrWhiteSpace(numericRole))
-        {
-            var role = numericRole.Trim().ToUpperInvariant();
-            if (NumericFamilies.Contains(role)) return role;
-        }
-        return normalized;
-    }
-
     public static bool IsNumeric(string? type) =>
         Normalize(type) is Integer or Decimal or Amount or Price or Qty or Rate or Percent;
 
@@ -196,17 +181,10 @@ public static class FieldTypeCatalog
         !string.IsNullOrWhiteSpace(physicalType)
         && physicalType.Trim().ToLowerInvariant() is "money" or "smallmoney";
 
-    /// <summary>从类型推导兼容期 <c>NUMERIC_ROLE</c>：只有五个语义族有值，其余为 null。</summary>
-    public static string? NumericRoleFor(string? type)
-    {
-        var normalized = Normalize(type);
-        return NumericFamilies.Contains(normalized) ? normalized : null;
-    }
-
     /// <summary>类型默认显示格式（无 DISPLAY_FORMAT 时）。PERCENT 用字面量百分号，不做 ×100。</summary>
     public static string DefaultDisplayFormat(string? type, int amountDecimals = 2)
     {
-        var normalized = Resolve(type, null);
+        var normalized = Normalize(type);
         return normalized switch
         {
             Integer => "0",

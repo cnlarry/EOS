@@ -7,7 +7,7 @@
     只读文件、不连库，可在 CI 与提交前运行。
 
     刻意不做的事：不判断"某列该属于哪个语义族"（那需要业务语义，会误报）；
-    语义登记由 FIELDS.NUMERIC_ROLE 承载，其一致性见 check-numeric-role.ps1。
+    语义登记由 FIELDS.F_TYPE 的五个语义族承载，其口径见 check-numeric-role.ps1。
 
 .PARAMETER Path
     待检查目录，默认 EOS.API/Data/Migrations。

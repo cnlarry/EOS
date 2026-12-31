@@ -44,19 +44,6 @@ public sealed class FieldTypeCatalogTests
         Assert.False(FieldTypeCatalog.IsAbstract("nvarchar"));
     }
 
-    [Fact]
-    public void NumericRoleFor_DerivesOnlyFromSemanticTypes()
-    {
-        Assert.Equal("AMOUNT", FieldTypeCatalog.NumericRoleFor("AMOUNT"));
-        Assert.Equal("PRICE", FieldTypeCatalog.NumericRoleFor("PRICE"));
-        Assert.Equal("QTY", FieldTypeCatalog.NumericRoleFor("QTY"));
-        Assert.Equal("RATE", FieldTypeCatalog.NumericRoleFor("RATE"));
-        Assert.Equal("PERCENT", FieldTypeCatalog.NumericRoleFor("PERCENT"));
-        Assert.Null(FieldTypeCatalog.NumericRoleFor("DECIMAL"));
-        Assert.Null(FieldTypeCatalog.NumericRoleFor("INTEGER"));
-        Assert.Null(FieldTypeCatalog.NumericRoleFor("TEXT"));
-    }
-
     [Theory]
     [InlineData("TEXT", "nvarchar", true)]
     [InlineData("TEXT", "nchar", true)]
@@ -92,13 +79,5 @@ public sealed class FieldTypeCatalogTests
         Assert.False(FieldTypeCatalog.AllowsPlaceholder("GUID"));
         Assert.True(FieldTypeCatalog.AllowsAutoIncrement("INTEGER"));
         Assert.False(FieldTypeCatalog.AllowsAutoIncrement("DECIMAL"));
-    }
-
-    [Fact]
-    public void Resolve_LegacyDecimalWithRoleReturnsSemanticType()
-    {
-        Assert.Equal("AMOUNT", FieldTypeCatalog.Resolve("decimal", "AMOUNT"));
-        Assert.Equal("AMOUNT", FieldTypeCatalog.Resolve("AMOUNT", null));
-        Assert.Equal("TEXT", FieldTypeCatalog.Resolve("nvarchar", "AMOUNT"));
     }
 }

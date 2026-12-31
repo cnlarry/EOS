@@ -1,4 +1,4 @@
-<!-- inventory-fingerprint: 469be80087041dad -->
+<!-- inventory-fingerprint: b867e1da021ab3e5 -->
 # 脚本台账（`scripts/`）
 
 > 本文件由 [`scripts/script-inventory.ps1`](../../../scripts/script-inventory.ps1) **生成**，不要手改；
@@ -63,7 +63,7 @@
 | `check-migration-numbers.ps1` | 迁移编号唯一性门禁：同一个编号只能对应一个迁移脚本，且文件名必须符合 `NNN_描述.sql`。 | 仅静态 | 6 |
 | `check-numeric-column-types.ps1` | 静态门禁：迁移脚本不得新增 float 列。 | 仅静态 | 5 |
 | `check-page-shell.ps1` | 前端「页面外壳只有一套」门禁：JSX 里不得再手写字面意义上的壳。 | 仅静态 | 10 |
-| `check-retired-db-objects.ps1` | 退役库对象门禁：已退役的库列 / 库对象不得再被生产代码与脚本引用。 | 仅静态 | 9 |
+| `check-retired-db-objects.ps1` | 退役库对象门禁：已退役的库列 / 库对象不得再被生产代码与脚本引用。 | 仅静态 | 10 |
 | `check-sensitive-terms.ps1` | 扫描文本文件中的敏感信息（真实企业名、客户名、个人身份信息），拦截其随代码提交扩散。 | git | 3 |
 | `check-tab-navigation.ps1` | 前端「工作区导航」门禁：跨模块跳转与返回只允许一种写法（ADR-040）。 | 仅静态 | 3 |
 | `check-workbench-policy-single-entry.ps1` | 统一工作台策略层单入口门禁：授权/名单/幂等判定不得回到控制器，且策略服务必须是共享入口。 | 仅静态 | 5 |
@@ -88,7 +88,7 @@
 | `check-migration-journal.ps1` | 迁移脚本与 DbUp 台账的一致性门禁：幽灵名、重复行、未落库。 | 连库 | 8 |
 | `check-module-filter-columns.ps1` | 声明可写的模块（`MODULES.UNIFIED_FORM_ENABLED` + `UNIFIED_FORM_EDIT_ENABLED`）的模块过滤条件（`MODULES.FILTER`）必须能被新记录满足。 | 连库 | 1 |
 | `check-module-node-kind.ps1` | 菜单节点形态（dbo.V_MODULE_NODE）与形态外配置残留巡检。 | 连库 | 11 |
-| `check-numeric-role.ps1` | 连库门禁：FIELDS.NUMERIC_ROLE 兼容推导列的一致性与数值列显示格式。 | 连库 | 6 |
+| `check-numeric-role.ps1` | 连库门禁：数值语义类型口径、数值列显示格式、复制型视图字段类型一致性与兼容列退役确认。 | 连库 | 6 |
 | `check-only-choose-coverage.ps1` | ONLY_CHOOSE 覆盖率门禁：每个"有启用数据源的可编辑外键字段"必须已标记 ONLY_CHOOSE=1， 或在 scripts/only-choose-exceptions.txt 的显式例外清单里（历史孤儿引用字段）。 | 连库 | 3 |
 | `check-required-columns.ps1` | 必填口径巡检：明细主键里「用户能填、库里却非空」的列必须标必填。 | 连库 | 3 |
 | `check-snapshot-staleness.ps1` | 快照落后常态检查：已发布快照是否落后于"按当前配置重建的定义"，尤其是**没有任何标记提示**的那种。 | 需 API 在线 | 13 |

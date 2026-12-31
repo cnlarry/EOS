@@ -457,7 +457,7 @@ public sealed class WorkbenchDefinitionBuilder(
                     Choosers: [], IsPrimaryKey: true, IsAutoIncrement: pkRow.IsAutoIncrement, IsVirtual: pkRow.IsVirtual,
                     IsCost: pkRow.IsCost, IsSecrecy: pkRow.IsSecrecy, ServerFilled: true, pkRow.MaxLength,
                     Options: FormFieldSelector.ParseOptions(pkRow.Options), DisplayOnly: false,
-                    Precision: pkRow.TypePrecision, Scale: pkRow.TypeScale, NumericRole: pkRow.NumericRole,
+                    Precision: pkRow.TypePrecision, Scale: pkRow.TypeScale,
                     PhysicalDataType: pkRow.PhysicalDataType));
             }
             if (missingPk.Count > 0) tableDetailFields = tableDetailFields.Concat(missingPk).ToList();
@@ -718,7 +718,6 @@ public sealed class WorkbenchDefinitionBuilder(
                    f.F_HELP AS F_HELP,f.PLACEHOLDER AS PLACEHOLDER,f.MIN_VALUE AS MIN_VALUE,f.MAX_VALUE AS MAX_VALUE,
                    f.VERIFY_MESSAGE AS VERIFY_MESSAGE,f.REGEX_MESSAGE AS REGEX_MESSAGE,
                    col.TYPE_PRECISION AS TYPE_PRECISION,col.TYPE_SCALE AS TYPE_SCALE,col.PHYSICAL_TYPE AS PHYSICAL_TYPE,
-                   LTRIM(RTRIM(ISNULL(f.NUMERIC_ROLE,''))) AS NUMERIC_ROLE,
                    CAST(CASE WHEN col.COLUMN_NAME IS NULL THEN 0 ELSE 1 END AS bit) AS IS_PHYSICAL
             FROM dbo.FIELDS f WITH (NOLOCK)
             LEFT JOIN (SELECT T_ID,T_ID_R,LTRIM(RTRIM(F_ID)) AS F_ID,MIN(F_IDX) AS F_IDX
@@ -800,7 +799,6 @@ public sealed class WorkbenchDefinitionBuilder(
             reader.GetBoolean(reader.GetOrdinal("IS_PHYSICAL")),
             reader.GetNullableInt32("TYPE_PRECISION"),
             reader.GetNullableInt32("TYPE_SCALE"),
-            reader.GetNullableString("NUMERIC_ROLE"),
             reader.GetNullableString("F_HELP"),
             reader.GetNullableString("PLACEHOLDER"),
             reader.GetNullableString("MIN_VALUE"),

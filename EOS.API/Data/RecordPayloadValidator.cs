@@ -203,17 +203,19 @@ internal static class RecordPayloadValidator
         return null;
     }
 
+    /// <summary>
+    /// 金额类字段：抽象类型 AMOUNT 优先；仍是普通 DECIMAL 时回退列名。
+    /// 金额的小数位跟货币走，而不是跟存储的 scale 走。
+    /// </summary>
     private static bool IsAmountField(FormFieldDefinition field)
-        => FieldTypeCatalog.Resolve(field.DataType, field.NumericRole) == FieldTypeCatalog.Amount
-        || string.Equals(field.NumericRole, "AMOUNT", StringComparison.OrdinalIgnoreCase)
+        => FieldTypeCatalog.Normalize(field.DataType) == FieldTypeCatalog.Amount
         || (FieldTypeCatalog.Normalize(field.DataType) == FieldTypeCatalog.Decimal
             && (field.Key.Contains("AMOUNT", StringComparison.OrdinalIgnoreCase)
                 || field.Key.EndsWith("_SUM", StringComparison.OrdinalIgnoreCase)));
 
-    /// <summary>数量类字段：只看类型/语义登记，不回退列名——数量列名太杂，猜错会把单价当成数量。</summary>
+    /// <summary>数量类字段：只看抽象类型，不回退列名——数量列名太杂，猜错会把单价当成数量。</summary>
     private static bool IsQuantityField(FormFieldDefinition field) =>
-        FieldTypeCatalog.Resolve(field.DataType, field.NumericRole) == FieldTypeCatalog.Qty
-        || string.Equals(field.NumericRole, "QTY", StringComparison.OrdinalIgnoreCase);
+        FieldTypeCatalog.Normalize(field.DataType) == FieldTypeCatalog.Qty;
 
     public static ValidationResult ValidateSubmitted(
         IReadOnlyList<FormFieldDefinition> fields,

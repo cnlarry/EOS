@@ -46,7 +46,7 @@ public sealed class PurPrepayCatalogLiveTests
         try
         {
             await SeedAsync(connection, transaction, token);
-            // 金额汇总已由框架原语按元数据发现列执行（主表与明细同名、同类型、双方 NUMERIC_ROLE='AMOUNT'），
+            // 金额汇总已由框架原语按元数据发现列执行（主表与明细同名、同类型、双方 F_TYPE='AMOUNT'），
             // 不再由模块配一条 detail-rollup 动作——配置面整条已移除，这里断言的仍是"结果与旧过程一致"。
             var applied = await MasterAmountRollup.ApplyAsync(
                 connection, transaction, "PUR_PREPAY_M", "PUR_PREPAY_D",

@@ -44,8 +44,6 @@ public sealed record ReportColumn(
     [property: JsonIgnore] bool? IsCost = null,
     [property: JsonIgnore] bool? IsSecrecy = null,
     [property: JsonIgnore] string? DenyKey = null,
-    // 数值语义族（ADR-038，过渡期兼容）：前端据此把金额默认显示成两位小数。
-    string? NumericRole = null,
     // 物理列类型（sys.columns，ADR-049）：显示与校验按抽象类型走，物理元数据供其兜底。
     string? PhysicalDataType = null);
 

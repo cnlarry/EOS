@@ -194,13 +194,6 @@ public sealed record FormDefinition(int ModuleId, string Title, string MasterTab
     IReadOnlyList<FormDetailTableDefinition>? DetailTables = null);
 public sealed record FormFieldDefinition(string Key, string Label, string DataType, int DisplayLength, string? DisplayFormat, bool IsRequired, int? VerifyIndex, string? Regex, string? DefaultValue, bool IsReadonly, bool IsVisible, bool OnlyChoose, bool ChooseMultiple, string? ChoosePage, IReadOnlyList<FieldChooserSource> Choosers, bool IsPrimaryKey, bool IsAutoIncrement, bool IsVirtual, bool IsCost, bool IsSecrecy, bool ServerFilled, int? MaxLength, int TabNo = 1, int? FormOrder = null, int Span = 1, bool NewLine = false, string? CellGroup = null, int CellRole = 0, IReadOnlyList<FormOptionItem>? Options = null, bool DisplayOnly = false, bool CanCopy = true,
     int? Precision = null, int? Scale = null, int RowSpan = 1, string? SectionId = null,
-    /// <summary>
-    /// 数值语义族（ADR-038）：AMOUNT/QTY/PRICE/RATE/PERCENT/NON_NUMERIC，未登记为 null。
-    /// 只供服务端校验使用，**不进定义快照也不下发给前端**——序列化进去会让所有存量快照被判为落后。
-    /// 前端需要时再单独开一个轻量端点下发，不动这个结构。
-    /// </summary>
-    [property: JsonIgnore]
-    string? NumericRole = null,
     /// <summary>终端录入帮助（FIELDS.F_HELP）：主表字段标签后的 "?" 展示，空值不下发。</summary>
     string? Help = null,
     string? Placeholder = null,

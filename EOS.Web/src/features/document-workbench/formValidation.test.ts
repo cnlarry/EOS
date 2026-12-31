@@ -103,13 +103,12 @@ describe('formValidation', () => {
 
   it('业务精度优先于存储精度（ADR-037）：日元 0 位、个 0 位', () => {
     // 存储是 decimal(18,4)/decimal(18,6)，能放 4/6 位；业务精度由币别与单位决定
-    const amount = field({ key: 'AMOUNT', dataType: 'decimal', precision: 18, scale: 4 })
-    const qty = field({ key: 'QTY', dataType: 'decimal', precision: 18, scale: 6 })
+    const amount = field({ key: 'AMOUNT', dataType: 'AMOUNT', precision: 18, scale: 4 })
+    const qty = field({ key: 'QTY', dataType: 'QTY', precision: 18, scale: 6 })
     const context = {
       currencyDecimals: { JPY: 0, RMB: 2 },
       currencyRounding: { JPY: 'AwayFromZero', RMB: 'AwayFromZero' },
       unitDecimals: { PCS: 0, KG: 3 },
-      fieldRoles: { AMOUNT: 'AMOUNT', QTY: 'QTY' },
     }
 
     // 日元 0 位：2 位小数必须拒绝

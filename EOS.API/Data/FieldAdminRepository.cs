@@ -998,13 +998,13 @@ public sealed class FieldAdminRepository(
                  REGEX,DISPLAY_LENGTH,DISPLAY_FORMAT,HEADER_ALIGN,ITEM_ALIGN,IS_VERIFY,VERIFY_INDEX,
                  IS_READONLY,IS_VISIBLE,IS_VIRTUAL,IS_AUTOINC,IS_QUERY,IS_COST,IS_SECRECY,DFT_VALUE,
                  CAN_COPY,IS_DEFAULT_FIELDS,CONVERT_FUNCTION,F_REMARK,F_HELP,
-                 PLACEHOLDER,MIN_VALUE,MAX_VALUE,VERIFY_MESSAGE,REGEX_MESSAGE,NUMERIC_ROLE,MODIFIED_BY,MODIFIED_TIME)
+                 PLACEHOLDER,MIN_VALUE,MAX_VALUE,VERIFY_MESSAGE,REGEX_MESSAGE,MODIFIED_BY,MODIFIED_TIME)
             VALUES
                 (@TableId,@FieldId,@Label,@DataType,NULL,@BrowseModuleId,@OnlyChoose,@ChoosePage,@ChooseMultiple,
                  @Regex,@Width,@Format,@HeaderAlign,@Align,@Required,@VerifyIndex,
                  @Readonly,@Visible,0,0,@Queryable,@Cost,@Secrecy,@DefaultValue,
                  @CanCopy,@Default,@ConvertFunction,@Remark,@Help,
-                 @Placeholder,@MinValue,@MaxValue,@VerifyMessage,@RegexMessage,@NumericRole,@UpdatedBy,GETDATE());
+                 @Placeholder,@MinValue,@MaxValue,@VerifyMessage,@RegexMessage,@UpdatedBy,GETDATE());
             """;
         await using var command = new SqlCommand(sql, connection, transaction);
         AddIdentity(command, request.TableId, request.FieldId);
@@ -1113,7 +1113,7 @@ public sealed class FieldAdminRepository(
 
         const string sql = """
             UPDATE dbo.FIELDS SET
-                F_DESC=@Label,F_TYPE=@DataType,NUMERIC_ROLE=@NumericRole,DISPLAY_LENGTH=@Width,ITEM_ALIGN=@Align,HEADER_ALIGN=@HeaderAlign,
+                F_DESC=@Label,F_TYPE=@DataType,DISPLAY_LENGTH=@Width,ITEM_ALIGN=@Align,HEADER_ALIGN=@HeaderAlign,
                 DISPLAY_FORMAT=@Format,IS_VISIBLE=@Visible,IS_DEFAULT_FIELDS=@Default,IS_QUERY=@Queryable,
                 IS_READONLY=@Readonly,IS_VERIFY=@Required,IS_COST=@Cost,IS_SECRECY=@Secrecy,DFT_VALUE=@DefaultValue,
                 VERIFY_INDEX=@VerifyIndex,REGEX=@Regex,F_REMARK=@Remark,F_HELP=@Help,
@@ -1278,9 +1278,6 @@ public sealed class FieldAdminRepository(
     {
         command.Parameters.Add("@Label", SqlDbType.NVarChar, 300).Value = input.Label.Trim();
         command.Parameters.Add("@DataType", SqlDbType.NVarChar, 100).Value = input.DataType;
-        // NUMERIC_ROLE 过渡期为类型推导的兼容列（ADR-049）：写路径同步派生值，不单独配置
-        command.Parameters.Add("@NumericRole", SqlDbType.NVarChar, 16).Value =
-            (object?)FieldTypeCatalog.NumericRoleFor(input.DataType) ?? DBNull.Value;
         command.Parameters.Add("@Width", SqlDbType.Int).Value = input.Width;
         command.Parameters.Add("@Align", SqlDbType.NVarChar, 50).Value = input.Align ?? "";
         command.Parameters.Add("@HeaderAlign", SqlDbType.NVarChar, 50).Value = input.HeaderAlign;
@@ -1324,7 +1321,6 @@ public sealed class FieldAdminRepository(
         {
             ["F_DESC"] = input.Label.Trim(),
             ["F_TYPE"] = input.DataType,
-            ["NUMERIC_ROLE"] = DbText(FieldTypeCatalog.NumericRoleFor(input.DataType)),
             ["DISPLAY_LENGTH"] = input.Width.ToString(CultureInfo.InvariantCulture),
             ["ITEM_ALIGN"] = input.Align ?? "",
             ["HEADER_ALIGN"] = input.HeaderAlign,
@@ -2056,10 +2052,10 @@ public sealed class FieldAdminRepository(
     {
         const string sql = """
             INSERT INTO dbo.FIELDS
-                (T_ID,F_ID,F_DESC,F_TYPE,NUMERIC_ROLE,IS_QUERY,IS_DEFAULT_FIELDS,IS_VISIBLE,IS_VIRTUAL,IS_COST,IS_SECRECY,
+                (T_ID,F_ID,F_DESC,F_TYPE,IS_QUERY,IS_DEFAULT_FIELDS,IS_VISIBLE,IS_VIRTUAL,IS_COST,IS_SECRECY,
                  IS_READONLY,IS_AUTOINC,IS_PK,CAN_COPY,DISPLAY_LENGTH,MODIFIED_BY,MODIFIED_TIME)
             VALUES
-                (@TableId,@FieldId,@Description,@DataType,@NumericRole,1,1,1,0,0,0,
+                (@TableId,@FieldId,@Description,@DataType,1,1,1,0,0,0,
                  @Readonly,@AutoIncrement,@PrimaryKey,1,100,@UpdatedBy,GETDATE());
             """;
         await using var command = new SqlCommand(sql, connection, transaction);
@@ -2067,8 +2063,6 @@ public sealed class FieldAdminRepository(
         command.Parameters.Add("@FieldId", SqlDbType.NVarChar, 100).Value = source.FieldId;
         command.Parameters.Add("@Description", SqlDbType.NVarChar, 500).Value = source.Description;
         command.Parameters.Add("@DataType", SqlDbType.NVarChar, 100).Value = source.DataType;
-        command.Parameters.Add("@NumericRole", SqlDbType.NVarChar, 16).Value =
-            (object?)FieldTypeCatalog.NumericRoleFor(source.DataType) ?? DBNull.Value;
         command.Parameters.Add("@Readonly", SqlDbType.Bit).Value = source.IsReadonly;
         command.Parameters.Add("@AutoIncrement", SqlDbType.Bit).Value = source.IsAutoIncrement;
         command.Parameters.Add("@PrimaryKey", SqlDbType.Bit).Value = source.IsPrimaryKey;

@@ -142,11 +142,6 @@ export function DocumentWorkbenchPage({ underlay = false }: { underlay?: boolean
   const groupId=rawGroupId!=null&&/^\d+$/.test(rawGroupId)?Number(rawGroupId):null
   const groupValue=groupId!=null&&rawGroupValue!=null?rawGroupValue:null
   const definition=useQuery({queryKey:['workbench',moduleId,'definition'],queryFn:()=>apiClient.get<Definition>(`/document-workbench/${moduleId}/definition`)})
-  // 数值语义族（ADR-037）：显示默认要用它（金额固定两位、整数不分组）。
-  // 定义快照不含这一项，故单独取一次；与表单页共用同一 queryKey，切页不重复请求。
-  const numericContext=useQuery({queryKey:['workbench',moduleId,'numeric-context'],queryFn:()=>apiClient.get<{fieldRoles:Record<string,string>}>(`/document-workbench/${moduleId}/numeric-context`),enabled:Boolean(moduleId),staleTime:5*60*1000})
-  const fieldRoles=numericContext.data?.fieldRoles
-  const roleOf=useCallback((key:string)=>fieldRoles?.[key.toUpperCase()],[fieldRoles])
   // 滚动加载模式下 pageSize 即每次抓取的块大小：50 ≈ 两屏缓冲，减少请求与“加载更多”闪烁
   const pageSize=50
   // 网格渲染全部显示列：服务端下发的集合即用户选择列，截断会让选择列与网格不一致
@@ -277,9 +272,9 @@ export function DocumentWorkbenchPage({ underlay = false }: { underlay?: boolean
 
   const buildListColumns=(fields:Field[],tableName:string,forDetail:boolean)=>pairFields(fields).map(({main:field,companion}):ColumnDef<Record<string,unknown>,unknown>=>{
     const pairText=(info:{value:unknown;row:Record<string,unknown>})=>{
-      const codeText=formatFieldValue(info.value,field.dataType,field.format,{numericRole:roleOf(field.key)})
+      const codeText=formatFieldValue(info.value,field.dataType,field.format)
       if(!companion)return codeText
-      const nameText=formatFieldValue(info.row[companion.key],companion.dataType,companion.format,{numericRole:roleOf(companion.key)})
+      const nameText=formatFieldValue(info.row[companion.key],companion.dataType,companion.format)
       return pairDisplayLines(nameText,codeText)
     }
     return {
@@ -322,8 +317,8 @@ export function DocumentWorkbenchPage({ underlay = false }: { underlay?: boolean
   const masterColumns=useMemo<ColumnDef<Record<string,unknown>,unknown>[]>(()=>[
     checkboxSelectColumn<Record<string,unknown>>(),
     ...buildListColumns(master,definition.data?.masterTable ?? '',false),
-  ],[master,hasPermission,moduleId,openTab,definition.data?.masterTable,roleOf])
-  const detailColumns=useMemo<ColumnDef<Record<string,unknown>,unknown>[]>(()=>buildListColumns(detail,activeDetailId ?? '',true),[detail,hasPermission,moduleId,openTab,activeDetailId,roleOf])
+  ],[master,hasPermission,moduleId,openTab,definition.data?.masterTable])
+  const detailColumns=useMemo<ColumnDef<Record<string,unknown>,unknown>[]>(()=>buildListColumns(detail,activeDetailId ?? '',true),[detail,hasPermission,moduleId,openTab,activeDetailId])
 
   const rowSelection=useMemo<RowSelectionState>(()=>Object.fromEntries(Object.keys(selected).map(key=>[key,true])),[selected])
 

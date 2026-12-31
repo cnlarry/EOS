@@ -30,7 +30,7 @@ export const FIELD_TYPE_LABELS: Record<FieldType, string> = {
   GUID: '唯一标识',
 }
 
-/** 数值语义族：类型本身承载语义，也是过渡期 numeric-context 的 fieldRoles 来源。 */
+/** 数值语义族：语义由抽象类型本身承载。 */
 export const NUMERIC_FAMILY_TYPES = new Set<FieldType>(['AMOUNT', 'PRICE', 'QTY', 'RATE', 'PERCENT'])
 export const NUMERIC_TYPES = new Set<FieldType>(['INTEGER', 'DECIMAL', 'AMOUNT', 'PRICE', 'QTY', 'RATE', 'PERCENT'])
 export const DECIMAL_FAMILY_TYPES = new Set<FieldType>(['DECIMAL', 'AMOUNT', 'PRICE', 'QTY', 'RATE', 'PERCENT'])
@@ -114,22 +114,12 @@ export function normalizeFieldType(type?: string | null): FieldType {
   return ALIASES[key] ?? 'TEXT'
 }
 
-/** 结合旧语义族解析最终类型（旧快照里 decimal + numericRole='AMOUNT' 归到 AMOUNT）。 */
-export function resolveFieldType(dataType?: string | null, numericRole?: string | null): FieldType {
-  const normalized = normalizeFieldType(dataType)
-  if (normalized === 'DECIMAL' && numericRole) {
-    const role = numericRole.trim().toUpperCase()
-    if (NUMERIC_FAMILY_TYPES.has(role as FieldType)) return role as FieldType
-  }
-  return normalized
-}
-
 export function isIntegerFieldType(type?: string | null): boolean {
   return normalizeFieldType(type) === 'INTEGER'
 }
 
-export function isNumericFieldType(type?: string | null, numericRole?: string | null): boolean {
-  return NUMERIC_TYPES.has(resolveFieldType(type, numericRole))
+export function isNumericFieldType(type?: string | null): boolean {
+  return NUMERIC_TYPES.has(normalizeFieldType(type))
 }
 
 export function isDecimalFamilyFieldType(type?: string | null): boolean {
@@ -199,7 +189,7 @@ export function allowsAutoIncrementFieldType(type?: string | null): boolean {
 }
 
 /** 数值语义族（由抽象类型推导；非五个语义族返回 null）。 */
-export function numericRoleForFieldType(type?: string | null): string | null {
+export function numericFamilyForFieldType(type?: string | null): string | null {
   const normalized = normalizeFieldType(type)
   return NUMERIC_FAMILY_TYPES.has(normalized) ? normalized : null
 }

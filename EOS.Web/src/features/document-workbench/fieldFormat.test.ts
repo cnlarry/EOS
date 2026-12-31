@@ -40,14 +40,14 @@ describe('formatFieldValue', () => {
   })
 
   it('金额语义默认固定两位小数，尾零必须显示', () => {
-    const amount = { locale: 'en-US', numericRole: 'AMOUNT' }
-    expect(formatFieldValue(800, 'decimal', null, amount)).toBe('800.00')
-    expect(formatFieldValue(800.1, 'decimal', null, amount)).toBe('800.10')
-    expect(formatFieldValue(1234.567, 'decimal', null, amount)).toBe('1,234.57')
+    const amount = { locale: 'en-US' }
+    expect(formatFieldValue(800, 'AMOUNT', null, amount)).toBe('800.00')
+    expect(formatFieldValue(800.1, 'AMOUNT', null, amount)).toBe('800.10')
+    expect(formatFieldValue(1234.567, 'AMOUNT', null, amount)).toBe('1,234.57')
     // 非金额的小数仍按最多 6 位去尾零
-    expect(formatFieldValue(800, 'decimal', null, { locale: 'en-US', numericRole: 'QTY' })).toBe('800')
+    expect(formatFieldValue(800, 'QTY', null, { locale: 'en-US' })).toBe('800')
     // 显式格式优先于语义默认
-    expect(formatFieldValue(800, 'decimal', '0', amount)).toBe('800')
+    expect(formatFieldValue(800, 'AMOUNT', '0', amount)).toBe('800')
   })
 
   it('抽象类型默认显示口径（ADR-049）', () => {

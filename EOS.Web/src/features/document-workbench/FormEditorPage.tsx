@@ -205,27 +205,6 @@ class FormDialogUnderlayBoundary extends Component<{ children: ReactNode }, { fa
   }
 }
 
-/**
- * 把 numeric-context 下发的字段语义族挂到定义上（定义快照里没有这一项）。
- * 只影响显示默认（金额固定两位），不改变提交流程与校验口径。
- */
-function withNumericRoles(
-  definition: FormDefinition | undefined,
-  roles: Record<string, string> | undefined,
-): FormDefinition | undefined {
-  if (!definition || !roles) return definition
-  const attach = (field: FormFieldDefinition): FormFieldDefinition => {
-    const role = roles[field.key.toUpperCase()]
-    return role ? { ...field, numericRole: role } : field
-  }
-  return {
-    ...definition,
-    masterFields: definition.masterFields.map(attach),
-    detailFields: definition.detailFields.map(attach),
-    detailTables: definition.detailTables?.map(table => ({ ...table, fields: table.fields.map(attach) })),
-  }
-}
-
 /** 当前表单的一张明细表（渲染/校验/保存要用的最小元数据） */
 interface DetailTableMeta {
   tableId: string
@@ -537,7 +516,7 @@ const DetailPairCell = ({ row, column }: CellContext<DetailGridRow, unknown>) =>
   const companion = context.companions.get(column.id)
   const index = row.original.__index
   const companionText = companion
-    ? formatFieldValue(row.original[companion.key], companion.dataType, companion.displayFormat, { numericRole: companion.numericRole })
+    ? formatFieldValue(row.original[companion.key], companion.dataType, companion.displayFormat)
     : ''
   return (
     <div className="erp-detail-pair-cell">
@@ -795,7 +774,7 @@ const DetailFormGrid = memo(function DetailFormGrid({ form, detailRows, detailEr
       const staticCell = viewing || field.isVirtual || field.displayOnly || field.serverFilled
         || (field.isReadonly && !hasChooser)
       if (staticCell) {
-        const formatted = (value: unknown) => formatFieldValue(value, field.dataType, field.displayFormat, { numericRole: field.numericRole })
+        const formatted = (value: unknown) => formatFieldValue(value, field.dataType, field.displayFormat)
         return {
           id: field.key,
           accessorKey: field.key,
@@ -1033,22 +1012,15 @@ export function FormEditorPage() {
     queryKey: ['workbench', moduleId, 'form-definition', isEdit ? 'edit' : isView ? 'view' : 'new'],
     queryFn: () => apiClient.get<FormDefinition>(`/document-workbench/${moduleId}/form-definition?mode=${isEdit ? 'edit' : isView ? 'view' : 'new'}`),
   })
-  // 数值精度上下文（ADR-037）：金额精度跟单据币别、数量精度跟行单位；
-  // fieldRoles 同时供显示默认使用（金额固定两位）。单独端点下发而不进 form-definition，
-  // 避免惊动定义快照；5 分钟内复用，避免每次校验都请求。
+  // 数值精度上下文（ADR-037）：金额精度跟单据币别、数量精度跟行单位。单独端点下发而不进
+  // form-definition，避免惊动定义快照；5 分钟内复用，避免每次校验都请求。
   const numericContextQuery = useQuery({
     queryKey: ['workbench', moduleId, 'numeric-context'],
     queryFn: () => apiClient.get<NumericContext>(`/document-workbench/${moduleId}/numeric-context`),
     enabled: Boolean(moduleId),
     staleTime: 5 * 60 * 1000,
   })
-  // 定义快照不带数值语义族：把 numeric-context 的 fieldRoles 挂到字段上供显示推导。
-  // 引用稳定（仅在定义或上下文变化时重建），不打断下游 memo 网格的重渲染优化。
-  const formWithRoles = useMemo(
-    () => withNumericRoles(formQuery.data, numericContextQuery.data?.fieldRoles),
-    [formQuery.data, numericContextQuery.data?.fieldRoles],
-  )
-  const detailTables = useMemo(() => resolveDetailTables(formWithRoles ?? formQuery.data), [formWithRoles, formQuery.data])
+  const detailTables = useMemo(() => resolveDetailTables(formQuery.data), [formQuery.data])
   const detailTablesRef = useRef<DetailTableMeta[]>(detailTables)
   detailTablesRef.current = detailTables
   const effectiveDetailIndex = detailTables.length === 0 ? 0 : Math.min(activeDetailIndex, detailTables.length - 1)
@@ -1059,7 +1031,7 @@ export function FormEditorPage() {
   activeDetailIndexRef.current = effectiveDetailIndex
   /** 当前激活明细表的表单视图：明细相关回调统一经 formDefRef 读取，切页签即换字段集 */
   const activeForm = useMemo<FormDefinition | null>(() => {
-    const base = formWithRoles ?? formQuery.data ?? null
+    const base = formQuery.data ?? null
     if (!base) return null
     if (!activeDetail) return detailTables.length === 0 ? base : { ...base, detailFields: [], detailNoFields: '' }
     return {
@@ -1068,7 +1040,7 @@ export function FormEditorPage() {
       detailNoFields: activeDetail.detailNoFields,
       detailImportEnabled: activeDetail.detailImportEnabled,
     }
-  }, [formWithRoles, formQuery.data, activeDetail, detailTables.length])
+  }, [formQuery.data, activeDetail, detailTables.length])
   const [lifecycleHistoryOpen, setLifecycleHistoryOpen] = useState(false)
   useEffect(() => { setLifecycleHistoryOpen(false) }, [keyParam, moduleId])
   const lifecycleHistoryQuery = useQuery({
@@ -2290,7 +2262,7 @@ export function FormEditorPage() {
     )
   }
 
-  const form = (formWithRoles ?? formQuery.data)!
+  const form = formQuery.data!
   if (!form) return inFormShell(null)
   // 明细走金额汇总（明细表有 AMOUNT 列）时，主表金额列强制只读展示（保存后服务端权威聚合）
   const masterAmountLocked = (activeForm ?? form).detailFields.some(field => field.key.toUpperCase() === 'AMOUNT')

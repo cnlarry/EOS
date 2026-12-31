@@ -66,7 +66,7 @@ public sealed class DocumentWorkbenchController(DocumentWorkbenchRepository repo
     }
 
     /// <summary>
-    /// 数值精度上下文（ADR-037）：金额精度跟币别、数量精度跟单位、字段语义族。
+    /// 数值精度上下文（ADR-037）：金额精度跟币别、数量精度跟单位。
     ///
     /// 单独开端点而不塞进 form-definition：后者是定义快照的一部分，加字段会让全部存量快照被判为落后。
     /// 前端据此做输入预检——超出业务精度的值在输入框旁就报错，不必等提交后由后端拒绝。
@@ -76,22 +76,15 @@ public sealed class DocumentWorkbenchController(DocumentWorkbenchRepository repo
     {
         var decision=await policy.AuthorizeDefinitionAsync(UserId,moduleId,token);
         if(!decision.Allowed)return Denied(decision.Denial!);
-        var definition=decision.Value!.Definition;
 
-        // 数值上下文（币别/单位精度、字段数值语义）的读取在 NumericContextReader：
+        // 数值上下文（币别/单位精度）的读取在 NumericContextReader：
         // 控制器只做授权与契约，不持有数据访问（ADR-036 批 1 第 5 项）。
-        var tables = new List<string> { definition.MasterTable };
-        if (definition.DetailTables is { Count: > 0 } detailTables)
-        {
-            tables.AddRange(detailTables.Select(table => table.TableId));
-        }
-        var context = await numericContext.ReadAsync(tables, token);
+        var context = await numericContext.ReadAsync(token);
         return Ok(new
         {
             currencyDecimals = context.CurrencyDecimals,
             currencyRounding = context.CurrencyRounding,
             unitDecimals = context.UnitDecimals,
-            fieldRoles = context.FieldRoles,
         });
     }
 

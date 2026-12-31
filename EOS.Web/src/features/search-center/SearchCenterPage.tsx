@@ -27,7 +27,7 @@ import {
 interface SearchableModule { moduleId: number; title: string; masterTable: string; detailTable: string | null; searchMaster: boolean; searchDetail: boolean }
 import { isBooleanFieldType } from '../../lib/fieldTypes'
 
-interface SearchField { key: string; label: string; dataType: string; physicalDataType?: string | null; width?: number; align?: string | null; headerAlign?: string | null; displayFormat?: string | null; numericRole?: string | null }
+interface SearchField { key: string; label: string; dataType: string; physicalDataType?: string | null; width?: number; align?: string | null; headerAlign?: string | null; displayFormat?: string | null }
 interface SearchDefinition { moduleId: number; title: string; table: string; fields: SearchField[]; columns: SearchField[]; pkOrder: string[]; masterPkOrder: string[] }
 interface SearchResult { items: Record<string, unknown>[]; total: number; page: number; pageSize: number }
 /** 统一工作台的列配置（个人 current / 系统 defaults）：查询中心的列顺序与显隐沿用同一份。 */
@@ -190,7 +190,7 @@ export function SearchCenterPage() {
       // 列表第一列永远是复选框（与统一工作台同一列定义）
       checkboxSelectColumn<Record<string, unknown>>(),
       ...displayColumns.map((column): ColumnDef<Record<string, unknown>, unknown> => {
-        const format = (value: unknown) => formatFieldValue(value, column.dataType, column.displayFormat ?? null, { numericRole: column.numericRole })
+        const format = (value: unknown) => formatFieldValue(value, column.dataType, column.displayFormat ?? null)
         return {
           id: column.key,
           accessorKey: column.key,

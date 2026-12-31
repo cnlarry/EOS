@@ -27,7 +27,6 @@ internal static class FieldMetadataReader
         string? Align,
         string? HeaderAlign,
         string? DisplayFormat,
-        string? NumericRole,
         bool IsCost,
         bool IsSecrecy,
         bool IsVisible,
@@ -75,7 +74,7 @@ internal static class FieldMetadataReader
             SELECT LTRIM(RTRIM(F_ID)),COALESCE(NULLIF(LTRIM(RTRIM(F_DESC)),''),LTRIM(RTRIM(F_ID))),
                    COALESCE(NULLIF(LTRIM(RTRIM(F_TYPE)),''),'TEXT'),COALESCE(DISPLAY_LENGTH,0),
                    LTRIM(RTRIM(ISNULL(ITEM_ALIGN,''))),LTRIM(RTRIM(ISNULL(HEADER_ALIGN,''))),
-                   LTRIM(RTRIM(ISNULL(DISPLAY_FORMAT,''))),LTRIM(RTRIM(ISNULL(NUMERIC_ROLE,''))),
+                   LTRIM(RTRIM(ISNULL(DISPLAY_FORMAT,''))),
                    CAST(COALESCE(IS_COST,0) AS bit),CAST(COALESCE(IS_SECRECY,0) AS bit),
                    CAST(COALESCE(IS_VISIBLE,1) AS bit),CAST(COALESCE(IS_VIRTUAL,0) AS bit),
                    (SELECT TYPE_NAME(pc.user_type_id) FROM sys.columns pc
@@ -100,10 +99,10 @@ internal static class FieldMetadataReader
         while (await reader.ReadAsync(token))
         {
             var key = reader.GetString(0);
-            var isCost = reader.GetBoolean(8);
-            var isSecrecy = reader.GetBoolean(9);
-            var isVisible = reader.GetBoolean(10);
-            var isVirtual = reader.GetBoolean(11);
+            var isCost = reader.GetBoolean(7);
+            var isSecrecy = reader.GetBoolean(8);
+            var isVisible = reader.GetBoolean(9);
+            var isVirtual = reader.GetBoolean(10);
 
             if (options.VisibleOnly && !isVisible) continue;
             if (options.DropVirtual && isVirtual) continue;
@@ -115,8 +114,7 @@ internal static class FieldMetadataReader
             var align = reader.GetString(4);
             var headerAlign = reader.GetString(5);
             var displayFormat = reader.GetString(6);
-            var numericRole = reader.GetString(7);
-            var physicalType = reader.IsDBNull(12) ? null : reader.GetString(12).Trim();
+            var physicalType = reader.IsDBNull(11) ? null : reader.GetString(11).Trim();
             result.Add(new FieldMetadata(
                 key,
                 reader.GetString(1),
@@ -125,7 +123,6 @@ internal static class FieldMetadataReader
                 string.IsNullOrWhiteSpace(align) ? null : align.Trim(),
                 string.IsNullOrWhiteSpace(headerAlign) ? null : headerAlign.Trim(),
                 string.IsNullOrWhiteSpace(displayFormat) ? null : displayFormat.Trim(),
-                string.IsNullOrWhiteSpace(numericRole) ? null : numericRole.Trim(),
                 isCost,
                 isSecrecy,
                 isVisible,

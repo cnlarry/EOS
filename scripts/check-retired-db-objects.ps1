@@ -260,6 +260,12 @@ $retiredObjects = @(
         Reason  = '函数体第 589 字符处调用已退役的 f_get_user_desc，一并退役，见 Migrations/316_retire_broken_legacy_functions.sql'
         Pattern = 'f_get_user_listdesc'
     }
+    [pscustomobject]@{
+        Name          = 'FIELDS 数值语义兼容列'
+        Reason        = '数值语义已由 FIELDS.F_TYPE 承载，兼容列已随 Migrations/492_retire_numeric_role.sql 删除（ADR-049 D5）'
+        Pattern       = '\.\s*NUMERIC_ROLE\b|INSERT\s+INTO\s+(?:dbo\.)?\[?FIELDS\]?\s*\([^)]*\bNUMERIC_ROLE\b'
+        CaseSensitive = $true
+    }
 )
 
 function Get-RetiredHit {
@@ -324,7 +330,10 @@ if ($SelfTest) {
         # 退役的行归属三列（迁移 334）：方括号写法是动态 SQL 的真实形态
         'SELECT 1 FROM dbo.CLIENT WHERE [OWNER]=@UserId;',
         'SELECT 1 FROM dbo.CLIENT WHERE [OWNER_G] IN (SELECT G_IDX FROM dbo.SYS_USER_GROUP_MEMBER);',
-        'SELECT [CI] FROM dbo.DEPOT;'
+        'SELECT [CI] FROM dbo.DEPOT;',
+        # 退役的数值语义兼容列（迁移 492）：点号写法与 INSERT 列清单都算引用
+        'SELECT f.F_ID FROM dbo.FIELDS f WHERE f.NUMERIC_ROLE = N''AMOUNT'';',
+        'INSERT INTO dbo.FIELDS (T_ID, F_ID, NUMERIC_ROLE) VALUES (''T'', ''F'', ''AMOUNT'');'
     )
     foreach ($sample in $dirty) {
         if ((Get-RetiredHit -Text $sample).Count -eq 0) {
@@ -362,7 +371,9 @@ if ($SelfTest) {
         # 保留列不算引用：DEPT/SYS_EMPLOYEE 的公司归属列（点号写法，别名无法与退役列区分）与
         # WF_APPROVE 的同名列 OWNER
         'SELECT n.CI, d.CI FROM dbo.SYS_EMPLOYEE n INNER JOIN dbo.DEPT d ON d.DEPT_ID=n.DEPT_ID;',
-        'SELECT a.OWNER FROM dbo.WF_APPROVE a WHERE a.M_IDX=@Id;'
+        'SELECT a.OWNER FROM dbo.WF_APPROVE a WHERE a.M_IDX=@Id;',
+        # 兼容列退役后的存在性探针是合法用法
+        'SELECT COL_LENGTH(N''dbo.FIELDS'', N''NUMERIC_ROLE'') AS LEN;'
     )
     foreach ($sample in $clean) {
         if ((Get-RetiredHit -Text $sample).Count -gt 0) {
@@ -388,6 +399,9 @@ foreach ($area in @('EOS.API', 'EOS.API.Tests', 'scripts')) {
         if ($file.Extension -notin '.cs', '.ps1') { continue }
         if ($file.FullName -match '\\(bin|obj)\\') { continue }
         if ($file.FullName -match '\\Migrations\\') { continue }
+        # 一次性历史脚本按构造记录的是退役前对象（如生成迁移 357 的数值语义登记器），
+        # 与 export-*.ps1 同属归档口，不是运行时代码路径。
+        if ($file.FullName -match '\\scripts\\oneshot\\') { continue }
         # 导出/归档工具（scripts/export-*.ps1）**必须**能读退役前的表：它们的职责就是在删表之前
         # 把数据导成副本（如 export-sysdf-archive.ps1 读 dbo.SYSDF）。排除它们，别把"归档口"判成残留引用。
         if ($file.Name -like 'export-*.ps1') { continue }

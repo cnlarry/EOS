@@ -33,8 +33,6 @@ internal sealed record FormFieldRow(
     bool IsPhysical = true,
     int? TypePrecision = null,
     int? TypeScale = null,
-    /// <summary>数值语义族（ADR-038）：AMOUNT/QTY/PRICE/RATE/PERCENT/NON_NUMERIC，未登记为 null。</summary>
-    string? NumericRole = null,
     /// <summary>终端录入帮助（FIELDS.F_HELP）。</summary>
     string? Help = null,
     string? Placeholder = null,
@@ -202,7 +200,6 @@ internal static class FormFieldSelector
                 CanCopy: row.CanCopy,
                 Precision: row.TypePrecision,
                 Scale: row.TypeScale,
-                NumericRole: row.NumericRole,
                 Help: NullIfBlank(row.Help),
                 Placeholder: NullIfBlank(row.Placeholder),
                 MinValue: NullIfBlank(row.MinValue),

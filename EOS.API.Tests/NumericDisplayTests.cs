@@ -45,15 +45,15 @@ public sealed class NumericDisplayTests
     [Fact]
     public void 金额族默认两位小数()
     {
-        Assert.Equal("1,234.50", NumericDisplay.Format(1234.5m, null, "AMOUNT", "decimal"));
-        Assert.Equal("1,234.00", NumericDisplay.Format(1234m, null, "AMOUNT", "decimal"));
+        Assert.Equal("1,234.50", NumericDisplay.Format(1234.5m, null, "AMOUNT"));
+        Assert.Equal("1,234.00", NumericDisplay.Format(1234m, null, "AMOUNT"));
     }
 
     [Fact]
     public void 金额位数可由币别覆盖_日元为零位()
     {
-        Assert.Equal("1,235", NumericDisplay.Format(1234.5m, null, "AMOUNT", "decimal", amountDecimals: 0));
-        Assert.Equal("1,234.500", NumericDisplay.Format(1234.5m, null, "AMOUNT", "decimal", amountDecimals: 3));
+        Assert.Equal("1,235", NumericDisplay.Format(1234.5m, null, "AMOUNT", amountDecimals: 0));
+        Assert.Equal("1,234.500", NumericDisplay.Format(1234.5m, null, "AMOUNT", amountDecimals: 3));
     }
 
     [Fact]

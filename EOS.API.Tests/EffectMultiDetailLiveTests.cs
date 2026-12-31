@@ -49,10 +49,10 @@ public sealed class EffectMultiDetailLiveTests
                 CREATE TABLE dbo.AZ_EFM_D1 (DOC_TYPE varchar(10) NOT NULL, DOC_NO varchar(20) NOT NULL, AMOUNT decimal(18,2) NULL);
                 CREATE TABLE dbo.AZ_EFM_D2 (FK_TYPE varchar(10) NOT NULL, FK_NO varchar(20) NOT NULL, AMOUNT decimal(18,2) NULL);
                 DELETE FROM dbo.FIELDS WHERE T_ID IN ('AZ_EFM_M','AZ_EFM_D1','AZ_EFM_D2');
-                INSERT INTO dbo.FIELDS (T_ID, F_ID, F_DESC, F_TYPE, NUMERIC_ROLE) VALUES
-                    ('AZ_EFM_M','AMOUNT','金额','AMOUNT','AMOUNT'),
-                    ('AZ_EFM_D1','AMOUNT','金额','AMOUNT','AMOUNT'),
-                    ('AZ_EFM_D2','AMOUNT','金额','AMOUNT','AMOUNT');
+                INSERT INTO dbo.FIELDS (T_ID, F_ID, F_DESC, F_TYPE) VALUES
+                    ('AZ_EFM_M','AMOUNT','金额','AMOUNT'),
+                    ('AZ_EFM_D1','AMOUNT','金额','AMOUNT'),
+                    ('AZ_EFM_D2','AMOUNT','金额','AMOUNT');
                 INSERT INTO dbo.AZ_EFM_M (DOC_TYPE,DOC_NO,AMOUNT) VALUES ('T1','N1',0),('T2','N2',0);
                 INSERT INTO dbo.AZ_EFM_D1 (DOC_TYPE,DOC_NO,AMOUNT) VALUES ('T1','N1',10),('T1','N1',20),('T2','N2',3);
                 INSERT INTO dbo.AZ_EFM_D2 (FK_TYPE,FK_NO,AMOUNT) VALUES ('T1','N1',5),('T1','N1',7);

@@ -12,14 +12,12 @@ public sealed record SearchField(
     string Key,
     string Label,
     string DataType,
-    // 显示口径与统一工作台同源（FIELDS 的同一批列）：宽度、对齐、格式、数值语义族。
+    // 显示口径与统一工作台同源（FIELDS 的同一批列）：宽度、对齐、格式。
     // 查询中心不另定一套，否则同一字段在列表与查询中心会长得不一样。
     int Width = 0,
     string? Align = null,
     string? HeaderAlign = null,
     string? DisplayFormat = null,
-    // 数值语义族（ADR-038，过渡期兼容）：前端据此把金额默认显示成两位小数。
-    string? NumericRole = null,
     // 物理列类型（sys.columns，ADR-049）：显示与校验按抽象类型走，物理元数据供其兜底。
     string? PhysicalDataType = null);
 
