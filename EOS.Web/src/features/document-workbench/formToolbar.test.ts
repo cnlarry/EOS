@@ -54,7 +54,6 @@ function handlers(): ViewToolbarHandlers {
 function state(overrides: Partial<ViewToolbarState> = {}): ViewToolbarState {
   return {
     master: { APPROVED: false, FINISHED: false },
-    isConfirmed: false,
     isFinished: false,
     flowInProgress: false,
     keyParam: '1404',
@@ -69,7 +68,7 @@ describe('buildViewToolbarItems', () => {
   })
 
   it('回退集：已批核且已结案 → deapprove + unendcase（无 approve/endcase）', () => {
-    const items = buildViewToolbarItems(form(), state({ master: { APPROVED: true, FINISHED: true }, isConfirmed: true, isFinished: true }), handlers())
+    const items = buildViewToolbarItems(form(), state({ master: { APPROVED: true, FINISHED: true }, isFinished: true }), handlers())
     expect(items.map(item => item.action)).toEqual(['deapprove', 'unendcase', 'print'])
   })
 

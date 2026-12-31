@@ -12,7 +12,6 @@ import { LIFECYCLE_KEYS } from './lifecycleKeys'
  */
 export interface ViewToolbarState {
   master: Record<string, unknown> | undefined
-  isConfirmed: boolean
   isFinished: boolean
   flowInProgress: boolean
   /** 路由主键参数（存在性即控制单据级动作显示）。 */

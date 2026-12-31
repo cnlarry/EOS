@@ -203,20 +203,3 @@ export interface FormDefinition {
    userActions?: DocumentActionMeta[] | null
    }
 
-/** 模块权限（与 EOS.API ModuleRights 对应， 扩展后） */
-export interface ModuleRights {
-  canBrowse: boolean
-  canViewCost: boolean
-  canViewSecrecy: boolean
-  canSetup: boolean
-  deniedMasterFields: string[]
-  deniedDetailFields: string[]
-  canAddNew: boolean
-  canEdit: boolean
-  canDelete: boolean
-  denyNewMasterFields: string[]
-  denyNewDetailFields: string[]
-  denyModiMasterFields: string[]
-  denyModiDetailFields: string[]
-  dataFilter: string
-}

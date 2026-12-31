@@ -1,5 +1,5 @@
 import type { FormFieldDefinition } from './formDefinition'
-import { canonicalizeDecimalValue } from './formEditorUtils'
+import { canonicalizeDecimalValue, isUserWritableField } from './formEditorUtils'
 import { fieldVariant } from './formFieldKind'
 import { dateTextTimestamp, isParseableDateText } from './dateTimeValue'
 import {
@@ -261,7 +261,7 @@ export function validateMasterFields(
  * 完全空白的新行既不校验也不参与重复判断（与保存提交时过滤空白新行的口径一致）。
  */
 function isWritableDetailField(field: FormFieldDefinition): boolean {
-  return field.isVisible && !field.isReadonly && !field.serverFilled && !field.displayOnly && !field.isVirtual
+  return isUserWritableField(field)
 }
 
 function normalizeDetailDupValue(field: FormFieldDefinition, raw: string | undefined): string {

@@ -217,6 +217,11 @@ export function canonicalizeDecimalValue(raw: string): string {
  * 主键例外：主档编号是记录的身份，服务端在编辑态把它标成只读、并拒收与记录键不同的值。
  * 它不进提交体（也就不用进并发快照）——"只读但必填"那条口子是给联动列留的，不是给身份键留的。
  */
+/** 明细行内由用户直接键入/粘贴的字段口径：可见、非只读、非服务端填充、非纯展示、非虚拟。 */
+export function isUserWritableField(field: FormFieldDefinition): boolean {
+  return field.isVisible && !field.isReadonly && !field.serverFilled && !field.displayOnly && !field.isVirtual
+}
+
 export function writableFields(fields: FormFieldDefinition[]): FormFieldDefinition[] {
   return fields.filter(field => field.isVisible && !field.serverFilled && !field.isVirtual && !field.displayOnly
     && (!field.isReadonly
