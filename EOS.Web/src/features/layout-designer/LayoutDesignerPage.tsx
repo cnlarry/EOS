@@ -340,16 +340,16 @@ export function LayoutDesignerPage() {
   })
 
   const previewMutation = useMutation({
-    mutationFn: async () => {
+    mutationFn: async (settings: PreviewSettings) => {
       // 先同步开窗（用户手势内），避免异步完成后被浏览器弹窗拦截
       const win = window.open('', '_blank')
       const blob = await apiClient.postFile(`/layout-designer/${moduleId}/preview`, {
         layoutJson: JSON.stringify(doc),
         clientId: null,
-        rows: previewSettings.source === 'sample' ? previewSettings.rows ?? null : null,
-        variant: previewSettings.source === 'sample' ? previewSettings.variant ?? null : null,
-        key: previewSettings.source === 'real' && previewSettings.key
-          ? previewSettings.key.split(',').map((k) => k.trim()).filter(Boolean)
+        rows: settings.source === 'sample' ? settings.rows ?? null : null,
+        variant: settings.source === 'sample' ? settings.variant ?? null : null,
+        key: settings.source === 'real' && settings.key
+          ? settings.key.split(',').map((k) => k.trim()).filter(Boolean)
           : null,
       })
       const url = URL.createObjectURL(blob)
@@ -365,19 +365,21 @@ export function LayoutDesignerPage() {
 
   // WYSIWYG 渲染预览模式：生成 PDF blob 供画布区 iframe 展示（所见即所得）
   const renderPreviewMutation = useMutation({
-    mutationFn: async () => {
+    mutationFn: async (settings: PreviewSettings) => {
       const blob = await apiClient.postFile(`/layout-designer/${moduleId}/preview`, {
         layoutJson: JSON.stringify(doc),
         clientId: null,
-        rows: previewSettings.source === 'sample' ? previewSettings.rows ?? null : null,
-        variant: previewSettings.source === 'sample' ? previewSettings.variant ?? null : null,
-        key: previewSettings.source === 'real' && previewSettings.key
-          ? previewSettings.key.split(',').map((k) => k.trim()).filter(Boolean)
+        rows: settings.source === 'sample' ? settings.rows ?? null : null,
+        variant: settings.source === 'sample' ? settings.variant ?? null : null,
+        key: settings.source === 'real' && settings.key
+          ? settings.key.split(',').map((k) => k.trim()).filter(Boolean)
           : null,
       })
-      if (previewUrl) URL.revokeObjectURL(previewUrl)
       const url = URL.createObjectURL(blob)
-      setPreviewUrl(url)
+      setPreviewUrl((previous) => {
+        if (previous) URL.revokeObjectURL(previous)
+        return url
+      })
     },
     onError: (error) => {
       setRenderPreviewError(
@@ -388,7 +390,7 @@ export function LayoutDesignerPage() {
   const enterPreviewMode = () => {
     setViewMode('preview')
     setRenderPreviewError(null)
-    if (!renderPreviewMutation.isPending) void renderPreviewMutation.mutate()
+    if (!renderPreviewMutation.isPending) void renderPreviewMutation.mutate(previewSettings)
   }
 
   const exitPreviewMode = () => {
@@ -603,10 +605,14 @@ export function LayoutDesignerPage() {
       const snap = collectSnapCandidates(doc, id, geometry.contentWidth, geometry.contentHmm)
       const sx = snapValue(nx, snap.xs)
       const sy = snapValue(ny, snap.ys)
-      setSnapLines({
-        xs: sx.snapped ? [geometry.marginLeftMm + sx.value * zoom] : [],
-        ys: sy.snapped ? [sectionTop * zoom + sy.value * zoom] : [],
-      })
+      const nextXs = sx.snapped ? [geometry.marginLeftMm + sx.value * zoom] : []
+      const nextYs = sy.snapped ? [sectionTop * zoom + sy.value * zoom] : []
+      setSnapLines(prev => (
+        prev.xs.length === nextXs.length && prev.ys.length === nextYs.length
+        && prev.xs.every((v, i) => v === nextXs[i]) && prev.ys.every((v, i) => v === nextYs[i])
+          ? prev
+          : { xs: nextXs, ys: nextYs }
+      ))
     }
   }
 
@@ -654,10 +660,15 @@ export function LayoutDesignerPage() {
       setMarquee(null)
       const rect = pageRef.current?.getBoundingClientRect()
       if (!rect || geometry == null) return
-      const leftMm = Math.min(start.x, up.clientX) / zoom
-      const topMm = Math.min(start.y, up.clientY) / zoom
-      const rightMm = Math.max(start.x, up.clientX) / zoom
-      const bottomMm = Math.max(start.y, up.clientY) / zoom
+      // 与移动预览同口径：先把视口坐标换成页面内坐标，再换算成毫米（页面在画布区居中/滚动）
+      const leftPx = Math.min(start.x, up.clientX) - rect.left
+      const topPx = Math.min(start.y, up.clientY) - rect.top
+      const rightPx = Math.max(start.x, up.clientX) - rect.left
+      const bottomPx = Math.max(start.y, up.clientY) - rect.top
+      const leftMm = leftPx / zoom
+      const topMm = topPx / zoom
+      const rightMm = rightPx / zoom
+      const bottomMm = bottomPx / zoom
       const hit = allElementsOf(doc).filter((el) => {
         const elLeft = geometry.marginLeftMm + el.x
         const elTop = sectionTopMmOf(el, doc) + el.y
@@ -784,7 +795,6 @@ export function LayoutDesignerPage() {
   }
 
   const canDesign = definition.data?.mode.canDesign === true
-  const canEdit = canDesign
 
   const sectionSpecs = [
     { key: 'header', topMm: geometry.headerTopMm, hMm: geometry.headerHmm },
@@ -802,7 +812,7 @@ export function LayoutDesignerPage() {
           <div className="d-flex flex-column text-nowrap flex-shrink-0">
             <strong className="lh-sm">
               {definition.data?.title ?? ''} · 版式设计器
-              {!canEdit && <span className="badge bg-danger ms-2 align-middle">无设计权限</span>}
+              {!canDesign && <span className="badge bg-danger ms-2 align-middle">无设计权限</span>}
             </strong>
             {definition.data?.company && (
               <span className="text-secondary small lh-sm"
@@ -879,12 +889,12 @@ export function LayoutDesignerPage() {
               },
               {
                 action: 'preview', icon: <IconFileTypePdf size={16} />, title: 'PDF 预览',
-                disabled: !canEdit, onClick: () => setShowPreviewDialog(true),
+                disabled: !canDesign, onClick: () => setShowPreviewDialog(true),
               },
               {
                 action: 'save', icon: saved ? <IconCheck size={16} /> : <IconDeviceFloppy size={16} />,
                 title: saved ? '已保存' : '保存',
-                variant: 'primary', disabled: !canEdit || saveMutation.isPending,
+                variant: 'primary', disabled: !canDesign || saveMutation.isPending,
                 onClick: () => saveMutation.mutate(),
               },
             ]}
@@ -1054,7 +1064,7 @@ export function LayoutDesignerPage() {
                         left={geometry.marginLeft + el.x * zoom}
                         top={topMm * zoom + el.y * zoom}
                         selected={selectedIds.has(el.id)}
-                        canEdit={canEdit}
+                        canEdit={canDesign}
                         onSelect={(e) => {
                           e.stopPropagation()
                           setRightTab('properties')
@@ -1229,6 +1239,7 @@ export function LayoutDesignerPage() {
           moduleId={moduleId!}
           currentHeaderId={definition.data.headerId}
           tailId={definition.data.tailId}
+          printPrice={definition.data.printPrice}
           company={definition.data.company ?? null}
           canDesign={canDesign}
           onClose={() => setShowHeaderManager(false)}
@@ -1239,7 +1250,7 @@ export function LayoutDesignerPage() {
           title={definition.data?.title ?? ''}
           onConfirm={(settings) => {
             setPreviewSettings(settings)
-            previewMutation.mutate()
+            previewMutation.mutate(settings)
           }}
           onClose={() => setShowPreviewDialog(false)}
         />

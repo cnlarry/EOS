@@ -1,5 +1,5 @@
 import { useDraggable } from '@dnd-kit/core'
-import { useRef } from 'react'
+import { useRef, useState } from 'react'
 import type { LayoutElement } from './types'
 
 interface CanvasElementProps {
@@ -156,28 +156,38 @@ export function CanvasElement({
     disabled: !canEdit,
   })
   const resizeRef = useRef<{ startX: number; startY: number; startW: number; startH: number; anchor: 'se' | 'e' | 's' } | null>(null)
+  // 缩放期间只在本组件里预览尺寸，松手才回调一次：每次 pointermove 都提交会灌满撤销历史并重渲染整页
+  const [liveSize, setLiveSize] = useState<{ w: number; h: number } | null>(null)
 
-  const width = Math.max(element.w * zoom, 8)
-  const height = Math.max(element.h * zoom, 4)
+  const width = Math.max((liveSize?.w ?? element.w) * zoom, 8)
+  const height = Math.max((liveSize?.h ?? element.h) * zoom, 4)
 
   const onResizePointerDown = (event: React.PointerEvent, anchor: 'se' | 'e' | 's') => {
     if (!canEdit) return
     event.preventDefault()
     event.stopPropagation()
     resizeRef.current = { startX: event.clientX, startY: event.clientY, startW: element.w, startH: element.h, anchor }
+    let latest = { w: element.w, h: element.h }
     const handleMove = (move: PointerEvent) => {
       const ref = resizeRef.current
       if (!ref) return
       const dw = (move.clientX - ref.startX) / zoom
       const dh = (move.clientY - ref.startY) / zoom
-      const newW = Math.max(0.5, ref.anchor === 's' ? ref.startW : ref.startW + dw)
-      const newH = Math.max(0.5, ref.anchor === 'e' ? ref.startH : ref.startH + dh)
-      onResize(newW, newH, ref.anchor)
+      latest = {
+        w: Math.max(0.5, ref.anchor === 's' ? ref.startW : ref.startW + dw),
+        h: Math.max(0.5, ref.anchor === 'e' ? ref.startH : ref.startH + dh),
+      }
+      setLiveSize(latest)
     }
     const handleUp = () => {
+      const ref = resizeRef.current
       resizeRef.current = null
       window.removeEventListener('pointermove', handleMove)
       window.removeEventListener('pointerup', handleUp)
+      setLiveSize(null)
+      if (ref && (latest.w !== ref.startW || latest.h !== ref.startH)) {
+        onResize(latest.w, latest.h, ref.anchor)
+      }
     }
     window.addEventListener('pointermove', handleMove)
     window.addEventListener('pointerup', handleUp)

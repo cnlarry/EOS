@@ -9,13 +9,14 @@ interface HeaderManagerModalProps {
   moduleId: string
   currentHeaderId: string | null
   tailId: string | null
+  printPrice: boolean | null
   company: CompanyOption | null
   canDesign: boolean
   onClose: () => void
 }
 
 export function HeaderManagerModal({
-  moduleId, currentHeaderId, tailId, company, canDesign, onClose,
+  moduleId, currentHeaderId, tailId, printPrice, company, canDesign, onClose,
 }: HeaderManagerModalProps) {
   const queryClient = useQueryClient()
   const [selectedHeaderId, setSelectedHeaderId] = useState(currentHeaderId ?? '')
@@ -32,7 +33,8 @@ export function HeaderManagerModal({
       clientId: null,
       headerId: selectedHeaderId || null,
       tailId,
-      printPrice: null,
+      // 本弹窗不改打印价格：原样回传，避免把库里已有的 PRINT_PRICE 清空
+      printPrice,
     }),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ['layout-designer', moduleId] })
