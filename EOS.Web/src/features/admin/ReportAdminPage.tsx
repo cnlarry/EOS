@@ -1,10 +1,11 @@
-import { IconEdit, IconPlus, IconRefresh, IconTrash } from '@tabler/icons-react'
+import { IconEdit, IconFilter, IconLayoutGrid, IconPlus, IconRefresh, IconTrash } from '@tabler/icons-react'
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import type { ColumnDef, RowData, RowSelectionState } from '../../lib/tanstackTable'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { ErrorState, EmptyState, LoadingState } from '../../components/common/AsyncState'
 import { ErpFieldChooser } from '../../components/common/ErpFieldChooser'
 import { ErpListGrid } from '../../components/common/ErpListGrid'
+import { ErpPickerInput } from '../../components/common/ErpPickerInput'
 import { ErpQueryBuilder } from '../../components/common/ErpQueryBuilder'
 import { ErpSearchBox } from '../../components/common/ErpSearchBox'
 import { UnifiedChooser } from '../../components/common/UnifiedChooser'
@@ -180,10 +181,17 @@ function ReportEditorModal({ open, mode, row, moduleId, headers, tails, companie
             <div className="row g-3">
               <div className="col-md-4">
                 <label className="form-label" htmlFor="report-module">所属模块</label>
-                <div className="d-flex gap-1">
-                  <input id="report-module" className="form-control" readOnly value={mode === 'edit' ? String(row?.moduleId ?? '') : (moduleSelection ? `${moduleSelection} ${moduleDesc}` : '')} disabled={mode === 'edit'} />
-                  {mode === 'new' && <Button size="sm" onClick={() => setModuleChooserOpen(true)}>选择模块…</Button>}
-                </div>
+                <ErpPickerInput
+                  id="report-module"
+                  size="md"
+                  value={mode === 'edit' ? String(row?.moduleId ?? '') : (moduleSelection ? `${moduleSelection} ${moduleDesc}` : '')}
+                  readOnly
+                  disabled={mode === 'edit'}
+                  onPick={() => setModuleChooserOpen(true)}
+                  onClear={mode === 'new' ? () => { setModuleSelection(''); setModuleDesc('') } : undefined}
+                  actionIcon={<IconLayoutGrid size={16} />}
+                  actionLabel="选择所属模块"
+                />
                 {mode === 'edit' && <div className="form-hint">所属模块不可修改</div>}
               </div>
               <div className="col-md-4">
@@ -263,10 +271,17 @@ function ReportEditorModal({ open, mode, row, moduleId, headers, tails, companie
               </div>
               <div className="col-md-12">
                 <label className="form-label" htmlFor="report-filter">报表过滤（受控解析，不可解析时跳过）</label>
-                <div className="d-flex gap-1">
-                  <input id="report-filter" className="form-control" value={String(draft.reportFilter ?? '')} onChange={(event) => setDraft((state) => ({ ...state, reportFilter: event.target.value }))} />
-                  <Button size="sm" onClick={() => setFilterBuilderOpen(true)} disabled={!effectiveModule}>构建…</Button>
-                </div>
+                <ErpPickerInput
+                  id="report-filter"
+                  size="md"
+                  value={String(draft.reportFilter ?? '')}
+                  readOnly={false}
+                  onChange={(value) => setDraft((state) => ({ ...state, reportFilter: value }))}
+                  onPick={() => setFilterBuilderOpen(true)}
+                  actionIcon={<IconFilter size={16} />}
+                  actionLabel="构建报表过滤条件"
+                  actionDisabled={!effectiveModule}
+                />
               </div>
               <div className="col-md-12">
                 <label className="form-label" htmlFor="report-footer">页脚文字</label>

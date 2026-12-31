@@ -1,6 +1,7 @@
 import { IconShield, IconUsers } from '@tabler/icons-react'
 import { useState } from 'react'
 import type { RowSelectionState } from '../../lib/tanstackTable'
+import { ErpPickerInput } from '../../components/common/ErpPickerInput'
 import { UnifiedChooser } from '../../components/common/UnifiedChooser'
 import { Button } from '../../components/ui/Button'
 import { Modal } from '../../components/ui/Modal'
@@ -106,16 +107,16 @@ export function NewUserModal({ groups, onClose, onSaved }: NewUserModalProps) {
             </div>
             <div>
               <label className="form-label">员工</label>
-              <div className="input-group">
-                <input
-                  className="form-control"
-                  readOnly
-                  value={employee ? `${employee.employeeId}（${employee.employeeName}${employee.departmentName ? ` / ${employee.departmentName}` : ''}）` : ''}
-                  placeholder="点击右侧按钮选择员工"
-                  aria-label="已选员工"
-                />
-                <Button size="md" icon={<IconUsers size={16} />} onClick={() => setChooserOpen(true)}>选择员工</Button>
-              </div>
+              <ErpPickerInput
+                size="md"
+                value={employee ? `${employee.employeeId}（${employee.employeeName}${employee.departmentName ? ` / ${employee.departmentName}` : ''}）` : ''}
+                ariaLabel="已选员工"
+                placeholder="点击右侧按钮选择员工"
+                onPick={() => setChooserOpen(true)}
+                onClear={() => setEmployee(null)}
+                actionIcon={<IconUsers size={16} />}
+                actionLabel="选择员工"
+              />
             </div>
             <div className="row g-2">
               <div className="col-6">
@@ -131,16 +132,16 @@ export function NewUserModal({ groups, onClose, onSaved }: NewUserModalProps) {
             {password && confirm && password !== confirm && <div className="text-danger small">两次输入的密码不一致。</div>}
             <div>
               <label className="form-label">所属组（选填，可多组）</label>
-              <div className="input-group">
-                <input
-                  className="form-control"
-                  readOnly
-                  value={groupIds.map(groupLabel).join('、')}
-                  placeholder="点击右侧按钮选择用户组"
-                  aria-label="已选用户组"
-                />
-                <Button size="md" icon={<IconShield size={16} />} onClick={openGroupChooser}>选择用户组</Button>
-              </div>
+              <ErpPickerInput
+                size="md"
+                value={groupIds.map(groupLabel).join('、')}
+                ariaLabel="已选用户组"
+                placeholder="点击右侧按钮选择用户组"
+                onPick={openGroupChooser}
+                onClear={() => setGroupIds([])}
+                actionIcon={<IconShield size={16} />}
+                actionLabel="选择用户组"
+              />
               <div className="small text-secondary mt-1">用户与用户组为多对多关系；该用户存在个人权限时，个人权限完全覆盖组权限。</div>
             </div>
             {error && <div className="alert alert-danger py-2 mb-0" role="alert">{error}</div>}

@@ -95,7 +95,7 @@ describe('AssistantScopeOverrides', () => {
     expect(optionValues(screen.getByLabelText('参数'))).toEqual(['', 'ACTION_DELETE'])
     expect(screen.getByLabelText('目标模块')).toBeInTheDocument()
 
-    fireEvent.click(screen.getByRole('button', { name: '选择' }))
+    fireEvent.click(screen.getByRole('button', { name: '选择模块' }))
     // 来源键要跟着层走：拿用户源去挑模块是挑不出来的
     expect(screen.getByRole('dialog', { name: 'assistant-admin.modules' })).toBeInTheDocument()
 
@@ -117,7 +117,7 @@ describe('AssistantScopeOverrides', () => {
     await waitFor(() => expect(screen.getByLabelText('参数')).toBeInTheDocument())
 
     fireEvent.change(screen.getByLabelText('作用域层级'), { target: { value: 'MODULE' } })
-    fireEvent.click(screen.getByRole('button', { name: '选择' }))
+    fireEvent.click(screen.getByRole('button', { name: '选择模块' }))
     fireEvent.click(screen.getByRole('button', { name: '挑选' }))
     fireEvent.change(screen.getByLabelText('参数'), { target: { value: 'ACTION_DELETE' } })
     expect(screen.getByRole('button', { name: '保存覆盖' })).toBeEnabled()

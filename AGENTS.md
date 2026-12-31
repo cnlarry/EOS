@@ -256,6 +256,23 @@ EOS 是一套面向离散制造业的 ERP 系统：ASP.NET Core / .NET 10 后端
 - **例外**：固定枚举/字典小集合（状态、类型、是否）用下拉 `select`；
   确无元数据支撑的聚合或跨系统数据也应注册 `sourceKey` 承载，不得回退自建选择器。
 
+### 选入型输入
+
+- **需要经选择器或构建器选入的字段**（表、字段、模块、过滤条件等）一律用
+  `EOS.Web/src/components/common/ErpPickerInput`：只读（或确需手输的可编辑）文本控件 +
+  紧贴右侧的纯图标动作按钮（`.erp-chooser-btn`），不单列「选择… / 构建…」文字按钮，
+  也不放独立「清除」按钮。
+- **清空用键盘**：焦点在只读控件内按 `Backspace` / `Delete` 删值——单选选择器
+  **整值清空**（`deleteMode` 默认 `whole`）；以分号/逗号分隔的字段列表按
+  **逐字段删除**（`deleteMode="token"` + `tokenSeparator`），替代清除按钮；可编辑文本
+  （如可手工改写的过滤条件）传 `readOnly={false}`，退格仍是普通逐字编辑，按钮只承担构建动作。
+- **按钮形态**：纯图标 16px，`aria-label` 与 `title` 写完整动作名；图标按语义选
+  （表 `IconTable`、字段 `IconListDetails`、过滤条件 `IconFilter`、模块 `IconLayoutGrid` 等）。
+  尺寸：`sm=32px`（对齐 `form-control-sm`）、`md=40px`（对齐默认档 `form-control` 的弹窗表单）；
+  **输入框与按钮强制同高，按钮为等宽正方形（不得出现控件高于按钮），二者边框同色、无投影**。
+- 贴合样式与统一表单选择器共用一套（`.erp-control-row:has(> .erp-chooser-btn)`：
+  控件右侧两角与按钮左侧两角为直角、按钮保留右侧圆角、边框重叠 1px），不得在页面另写一套。
+
 ## 四、提交与验证
 
 ### 提交信息

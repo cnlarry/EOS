@@ -4,6 +4,7 @@ import { useMemo, useState } from 'react'
 import type { ColumnDef } from '../../lib/tanstackTable'
 import { ErrorState, LoadingState } from '../../components/common/AsyncState'
 import { ErpListGrid } from '../../components/common/ErpListGrid'
+import { ErpPickerInput } from '../../components/common/ErpPickerInput'
 import { UnifiedChooser } from '../../components/common/UnifiedChooser'
 import { Button } from '../../components/ui/Button'
 import { useToast } from '../../components/ui/toastContext'
@@ -241,16 +242,18 @@ export function AssistantScopeOverrides() {
                 </div>
                 <div className="col-auto">
                   <label className="form-label small mb-1" htmlFor="scope-target">{currentLayer.target}</label>
-                  <div className="d-flex gap-1">
-                    <input id="scope-target" className="form-control form-control-sm font-monospace"
-                      style={{ maxWidth: 220 }} readOnly value={target?.label ?? ''}
-                      placeholder="点击右侧按钮选择" aria-label={`目标${currentLayer.target}`} />
-                    <Button size="sm"
-                      icon={layer === 'USER' ? <IconUserPlus size={14} /> : <IconSearch size={14} />}
-                      onClick={() => setChooserOpen(true)}>
-                      选择
-                    </Button>
-                  </div>
+                  <ErpPickerInput
+                    id="scope-target"
+                    value={target?.label ?? ''}
+                    ariaLabel={`目标${currentLayer.target}`}
+                    placeholder="点击右侧按钮选择"
+                    onPick={() => setChooserOpen(true)}
+                    onClear={() => setTarget(null)}
+                    actionIcon={layer === 'USER' ? <IconUserPlus size={16} /> : <IconSearch size={16} />}
+                    actionLabel={`选择${currentLayer.target}`}
+                    inputClassName="font-monospace"
+                    style={{ width: 220, maxWidth: '100%' }}
+                  />
                 </div>
                 <div className="col-auto">
                   <label className="form-label small mb-1" htmlFor="scope-param">参数</label>

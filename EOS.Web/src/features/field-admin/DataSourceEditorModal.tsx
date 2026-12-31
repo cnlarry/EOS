@@ -1,7 +1,8 @@
-import { IconPlus, IconX } from '@tabler/icons-react'
+import { IconPlus, IconTable, IconX } from '@tabler/icons-react'
 import { useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
 import { UnifiedChooser } from '../../components/common/UnifiedChooser'
+import { ErpPickerInput } from '../../components/common/ErpPickerInput'
 import { Button } from '../../components/ui/Button'
 import { Modal } from '../../components/ui/Modal'
 import { apiClient } from '../../services/api'
@@ -187,11 +188,17 @@ export function DataSourceEditorModal({ open, initial, currentTable, endpoints, 
       >
         <div className="row g-3">
               <div className="col-md-4">
-                <label className="form-label">来源表</label>
-                <div className="d-flex gap-1">
-                  <input className="form-control" readOnly value={source.table ?? ''} placeholder="点击选择" />
-                  <Button size="sm" variant="secondary" onClick={() => setTablePickerOpen(true)}>选择</Button>
-                </div>
+                <label className="form-label" htmlFor="data-source-table">来源表</label>
+                <ErpPickerInput
+                  id="data-source-table"
+                  size="md"
+                  value={source.table ?? ''}
+                  placeholder="点击选择"
+                  onClear={() => setSource(prev => ({ ...prev, table: null }))}
+                  onPick={() => setTablePickerOpen(true)}
+                  actionIcon={<IconTable size={16} />}
+                  actionLabel="选择数据来源表"
+                />
               </div>
               <div className="col-md-4">
                 <label className="form-label">来源说明（选择器菜单显示名）</label>

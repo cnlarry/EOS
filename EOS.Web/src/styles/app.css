@@ -2567,6 +2567,32 @@ button.erp-catalog-group-title:hover { background: var(--tblr-primary-lt); }
   border-bottom-left-radius: 0;
 }
 
+/* 选入型输入（ErpPickerInput）：输入框 + 贴合的图标动作按钮（选择器/构建器统一契约）。
+   圆角与边框贴合沿用上面的 .erp-control-row 规则；输入框与按钮同高、按钮为正方形，
+   两者边框同色且去掉输入框投影，接缝处是一条连续的边框。 */
+.erp-picker-input {
+  --erp-picker-height: 32px;
+  min-width: 0;
+}
+.erp-picker-input.is-md { --erp-picker-height: 40px; }
+.erp-picker-input > .form-control {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: var(--erp-picker-height);
+  min-height: var(--erp-picker-height);
+  border-color: var(--tblr-border-color);
+  box-shadow: none;
+}
+.erp-picker-input > .btn.erp-btn.erp-chooser-btn {
+  width: var(--erp-picker-height);
+  min-width: var(--erp-picker-height);
+  height: var(--erp-picker-height);
+  min-height: var(--erp-picker-height);
+  padding: 0;
+  border-color: var(--tblr-border-color);
+  box-shadow: none;
+}
+
 .erp-form-cell-controls {
   display: flex;
   align-items: center;

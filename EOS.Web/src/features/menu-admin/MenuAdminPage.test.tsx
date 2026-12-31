@@ -726,8 +726,8 @@ describe('MenuAdminPage', () => {
     fireEvent.click(screen.getByRole('button', { name: /基本参数/ }))
     enterEdit()
     fireEvent.click(screen.getByRole('tab', { name: '主表' }))
-    await waitFor(() => expect(screen.getAllByRole('button', { name: '选择…' }).length).toBeGreaterThan(0))
-    fireEvent.click(screen.getAllByRole('button', { name: '选择…' })[0])
+    await waitFor(() => expect(screen.getByRole('button', { name: '选择操作主表' })).toBeInTheDocument())
+    fireEvent.click(screen.getByRole('button', { name: '选择操作主表' }))
     await waitFor(() => expect(screen.getByText('公司基本资料')).toBeInTheDocument())
     fireEvent.click(screen.getByText('公司基本资料'))
     fireEvent.click(screen.getByRole('button', { name: '确认' }))
@@ -922,12 +922,12 @@ describe('MenuAdminPage', () => {
     // 数据源锚点由开发团队定义：只读，且没有选择/清除/默认列入口
     expect(screen.getByLabelText('数据源主表名')).toHaveValue('SYS_USER_ACCOUNT')
     expect(screen.getByLabelText('数据源主表名')).toHaveAttribute('readonly')
-    expect(screen.queryByRole('button', { name: '选择…' })).toBeNull()
+    expect(screen.queryByRole('button', { name: '选择操作主表' })).toBeNull()
     expect(screen.queryByRole('button', { name: '默认列' })).toBeNull()
     // 数据范围仍可改（受控：只能经构建器写、不能手输）——报表与选择器实时读它，不经快照
     expect(screen.getByLabelText('数据源过滤条件')).toHaveAttribute('readonly')
     expect(screen.getByTitle('构建主表过滤条件')).toBeEnabled()
-    expect(screen.getByTitle('清除主表过滤条件')).toBeEnabled()
+    expect(screen.queryByRole('button', { name: '清除主表过滤条件' })).toBeNull()
     // 单据行为只属于统一工作台：这些开关在自定义承载页上不出现
     expect(screen.queryByRole('checkbox', { name: '自动批核' })).toBeNull()
     // 但通用查询留着：搜索中心是独立于承载页的可达面
@@ -1062,6 +1062,99 @@ describe('MenuAdminPage', () => {
     for (const label of ['操作副表名', '新增明细时必需字段', '字段有值时不可解批（副表）']) {
       expect(screen.getByLabelText(label)).toHaveAttribute('readonly')
     }
+  })
+
+  it('选入型输入紧贴图标按钮，Backspace/Delete 整值清空主表与过滤条件', async () => {
+    const filterModule = { ...withTables, FILTER: "(C_ID = '1')" }
+    mockPageGet(async (path: string) => {
+      if (path.includes('/admin/menus/fields')) return []
+      return { total: 3, modules: [moduleNode(11, '基本参数', null), moduleNode(1101, '系统参数', 11), filterModule] }
+    })
+    await openModuleTab('主表')
+
+    expect(screen.getByRole('button', { name: '选择操作主表' })).toHaveClass('erp-chooser-btn')
+    expect(screen.getByRole('button', { name: '构建主表过滤条件' })).toHaveClass('erp-chooser-btn')
+    expect(screen.queryByRole('button', { name: /清除/ })).toBeNull()
+
+    const master = screen.getByLabelText('操作主表名')
+    const filter = screen.getByLabelText('主表过滤条件')
+    expect(master).toHaveValue('COMPANY')
+    expect(filter).toHaveValue("(C_ID = '1')")
+    fireEvent.keyDown(master, { key: 'Delete' })
+    expect(master).toHaveValue('')
+    fireEvent.keyDown(filter, { key: 'Backspace' })
+    expect(filter).toHaveValue('')
+  })
+
+  it('多明细表：关联列、必需字段与不可解批字段用贴合选择器录入，退格逐字段删除', async () => {
+    const multiDetail = {
+      ...withTables,
+      DETAIL_TABLES: [{
+        T_ID: 'COMPANY_D',
+        TITLE: '公司明细',
+        FOREIGN_KEY: 'COMPANY_ID;SEQ',
+        DETAIL_NO_FIELDS: 'MASTER_ID;MASTER_NO',
+        NOT_BACK_FIELDS: 'QTY;AMT',
+      }],
+    }
+    mockPageGet(async (path: string) => {
+      if (path.includes('/admin/menus/fields')) {
+        return [
+          { F_ID: 'COMPANY_ID', F_DESC: '公司编号', F_TYPE: 'nvarchar', IS_VISIBLE: true, IS_VIRTUAL: false, IS_QUERY: true },
+          { F_ID: 'SEQ', F_DESC: '序号', F_TYPE: 'int', IS_VISIBLE: true, IS_VIRTUAL: false, IS_QUERY: true },
+          { F_ID: 'MASTER_ID', F_DESC: '主表编号', F_TYPE: 'nvarchar', IS_VISIBLE: true, IS_VIRTUAL: false, IS_QUERY: true },
+        ]
+      }
+      return { total: 3, modules: [moduleNode(11, '基本参数', null), moduleNode(1101, '系统参数', 11), multiDetail] }
+    })
+    apiClientMock.post.mockImplementation(async (path: string) => {
+      if (path === '/chooser/query') {
+        return fieldChooserData([
+          { F_ID: 'COMPANY_ID', F_DESC: '公司编号', F_TYPE: 'nvarchar' },
+          { F_ID: 'SEQ', F_DESC: '序号', F_TYPE: 'int' },
+          { F_ID: 'MASTER_ID', F_DESC: '主表编号', F_TYPE: 'nvarchar' },
+        ])
+      }
+      throw new Error(`unexpected POST ${path}`)
+    })
+    renderPage()
+    await waitForMenuTree()
+    fireEvent.click(screen.getByRole('button', { name: /基本参数/ }))
+    fireEvent.click(screen.getByRole('button', { name: /系统参数/ }))
+    fireEvent.click(screen.getByRole('button', { name: /公司基本资料/ }))
+    enterEdit()
+    fireEvent.click(screen.getByRole('tab', { name: '公司明细' }))
+
+    const fk = screen.getByLabelText('关联列（按主键顺序，; 分隔；留空取同名）')
+    const noFields = screen.getByLabelText('新增明细时必需字段')
+    const notBack = screen.getByLabelText('不可解批字段（副表）')
+    expect(fk).toHaveValue('COMPANY_ID;SEQ')
+    expect(noFields).toHaveValue('MASTER_ID;MASTER_NO')
+    expect(notBack).toHaveValue('QTY;AMT')
+    expect(screen.getByRole('button', { name: '选择关联列' })).toHaveClass('erp-chooser-btn')
+    expect(screen.getByRole('button', { name: '选择新增明细必需字段' })).toHaveClass('erp-chooser-btn')
+    expect(screen.getByRole('button', { name: '选择不可解批副表字段' })).toHaveClass('erp-chooser-btn')
+
+    // 逐字段删除：每次退格/删除只移除末位一个字段
+    fireEvent.keyDown(fk, { key: 'Backspace' })
+    expect(fk).toHaveValue('COMPANY_ID')
+    fireEvent.keyDown(noFields, { key: 'Delete' })
+    expect(noFields).toHaveValue('MASTER_ID')
+    fireEvent.keyDown(notBack, { key: 'Backspace' })
+    expect(notBack).toHaveValue('QTY')
+
+    // 关联列与不可解批字段选明细表列，新增明细必需字段选主表列
+    fireEvent.click(screen.getByRole('button', { name: '选择关联列' }))
+    await waitFor(() => expect(apiClientMock.post).toHaveBeenCalledWith('/chooser/query', expect.objectContaining({
+      sourceKey: 'menu-admin.fields',
+      args: { tableId: 'COMPANY_D' },
+    })))
+    fireEvent.click(screen.getByRole('button', { name: '关闭' }))
+    fireEvent.click(screen.getByRole('button', { name: '选择新增明细必需字段' }))
+    await waitFor(() => expect(apiClientMock.post).toHaveBeenLastCalledWith('/chooser/query', expect.objectContaining({
+      sourceKey: 'menu-admin.fields',
+      args: { tableId: 'COMPANY' },
+    })))
   })
 
   it('主表缺状态列且具备批核能力时提示发布将被拦截', async () => {

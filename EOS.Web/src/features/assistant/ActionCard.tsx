@@ -1,4 +1,6 @@
+import { IconListDetails } from '@tabler/icons-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { ErpPickerInput } from '../../components/common/ErpPickerInput'
 import { UnifiedChooser } from '../../components/common/UnifiedChooser'
 import { Button } from '../../components/ui/Button'
 import type { UnifiedChooserRow, UnifiedChooserSource } from '../../components/common/chooserSource'
@@ -266,26 +268,18 @@ export function ActionCard({ draft }: { draft: AssistantRecordActionPreview }) {
             {inputFields.length > 0 && (
               <div className="erp-assistant-action-fields">
                 {inputFields.map(field => (
-                  <label key={field.key} className="erp-assistant-action-field">
+                  <div key={field.key} className="erp-assistant-action-field">
                     <span className="text-secondary small">{field.label}{field.isRequired ? ' *' : ''}</span>
                     {hasChooser(field) ? (
-                      <span className="d-flex gap-1">
-                        <input
-                          className="form-control form-control-sm"
-                          readOnly
-                          value={row.values[field.key] ?? ''}
-                          aria-label={`${field.label}（第 ${rowIndex + 1} 行）`}
-                        />
-                        <Button
-                          size="sm"
-                          variant="ghost"
-                          disabled={executed}
-                          aria-label={`选择 ${field.label}（第 ${rowIndex + 1} 行）`}
-                          onClick={() => setChooser({ rowIndex, field })}
-                        >
-                          选择
-                        </Button>
-                      </span>
+                      <ErpPickerInput
+                        value={row.values[field.key] ?? ''}
+                        ariaLabel={`${field.label}（第 ${rowIndex + 1} 行）`}
+                        onPick={() => setChooser({ rowIndex, field })}
+                        onClear={executed ? undefined : () => setRowValue(rowIndex, field.key, '')}
+                        actionIcon={<IconListDetails size={16} />}
+                        actionLabel={`选择 ${field.label}（第 ${rowIndex + 1} 行）`}
+                        actionDisabled={executed}
+                      />
                     ) : field.isReadonly ? (
                       <span className="text-secondary small">{row.values[field.key] || '—'}</span>
                     ) : (
@@ -298,7 +292,7 @@ export function ActionCard({ draft }: { draft: AssistantRecordActionPreview }) {
                         onChange={event => setRowValue(rowIndex, field.key, event.target.value)}
                       />
                     )}
-                  </label>
+                  </div>
                 ))}
               </div>
             )}

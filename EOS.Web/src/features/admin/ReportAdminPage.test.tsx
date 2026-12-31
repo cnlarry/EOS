@@ -90,7 +90,7 @@ function rowOf(reportId: string) {
  */
 async function openNewReportWithModule() {
   fireEvent.click(screen.getByRole('button', { name: '新增报表' }))
-  fireEvent.click(screen.getByRole('button', { name: '选择模块…' }))
+  fireEvent.click(screen.getByRole('button', { name: '选择所属模块' }))
   const dialogs = screen.getAllByRole('dialog')
   const chooser = dialogs[dialogs.length - 1]
   const moduleRow = await within(chooser).findByText('库存日志', {}, { timeout: 10_000 })
@@ -208,7 +208,7 @@ describe('ReportAdminPage', () => {
     renderPage()
     await loaded()
     await openNewReportWithModule()
-    fireEvent.click(screen.getByRole('button', { name: '构建…' }))
+    fireEvent.click(screen.getByRole('button', { name: '构建报表过滤条件' }))
     expect(screen.getByText('构建报表过滤条件')).toBeInTheDocument()
     fireEvent.change(screen.getByLabelText('条件1字段'), { target: { value: 'SYSQR_DA.F_TYPE' } })
     fireEvent.change(screen.getByLabelText('条件1运算符'), { target: { value: 'gt' } })

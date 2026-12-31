@@ -6,21 +6,25 @@ import {
   IconChevronRight,
   IconColumns,
   IconEdit,
+  IconFilter,
   IconFolder,
   IconHistory,
+  IconListDetails,
   IconPhoto,
   IconPlus,
   IconPower,
   IconRefresh,
   IconRocket,
   IconSearch,
+  IconTable,
   IconTrash,
 } from '@tabler/icons-react'
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
+import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { ErrorState, LoadingState } from '../../components/common/AsyncState'
 import { ErpCommandBar } from '../../components/common/ErpCommandBar'
 import { ErpListCard } from '../../components/common/ErpListCard'
+import { ErpPickerInput } from '../../components/common/ErpPickerInput'
 import { UnifiedChooser } from '../../components/common/UnifiedChooser'
 import { ErpColumnSelector, type ColumnSelectorGroup } from '../../components/common/ErpColumnSelector'
 import { ErpListGrid } from '../../components/common/ErpListGrid'
@@ -310,6 +314,39 @@ function Input({ label, value, onChange, type = 'text', placeholder, readOnly = 
   )
 }
 
+/** 选入型输入字段：标签 + ErpPickerInput（只读选入，Backspace/Delete 整值清空替代清除按钮）。 */
+function PickerField({ label, value, placeholder, onPick, onClear, deleteMode, tokenSeparator, actionIcon, actionLabel, actionDisabled = false }: {
+  label: string
+  value: string
+  placeholder?: string
+  onPick: () => void
+  onClear?: (nextValue: string) => void
+  deleteMode?: 'whole' | 'token'
+  tokenSeparator?: string
+  actionIcon: ReactNode
+  actionLabel: string
+  actionDisabled?: boolean
+}) {
+  const inputId = `erp-menu-field-${label.replace(/[^\w\u4e00-\u9fa5]+/g, '-')}`
+  return (
+    <div className="mb-2">
+      <label className="form-label mb-1" htmlFor={inputId}>{label}</label>
+      <ErpPickerInput
+        id={inputId}
+        value={value}
+        placeholder={placeholder}
+        onPick={onPick}
+        onClear={onClear}
+        deleteMode={deleteMode}
+        tokenSeparator={tokenSeparator}
+        actionIcon={actionIcon}
+        actionLabel={actionLabel}
+        actionDisabled={actionDisabled}
+      />
+    </div>
+  )
+}
+
 /** 多行文本域：模块备注这类"写一段说明"的字段用（单行 Input 装不下，样式与 Input 同款）。 */
 function TextArea({ label, value, onChange, rows = 3, placeholder, readOnly = false }: {
   label: string
@@ -374,7 +411,10 @@ export function MenuAdminPage() {
   const [renameValue, setRenameValue] = useState('')
   const [tableChooser, setTableChooser] = useState<'master' | 'detail' | 'detailExtra' | null>(null)
   const [iconPickerModule, setIconPickerModule] = useState<MenuAdminModule | null>(null)
-  const [fieldPicker, setFieldPicker] = useState<null | { target: 'sortFields' | 'detailNoFields' | 'notBackM' | 'notBack' }>(null)
+  const [fieldPicker, setFieldPicker] = useState<null | {
+    target: 'sortFields' | 'detailNoFields' | 'notBackM' | 'notBack' | 'detailForeignKey' | 'detailNotBack'
+    detailIndex?: number
+  }>(null)
   const [filterBuilderOpen, setFilterBuilderOpen] = useState(false)
   const [formTab, setFormTab] = useState<string>('basic')
   // 右键菜单视口定位：菜单树贴近屏幕下缘时翻到落点上方，不被窗口裁掉
@@ -919,7 +959,7 @@ export function MenuAdminPage() {
     if (parsed == null) {
       return {
         className: 'text-warning small mt-1',
-        text: '当前文本无法由构建器解析（可能是 ISNULL、函数或列运算等高级写法，或格式不完整），建议点击「构建…」检查',
+        text: '当前文本无法由构建器解析（可能是 ISNULL、函数或列运算等高级写法，或格式不完整），建议点击右侧构建按钮检查',
       }
     }
     return { className: 'text-success small mt-1', text: `格式有效：${parsed.length} 个条件` }
@@ -1131,6 +1171,40 @@ export function MenuAdminPage() {
   }
 
   const errorMessage = describeApiError(modules.error, '发生未知错误，请稍后重试。')
+  const fieldPickerDetail = fieldPicker?.detailIndex != null ? detailTableList?.[fieldPicker.detailIndex] ?? null : null
+  const fieldPickerTable = fieldPicker === null
+    ? null
+    : fieldPickerDetail
+      ? fieldPicker.target === 'detailNoFields'
+        ? draft?.MASTER_TABLE ?? null
+        : fieldPickerDetail.T_ID
+      : fieldPicker.target === 'sortFields' || fieldPicker.target === 'notBackM' || fieldPicker.target === 'detailNoFields'
+        ? draft?.MASTER_TABLE ?? null
+        : draft?.DETAIL_TABLE ?? null
+  const fieldPickerValue = fieldPicker === null || draft === null
+    ? ''
+    : fieldPickerDetail
+      ? fieldPicker.target === 'detailForeignKey'
+        ? fieldPickerDetail.FOREIGN_KEY ?? ''
+        : fieldPicker.target === 'detailNoFields'
+          ? fieldPickerDetail.DETAIL_NO_FIELDS ?? ''
+          : fieldPickerDetail.NOT_BACK_FIELDS ?? ''
+      : fieldPicker.target === 'sortFields'
+        ? draft.SORT_FIELDS ?? ''
+        : fieldPicker.target === 'detailNoFields'
+          ? draft.DETAIL_NO_FIELDS ?? ''
+          : fieldPicker.target === 'notBackM'
+            ? draft.NOT_BACK_FIELDS_M ?? ''
+            : draft.NOT_BACK_FIELDS ?? ''
+  const fieldPickerTitle = fieldPicker?.target === 'sortFields'
+    ? '选择排序字段（可升/降序）'
+    : fieldPicker?.target === 'detailForeignKey'
+      ? '选择关联列（按主键顺序）'
+      : fieldPicker?.target === 'detailNoFields' && fieldPicker.detailIndex != null
+        ? '选择新增明细必需字段'
+        : fieldPicker?.target === 'detailNotBack'
+          ? '选择不可解批副表字段'
+          : '选择字段'
 
   return (
     <div className="erp-base-page erp-menu-admin">
@@ -1256,18 +1330,24 @@ export function MenuAdminPage() {
                       <>
                         <div className="row g-2">
                           <div className="col-6">
-                            <Input label={isCustomPage ? '数据源主表名' : '操作主表名'} readOnly value={draft.MASTER_TABLE ?? ''} onChange={(value) => patch((d) => ({ ...d, MASTER_TABLE: value || null }))} />
-                            <div className="d-flex gap-2">
-                              {!isCustomPage && (
-                                <Button size="sm" onClick={() => openTableChooser('master')} disabled={!editing}>选择…</Button>
-                              )}
-                              {isWorkbenchShape && (
+                            {isCustomPage ? (
+                              <Input label="数据源主表名" readOnly value={draft.MASTER_TABLE ?? ''} onChange={(value) => patch((d) => ({ ...d, MASTER_TABLE: value || null }))} />
+                            ) : (
+                              <PickerField
+                                label="操作主表名"
+                                value={draft.MASTER_TABLE ?? ''}
+                                onPick={() => openTableChooser('master')}
+                                onClear={editing ? () => patch((d) => ({ ...d, MASTER_TABLE: null, MASTER_TABLE_DESC: null })) : undefined}
+                                actionIcon={<IconTable size={16} />}
+                                actionLabel="选择操作主表"
+                                actionDisabled={!editing}
+                              />
+                            )}
+                            {isWorkbenchShape && (
+                              <div className="d-flex gap-2">
                                 <Button size="sm" icon={<IconColumns size={14} />} onClick={() => void openDefaultColumns('master')} disabled={!editing || !draft.MASTER_TABLE || selectedId == null}>默认列</Button>
-                              )}
-                              {!isCustomPage && (
-                                <Button size="sm" variant="ghost" title="清除操作主表名" disabled={!editing} onClick={() => patch((d) => ({ ...d, MASTER_TABLE: null, MASTER_TABLE_DESC: null }))}>清除</Button>
-                              )}
-                            </div>
+                              </div>
+                            )}
                             {isCustomPage && (
                               <div className="text-secondary small">
                                 主表由开发团队定义：报表数据集、搜索中心与统一选择器都按它取数，改这里会打断那些消费方，故只读。
@@ -1275,12 +1355,16 @@ export function MenuAdminPage() {
                             )}
                           </div>
                           <div className="col-6">
-                            <Input label={isCustomPage ? '数据源过滤条件' : '主表过滤条件'} readOnly value={draft.FILTER ?? ''} onChange={(value) => patch((d) => ({ ...d, FILTER: value || null }))} />
+                            <PickerField
+                              label={isCustomPage ? '数据源过滤条件' : '主表过滤条件'}
+                              value={draft.FILTER ?? ''}
+                              onPick={() => setFilterBuilderOpen(true)}
+                              onClear={editing ? () => patch((d) => ({ ...d, FILTER: null })) : undefined}
+                              actionIcon={<IconFilter size={16} />}
+                              actionLabel="构建主表过滤条件"
+                              actionDisabled={!editing || !draft.MASTER_TABLE}
+                            />
                             <div className={filterStatus.className}>{filterStatus.text}</div>
-                            <div className="d-flex gap-2">
-                              <Button size="sm" title="构建主表过滤条件" onClick={() => setFilterBuilderOpen(true)} disabled={!editing || !draft.MASTER_TABLE}>构建…</Button>
-                              <Button size="sm" variant="ghost" title="清除主表过滤条件" disabled={!editing} onClick={() => patch((d) => ({ ...d, FILTER: null }))}>清除</Button>
-                            </div>
                             {isCustomPage && (
                               <div className="text-secondary small">同一条件也是报表的数据范围与选择器的数据范围（它们不经快照、实时读这里），所以自定义承载页也保留可编辑。</div>
                             )}
@@ -1295,18 +1379,29 @@ export function MenuAdminPage() {
                           <>
                             <div className="row g-2">
                               <div className="col-6">
-                                <Input label="排序字段" readOnly value={draft.SORT_FIELDS ?? ''} onChange={(value) => patch((d) => ({ ...d, SORT_FIELDS: value || null }))} />
-                                <div className="d-flex gap-2">
-                                  <Button size="sm" title="选择排序字段" onClick={() => setFieldPicker({ target: 'sortFields' })} disabled={!editing || !draft.MASTER_TABLE}>选择…</Button>
-                                  <Button size="sm" variant="ghost" title="清除排序字段" disabled={!editing} onClick={() => patch((d) => ({ ...d, SORT_FIELDS: null }))}>清除</Button>
-                                </div>
+                                <PickerField
+                                  label="排序字段"
+                                  value={draft.SORT_FIELDS ?? ''}
+                                  onPick={() => setFieldPicker({ target: 'sortFields' })}
+                                  onClear={editing ? (next) => patch((d) => ({ ...d, SORT_FIELDS: next || null })) : undefined}
+                                  deleteMode="token"
+                                  tokenSeparator=","
+                                  actionIcon={<IconListDetails size={16} />}
+                                  actionLabel="选择排序字段"
+                                  actionDisabled={!editing || !draft.MASTER_TABLE}
+                                />
                               </div>
                               <div className="col-6">
-                                <Input label="字段有值时不可解批（主表）" readOnly value={draft.NOT_BACK_FIELDS_M ?? ''} onChange={(value) => patch((d) => ({ ...d, NOT_BACK_FIELDS_M: value || null }))} />
-                                <div className="d-flex gap-2">
-                                  <Button size="sm" title="选择不可解批主表字段" onClick={() => setFieldPicker({ target: 'notBackM' })} disabled={!editing || !draft.MASTER_TABLE}>选择…</Button>
-                                  <Button size="sm" variant="ghost" title="清除不可解批主表字段" disabled={!editing} onClick={() => patch((d) => ({ ...d, NOT_BACK_FIELDS_M: null }))}>清除</Button>
-                                </div>
+                                <PickerField
+                                  label="字段有值时不可解批（主表）"
+                                  value={draft.NOT_BACK_FIELDS_M ?? ''}
+                                  onPick={() => setFieldPicker({ target: 'notBackM' })}
+                                  onClear={editing ? (next) => patch((d) => ({ ...d, NOT_BACK_FIELDS_M: next || null })) : undefined}
+                                  deleteMode="token"
+                                  actionIcon={<IconListDetails size={16} />}
+                                  actionLabel="选择不可解批主表字段"
+                                  actionDisabled={!editing || !draft.MASTER_TABLE}
+                                />
                               </div>
                             </div>
                             <div className="text-secondary small fw-semibold mt-2 mb-1">单据行为</div>
@@ -1364,40 +1459,56 @@ export function MenuAdminPage() {
                       <>
                         <div className="row g-2">
                           <div className="col-6">
-                            <Input label={isCustomPage ? '数据源副表名' : '操作副表名'} readOnly value={draft.DETAIL_TABLE ?? ''} onChange={(value) => patch((d) => ({ ...d, DETAIL_TABLE: value || null }))} />
-                            <div className="d-flex gap-2">
-                              {!isCustomPage && (
-                                <Button size="sm" onClick={() => openTableChooser('detail')} disabled={!editing}>选择…</Button>
-                              )}
-                              {isWorkbenchShape && (
+                            {isCustomPage ? (
+                              <Input label="数据源副表名" readOnly value={draft.DETAIL_TABLE ?? ''} onChange={(value) => patch((d) => ({ ...d, DETAIL_TABLE: value || null }))} />
+                            ) : (
+                              <PickerField
+                                label="操作副表名"
+                                value={draft.DETAIL_TABLE ?? ''}
+                                onPick={() => openTableChooser('detail')}
+                                onClear={editing ? () => patch((d) => ({ ...d, DETAIL_TABLE: null, DETAIL_TABLE_DESC: null, DETAIL_IMPORT_ENABLED: false })) : undefined}
+                                actionIcon={<IconTable size={16} />}
+                                actionLabel="选择操作副表"
+                                actionDisabled={!editing}
+                              />
+                            )}
+                            {isWorkbenchShape && (
+                              <div className="d-flex gap-2">
                                 <Button size="sm" icon={<IconColumns size={14} />} onClick={() => void openDefaultColumns('detail')} disabled={!editing || !draft.DETAIL_TABLE || selectedId == null}>默认列</Button>
-                              )}
-                              {!isCustomPage && (
-                                <Button size="sm" variant="ghost" title="清除操作副表名" disabled={!editing} onClick={() => patch((d) => ({ ...d, DETAIL_TABLE: null, DETAIL_TABLE_DESC: null, DETAIL_IMPORT_ENABLED: false }))}>清除</Button>
-                              )}
-                            </div>
+                              </div>
+                            )}
                             {isCustomPage && (
                               <div className="text-secondary small">副表与主表同口径：由开发团队定义，报表与选择器按它取字段。</div>
                             )}
                           </div>
                           {isWorkbenchShape && (
                             <div className="col-6">
-                              <Input label="新增明细时必需字段" readOnly value={draft.DETAIL_NO_FIELDS ?? ''} onChange={(value) => patch((d) => ({ ...d, DETAIL_NO_FIELDS: value || null }))} />
-                              <div className="d-flex gap-2">
-                                <Button size="sm" title="选择新增明细必需字段" onClick={() => setFieldPicker({ target: 'detailNoFields' })} disabled={!editing || !draft.DETAIL_TABLE}>选择…</Button>
-                                <Button size="sm" variant="ghost" title="清除新增明细必需字段" disabled={!editing} onClick={() => patch((d) => ({ ...d, DETAIL_NO_FIELDS: null }))}>清除</Button>
-                              </div>
+                              <PickerField
+                                label="新增明细时必需字段"
+                                value={draft.DETAIL_NO_FIELDS ?? ''}
+                                onPick={() => setFieldPicker({ target: 'detailNoFields' })}
+                                onClear={editing ? (next) => patch((d) => ({ ...d, DETAIL_NO_FIELDS: next || null })) : undefined}
+                                deleteMode="token"
+                                actionIcon={<IconListDetails size={16} />}
+                                actionLabel="选择新增明细必需字段"
+                                actionDisabled={!editing || !draft.DETAIL_TABLE}
+                              />
                             </div>
                           )}
                         </div>
                         {isWorkbenchShape && (
                           <div className="row g-2">
                             <div className="col-6">
-                              <Input label="字段有值时不可解批（副表）" readOnly value={draft.NOT_BACK_FIELDS ?? ''} onChange={(value) => patch((d) => ({ ...d, NOT_BACK_FIELDS: value || null }))} />
-                              <div className="d-flex gap-2">
-                                <Button size="sm" title="选择不可解批副表字段" onClick={() => setFieldPicker({ target: 'notBack' })} disabled={!editing || !draft.DETAIL_TABLE}>选择…</Button>
-                                <Button size="sm" variant="ghost" title="清除不可解批副表字段" disabled={!editing} onClick={() => patch((d) => ({ ...d, NOT_BACK_FIELDS: null }))}>清除</Button>
-                              </div>
+                              <PickerField
+                                label="字段有值时不可解批（副表）"
+                                value={draft.NOT_BACK_FIELDS ?? ''}
+                                onPick={() => setFieldPicker({ target: 'notBack' })}
+                                onClear={editing ? (next) => patch((d) => ({ ...d, NOT_BACK_FIELDS: next || null })) : undefined}
+                                deleteMode="token"
+                                actionIcon={<IconListDetails size={16} />}
+                                actionLabel="选择不可解批副表字段"
+                                actionDisabled={!editing || !draft.DETAIL_TABLE}
+                              />
                             </div>
                           </div>
                         )}
@@ -1453,13 +1564,40 @@ export function MenuAdminPage() {
                               <Input label="页签标题" readOnly value={table.TITLE ?? ''} onChange={(value) => patchDetailTable(activeDetailIndex, { TITLE: value || null })} />
                             </div>
                             <div className="col-6">
-                              <Input label="关联列（按主键顺序，; 分隔；留空取同名）" readOnly value={table.FOREIGN_KEY ?? ''} onChange={(value) => patchDetailTable(activeDetailIndex, { FOREIGN_KEY: value || null })} />
+                              <PickerField
+                                label="关联列（按主键顺序，; 分隔；留空取同名）"
+                                value={table.FOREIGN_KEY ?? ''}
+                                onPick={() => setFieldPicker({ target: 'detailForeignKey', detailIndex: activeDetailIndex })}
+                                onClear={editing ? (next) => patchDetailTable(activeDetailIndex, { FOREIGN_KEY: next || null }) : undefined}
+                                deleteMode="token"
+                                actionIcon={<IconListDetails size={16} />}
+                                actionLabel="选择关联列"
+                                actionDisabled={!editing}
+                              />
                             </div>
                             <div className="col-6">
-                              <Input label="新增明细时必需字段" readOnly value={table.DETAIL_NO_FIELDS ?? ''} onChange={(value) => patchDetailTable(activeDetailIndex, { DETAIL_NO_FIELDS: value || null })} />
+                              <PickerField
+                                label="新增明细时必需字段"
+                                value={table.DETAIL_NO_FIELDS ?? ''}
+                                onPick={() => setFieldPicker({ target: 'detailNoFields', detailIndex: activeDetailIndex })}
+                                onClear={editing ? (next) => patchDetailTable(activeDetailIndex, { DETAIL_NO_FIELDS: next || null }) : undefined}
+                                deleteMode="token"
+                                actionIcon={<IconListDetails size={16} />}
+                                actionLabel="选择新增明细必需字段"
+                                actionDisabled={!editing || !draft.MASTER_TABLE}
+                              />
                             </div>
                             <div className="col-6">
-                              <Input label="不可解批字段（副表）" readOnly value={table.NOT_BACK_FIELDS ?? ''} onChange={(value) => patchDetailTable(activeDetailIndex, { NOT_BACK_FIELDS: value || null })} />
+                              <PickerField
+                                label="不可解批字段（副表）"
+                                value={table.NOT_BACK_FIELDS ?? ''}
+                                onPick={() => setFieldPicker({ target: 'detailNotBack', detailIndex: activeDetailIndex })}
+                                onClear={editing ? (next) => patchDetailTable(activeDetailIndex, { NOT_BACK_FIELDS: next || null }) : undefined}
+                                deleteMode="token"
+                                actionIcon={<IconListDetails size={16} />}
+                                actionLabel="选择不可解批副表字段"
+                                actionDisabled={!editing}
+                              />
                             </div>
                           </div>
                           <div className="d-flex flex-wrap gap-3 mt-2">
@@ -1600,21 +1738,22 @@ export function MenuAdminPage() {
       )}
       <MenuFieldPicker
         open={fieldPicker !== null}
-        title={fieldPicker?.target === 'sortFields' ? '选择排序字段（可升/降序）' : '选择字段'}
-        table={fieldPicker === null
-          ? null
-          : fieldPicker.target === 'sortFields' || fieldPicker.target === 'notBackM'
-            ? draft?.MASTER_TABLE ?? null
-            : draft?.DETAIL_TABLE ?? null}
+        title={fieldPickerTitle}
+        table={fieldPickerTable}
         mode={fieldPicker?.target === 'sortFields' ? 'sort' : 'multi'}
-        value={fieldPicker === null || draft === null
-          ? ''
-          : draft[fieldPicker.target === 'sortFields' ? 'SORT_FIELDS' : fieldPicker.target === 'detailNoFields' ? 'DETAIL_NO_FIELDS' : fieldPicker.target === 'notBackM' ? 'NOT_BACK_FIELDS_M' : 'NOT_BACK_FIELDS'] ?? ''}
+        value={fieldPickerValue}
         onSave={(value) => {
-          if (fieldPicker) {
-            const key = fieldPicker.target === 'sortFields' ? 'SORT_FIELDS' : fieldPicker.target === 'detailNoFields' ? 'DETAIL_NO_FIELDS' : fieldPicker.target === 'notBackM' ? 'NOT_BACK_FIELDS_M' : 'NOT_BACK_FIELDS'
-            patch((d) => ({ ...d, [key]: value || null }))
+          if (!fieldPicker) return
+          if (fieldPicker.detailIndex != null) {
+            if (fieldPicker.target === 'detailForeignKey') patchDetailTable(fieldPicker.detailIndex, { FOREIGN_KEY: value || null })
+            else if (fieldPicker.target === 'detailNoFields') patchDetailTable(fieldPicker.detailIndex, { DETAIL_NO_FIELDS: value || null })
+            else if (fieldPicker.target === 'detailNotBack') patchDetailTable(fieldPicker.detailIndex, { NOT_BACK_FIELDS: value || null })
+            return
           }
+          if (fieldPicker.target === 'sortFields') patch((d) => ({ ...d, SORT_FIELDS: value || null }))
+          else if (fieldPicker.target === 'detailNoFields') patch((d) => ({ ...d, DETAIL_NO_FIELDS: value || null }))
+          else if (fieldPicker.target === 'notBackM') patch((d) => ({ ...d, NOT_BACK_FIELDS_M: value || null }))
+          else if (fieldPicker.target === 'notBack') patch((d) => ({ ...d, NOT_BACK_FIELDS: value || null }))
         }}
         onClose={() => setFieldPicker(null)}
       />

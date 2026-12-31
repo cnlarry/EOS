@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { IconPlayerPlay, IconSearch } from '@tabler/icons-react'
 import { Button } from '../../components/ui/Button'
 import { Modal } from '../../components/ui/Modal'
+import { ErpPickerInput } from '../../components/common/ErpPickerInput'
 import { useToast } from '../../components/ui/toastContext'
 import { UnifiedChooser } from '../../components/common/UnifiedChooser'
 import { describeApiError } from '../../lib/errors'
@@ -125,16 +126,15 @@ export function EffectSimulationPanel({
         </div>
         <div className="col-6">
           <label className="form-label small mb-1" htmlFor="effect-simulation-record">单据</label>
-          <div className="d-flex gap-1">
-            <input
-              id="effect-simulation-record"
-              className="form-control form-control-sm"
-              value={recordText}
-              readOnly
-              placeholder="点右侧「选择单据」挑一张真实单据…"
-            />
-            <Button size="sm" icon={<IconSearch size={16} />} onClick={() => setChooserOpen(true)}>选择单据</Button>
-          </div>
+          <ErpPickerInput
+            id="effect-simulation-record"
+            value={recordText}
+            placeholder="点击右侧按钮选择单据…"
+            onPick={() => setChooserOpen(true)}
+            onClear={() => { setRecordKey(null); setRecordText(''); reset() }}
+            actionIcon={<IconSearch size={16} />}
+            actionLabel="选择单据"
+          />
         </div>
         <div className="col-3">
           <Button
