@@ -90,19 +90,23 @@ export function serializeReturnRows(rows: ReturnRowDraft[]): string {
   return items.length > 0 ? JSON.stringify(items) : ''
 }
 
-/** 回填字段类型兼容（来源列 vs 目标字段）：完全同名或同族互通，避免保存类型异常。 */
+/** 回填字段类型兼容（来源列 vs 目标字段）：同族互通（抽象类型与旧物理类型统一按族判定）。 */
 export function isTypeCompatible(sourceType: string, targetType: string): boolean {
   const normalize = (type: string) => type.trim().toLowerCase()
   const s = normalize(sourceType)
   const t = normalize(targetType)
   if (s === t) return true
-  const charFamily = new Set(['char', 'varchar', 'nchar', 'nvarchar', 'text', 'ntext', 'idcard', 'url', 'email', 'phoneno', 'zipcode', 'string'])
-  const numericFamily = new Set(['int', 'bigint', 'smallint', 'tinyint', 'decimal', 'numeric', 'float', 'real', 'money', 'smallmoney', 'integer'])
+  const charFamily = new Set(['char', 'varchar', 'nchar', 'nvarchar', 'text', 'ntext', 'idcard', 'url', 'email', 'phoneno', 'zipcode', 'string', 'long_text'])
+  const numericFamily = new Set(['int', 'bigint', 'smallint', 'tinyint', 'decimal', 'numeric', 'float', 'real', 'money', 'smallmoney', 'integer', 'amount', 'price', 'qty', 'rate', 'percent'])
   const dateFamily = new Set(['date', 'datetime', 'datetime2', 'datetimeoffset', 'smalldatetime', 'time'])
   const binaryFamily = new Set(['binary', 'varbinary', 'image'])
+  const boolFamily = new Set(['bit', 'boolean'])
+  const guidFamily = new Set(['uniqueidentifier', 'guid'])
   if (charFamily.has(s) && charFamily.has(t)) return true
   if (numericFamily.has(s) && numericFamily.has(t)) return true
   if (dateFamily.has(s) && dateFamily.has(t)) return true
   if (binaryFamily.has(s) && binaryFamily.has(t)) return true
+  if (boolFamily.has(s) && boolFamily.has(t)) return true
+  if (guidFamily.has(s) && guidFamily.has(t)) return true
   return false
 }

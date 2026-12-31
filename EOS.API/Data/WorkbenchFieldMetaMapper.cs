@@ -80,7 +80,8 @@ public sealed class WorkbenchFieldMetaMapper(
             input.BrowseUrl,input.BrowseModuleId,input.OnlyChoose,input.ChooseMultiple,input.ChoosePage,
             input.Choosers.Select(MapChooser).ToArray(),metadata.IsVirtual,metadata.VirtualExpression,input.CanCopy,
             metadata.IsAutoIncrement,metadata.ConvertFunction,metadata.LastUpdatedBy,metadata.LastUpdatedAt,
-            input.Options,input.Help,input.Placeholder,input.MinValue,input.MaxValue,input.VerifyMessage,input.RegexMessage);
+            input.Options,input.Help,input.Placeholder,input.MinValue,input.MaxValue,input.VerifyMessage,input.RegexMessage,
+            metadata.PhysicalType);
     }
 
     private static FieldChooserSource MapChooser(FieldAdminChooser source)=>
@@ -350,7 +351,7 @@ public sealed class WorkbenchFieldMetaMapper(
         if(virtualColumns.Count==0)return columns;
         var fields=new List<WorkbenchField>();
         var effectiveSql =
-            "SELECT LTRIM(RTRIM(f.F_ID)),COALESCE(NULLIF(NULLIF(NULLIF(LTRIM(RTRIM(f.F_DESC)),''),'NULL'),'&nbsp;'),f.F_ID),COALESCE(f.F_TYPE,'nvarchar')," +
+            "SELECT LTRIM(RTRIM(f.F_ID)),COALESCE(NULLIF(NULLIF(NULLIF(LTRIM(RTRIM(f.F_DESC)),''),'NULL'),'&nbsp;'),f.F_ID),COALESCE(f.F_TYPE,'TEXT')," +
             FieldDisplayRelation.EffectiveExpressionSql +
             " FROM dbo.FIELDS f WITH (NOLOCK) " + FieldDisplayRelation.OuterApplySql +
             " WHERE f.T_ID=@Table AND COALESCE(f.IS_VISIBLE,1)=1 AND COALESCE(f.IS_VIRTUAL,0)=1";

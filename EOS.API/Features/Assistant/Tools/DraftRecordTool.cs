@@ -269,8 +269,7 @@ public sealed class DraftRecordTool(
     {
         warning = string.Empty;
         if (string.IsNullOrEmpty(value)) return true;
-        var dataType = field.DataType.ToLowerInvariant();
-        if (dataType is "decimal" or "numeric" or "float" or "money" || dataType.Contains("int"))
+        if (FieldTypeCatalog.IsNumeric(field.DataType))
         {
             if (!decimal.TryParse(value, out _))
             {
@@ -278,7 +277,7 @@ public sealed class DraftRecordTool(
                 return false;
             }
         }
-        else if (dataType.Contains("date"))
+        else if (FieldTypeCatalog.IsDateOrTime(field.DataType))
         {
             if (!DateTime.TryParse(value, out _))
             {

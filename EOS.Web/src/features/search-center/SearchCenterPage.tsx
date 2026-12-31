@@ -25,7 +25,9 @@ import {
 } from './searchCenterState'
 
 interface SearchableModule { moduleId: number; title: string; masterTable: string; detailTable: string | null; searchMaster: boolean; searchDetail: boolean }
-interface SearchField { key: string; label: string; dataType: string; width?: number; align?: string | null; headerAlign?: string | null; displayFormat?: string | null; numericRole?: string | null }
+import { isBooleanFieldType } from '../../lib/fieldTypes'
+
+interface SearchField { key: string; label: string; dataType: string; physicalDataType?: string | null; width?: number; align?: string | null; headerAlign?: string | null; displayFormat?: string | null; numericRole?: string | null }
 interface SearchDefinition { moduleId: number; title: string; table: string; fields: SearchField[]; columns: SearchField[]; pkOrder: string[]; masterPkOrder: string[] }
 interface SearchResult { items: Record<string, unknown>[]; total: number; page: number; pageSize: number }
 /** 统一工作台的列配置（个人 current / 系统 defaults）：查询中心的列顺序与显隐沿用同一份。 */
@@ -200,12 +202,12 @@ export function SearchCenterPage() {
             cellClassName: alignClass(column.align, column.dataType),
             minWidth: column.width || undefined,
             dataType: column.dataType,
-            truncate: (column.dataType ?? '').toLowerCase() !== 'bit',
+            truncate: !isBooleanFieldType(column.dataType),
             title: ({ value }) => format(value) || undefined,
             copyText: ({ value }) => format(value) || '—',
           },
           cell: (info) => {
-            if ((column.dataType ?? '').toLowerCase() === 'bit') {
+            if (isBooleanFieldType(column.dataType)) {
               return <input type="checkbox" className="form-check-input" checked={Boolean(info.getValue())} disabled aria-label={column.label} />
             }
             return format(info.getValue()) || '—'

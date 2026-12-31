@@ -18,6 +18,7 @@ import type { RowData as CoreRowData } from '@tanstack/react-table'
 import { Fragment, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ClipboardEvent, type KeyboardEvent, type MouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { ErpDataTable } from './ErpDataTable'
+import { isBooleanFieldType, isDecimalFamilyFieldType } from '../../lib/fieldTypes'
 import { ErpColumnFilter } from './ErpColumnFilter'
 import { emptyQueryCondition, type QueryCondition } from './queryCondition'
 import { gridToTsv, parseClipboardGrid, rowsToTsv, writeClipboard } from './tableClipboard'
@@ -66,10 +67,8 @@ export function chunkVirtualWindow(start: number, end: number, total: number, ch
  * 整型不在内——编号、项次、年月一类标识也常是整型，右对齐反而不像编号；
  * 与 fieldFormat 的默认口径一致（整型不分组即"标识"）。
  */
-const MEASURE_DATA_TYPES = new Set(['decimal', 'numeric', 'money', 'smallmoney', 'float', 'real', 'double'])
-
 function defaultNumericAlign(dataType: string | undefined): string | undefined {
-  return dataType && MEASURE_DATA_TYPES.has(dataType.toLowerCase()) ? 'text-end' : undefined
+  return dataType && isDecimalFamilyFieldType(dataType) ? 'text-end' : undefined
 }
 
 /** 列头拖到可视区边缘多宽内开始自动横向滚动，以及每帧最多滚多少像素 */
@@ -1354,7 +1353,7 @@ export function ErpTable<TData>({
 
   const cellColumn = cellMenu ? table.getColumn(cellMenu.columnId) : null
   const cellMeta = cellColumn?.columnDef.meta
-  const isBit = cellMeta?.dataType === 'bit'
+  const isBit = isBooleanFieldType(cellMeta?.dataType)
   const cellRowValue = cellMenu ? table.getRow(cellMenu.rowId)?.getValue(cellMenu.columnId) : undefined
   const filterValue = isBit ? (cellRowValue ? '1' : '0') : (cellMenu?.text ?? '')
   const showFilterMenu = Boolean(cellMenu && cellMeta?.filterable && onColumnFilterChange && (cellMenu.text || isBit))

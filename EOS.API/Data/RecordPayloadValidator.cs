@@ -23,11 +23,12 @@ internal static class RecordPayloadValidator
     /// 长度校验只适用于字符类型。datetime/numeric 等类型的 sys.columns.max_length 是字节数
     /// （如 datetime=8、numeric(18,2)=9），不能当作字符上限，否则 ISO 日期/较长数值会被误拒。
     /// </summary>
-    private static bool IsTextType(string dataType)
-    {
-        var type = dataType.Trim().ToLowerInvariant();
-        return type is "char" or "nchar" or "varchar" or "nvarchar" or "text" or "ntext";
-    }
+    private static bool IsTextType(string dataType) => FieldTypeCatalog.IsText(dataType);
+
+    private static string EffectivePhysicalType(FormFieldDefinition field) =>
+        string.IsNullOrWhiteSpace(field.PhysicalDataType)
+            ? string.Empty
+            : field.PhysicalDataType.Trim().ToLowerInvariant();
 
     public static bool IsAuditColumn(string field) => AuditColumns.Contains(field);
 
@@ -91,8 +92,12 @@ internal static class RecordPayloadValidator
         {
             return null;
         }
-        var type = field.DataType.Trim().ToLowerInvariant();
-        if (!type.Contains("decimal") && !type.Contains("numeric"))
+        // 抽象类型决定“是不是数值字段”，物理类型决定“有没有精度语义”（float/real 无精度）。
+        if (!FieldTypeCatalog.IsNumeric(field.DataType))
+        {
+            return null;
+        }
+        if (FieldTypeCatalog.IsPhysicalFloat(EffectivePhysicalType(field)))
         {
             return null;
         }
@@ -143,16 +148,10 @@ internal static class RecordPayloadValidator
     private static string RegexFailureMessage(FormFieldDefinition field) =>
         string.IsNullOrWhiteSpace(field.RegexMessage) ? "内容不符合格式要求。" : field.RegexMessage.Trim();
 
-    private static bool IsNumericRangeType(string type) =>
-        type.Contains("int", StringComparison.Ordinal)
-        || type.Contains("decimal", StringComparison.Ordinal)
-        || type.Contains("numeric", StringComparison.Ordinal)
-        || type.Contains("money", StringComparison.Ordinal)
-        || type.Contains("float", StringComparison.Ordinal)
-        || type.Contains("real", StringComparison.Ordinal);
+    private static bool IsNumericRangeType(string type) => FieldTypeCatalog.IsNumeric(type);
 
-    private static bool IsDateRangeType(string type) =>
-        type is "date" or "datetime" or "datetime2" or "smalldatetime";
+    private static bool IsDateRangeType(string type)
+        => FieldTypeCatalog.Normalize(type) is FieldTypeCatalog.Date or FieldTypeCatalog.DateTimeType;
 
     /// <summary>
     /// 录入期区间（FIELDS.MIN_VALUE / MAX_VALUE）：边界按不变文化解析，解析不了按"未配置"容错——
@@ -169,7 +168,8 @@ internal static class RecordPayloadValidator
         {
             var numericText = Convert.ToString(value, CultureInfo.InvariantCulture);
             if (string.IsNullOrWhiteSpace(numericText)) return null;
-            if (type.Contains("float", StringComparison.Ordinal) || type.Contains("real", StringComparison.Ordinal))
+            if (type.Contains("float", StringComparison.Ordinal) || type.Contains("real", StringComparison.Ordinal)
+                || FieldTypeCatalog.IsPhysicalFloat(EffectivePhysicalType(field)))
             {
                 if (!double.TryParse(numericText, NumberStyles.Float, CultureInfo.InvariantCulture, out var number)) return null;
                 if (hasMin && double.TryParse(field.MinValue!.Trim(), NumberStyles.Float | NumberStyles.AllowThousands, CultureInfo.InvariantCulture, out var lower)
@@ -203,15 +203,17 @@ internal static class RecordPayloadValidator
         return null;
     }
 
-    private static bool IsAmountField(FormFieldDefinition field) =>
-        string.Equals(field.NumericRole, "AMOUNT", StringComparison.OrdinalIgnoreCase)
-        || field.Key.Contains("AMOUNT", StringComparison.OrdinalIgnoreCase)
-        || field.Key.Contains("TAX_SUM", StringComparison.OrdinalIgnoreCase)
-        || field.Key.EndsWith("_SUM", StringComparison.OrdinalIgnoreCase);
+    private static bool IsAmountField(FormFieldDefinition field)
+        => FieldTypeCatalog.Resolve(field.DataType, field.NumericRole) == FieldTypeCatalog.Amount
+        || string.Equals(field.NumericRole, "AMOUNT", StringComparison.OrdinalIgnoreCase)
+        || (FieldTypeCatalog.Normalize(field.DataType) == FieldTypeCatalog.Decimal
+            && (field.Key.Contains("AMOUNT", StringComparison.OrdinalIgnoreCase)
+                || field.Key.EndsWith("_SUM", StringComparison.OrdinalIgnoreCase)));
 
-    /// <summary>数量类字段：只看语义登记，不回退列名——数量列名太杂，猜错会把单价当成数量。</summary>
+    /// <summary>数量类字段：只看类型/语义登记，不回退列名——数量列名太杂，猜错会把单价当成数量。</summary>
     private static bool IsQuantityField(FormFieldDefinition field) =>
-        string.Equals(field.NumericRole, "QTY", StringComparison.OrdinalIgnoreCase);
+        FieldTypeCatalog.Resolve(field.DataType, field.NumericRole) == FieldTypeCatalog.Qty
+        || string.Equals(field.NumericRole, "QTY", StringComparison.OrdinalIgnoreCase);
 
     public static ValidationResult ValidateSubmitted(
         IReadOnlyList<FormFieldDefinition> fields,
@@ -261,7 +263,7 @@ internal static class RecordPayloadValidator
                 errors.Add(new FieldError(key, "内容不在下拉选项范围内。", "INVALID_OPTION"));
                 continue;
             }
-            if (!TryConvert(field.DataType, trimmed, out var value))
+            if (!TryConvert(field, trimmed, out var value))
             {
                 errors.Add(new FieldError(key, "数值格式不正确。", "INVALID_VALUE"));
                 continue;
@@ -295,7 +297,7 @@ internal static class RecordPayloadValidator
     public static bool IsTodayDefault(string dataType, string? defaultValue)
         => !string.IsNullOrWhiteSpace(defaultValue)
            && defaultValue.Trim().Equals("D", StringComparison.OrdinalIgnoreCase)
-           && dataType.Contains("date", StringComparison.OrdinalIgnoreCase);
+           && FieldTypeCatalog.Normalize(dataType) is FieldTypeCatalog.Date or FieldTypeCatalog.DateTimeType;
 
     public static void ApplyDefaults(IReadOnlyList<FormFieldDefinition> fields, IDictionary<string, object?> values)
     {
@@ -308,7 +310,7 @@ internal static class RecordPayloadValidator
                 values[field.Key] = DateTime.Today;
                 continue;
             }
-            if (TryConvert(field.DataType, field.DefaultValue, out var value)) values[field.Key] = value;
+            if (TryConvert(field, field.DefaultValue, out var value)) values[field.Key] = value;
         }
     }
 
@@ -367,7 +369,7 @@ internal static class RecordPayloadValidator
             if (field.IsVirtual || field.ServerFilled) continue;
             var present = values.TryGetValue(field.Key, out var value);
             // 勾选/布尔字段永远有值（true/false），不适用"必填"语义
-            var isBoolean = field.DataType.Contains("bit", StringComparison.OrdinalIgnoreCase);
+            var isBoolean = FieldTypeCatalog.IsBoolean(field.DataType);
             if (field.IsRequired && !isBoolean)
             {
                 if (!present || value is null || value is string text && string.IsNullOrWhiteSpace(text))
@@ -417,7 +419,7 @@ internal static class RecordPayloadValidator
             if (submittedSerials is null || index >= submittedSerials.Count) continue;
             if (!int.TryParse(submittedSerials[index]?.Trim(), out var remembered) || remembered <= 0) continue;
             if (!used.Add(remembered)) continue;
-            if (TryConvert(serialField.DataType, remembered.ToString(CultureInfo.InvariantCulture), out var value))
+            if (TryConvert(serialField, remembered.ToString(CultureInfo.InvariantCulture), out var value))
             {
                 rows[index][serialField.Key] = value;
                 assigned[index] = true;
@@ -429,7 +431,7 @@ internal static class RecordPayloadValidator
         for (var index = 0; index < rows.Count; index++)
         {
             if (assigned[index]) continue;
-            if (TryConvert(serialField.DataType, next.ToString(CultureInfo.InvariantCulture), out var value))
+            if (TryConvert(serialField, next.ToString(CultureInfo.InvariantCulture), out var value))
                 rows[index][serialField.Key] = value;
             used.Add(next);
             next++;
@@ -452,6 +454,126 @@ internal static class RecordPayloadValidator
         return builder.ToString().Replace(",", string.Empty);
     }
 
+    /// <summary>
+    /// 按字段的物理类型转换值（ADR-049：值转换一律按物理类型）；物理类型缺失时
+    /// 按抽象类型走等价转换规则（虚拟字段 / 旧测试夹具）。
+    /// </summary>
+    public static bool TryConvert(FormFieldDefinition field, string? raw, out object? value)
+    {
+        value = null;
+        if (string.IsNullOrWhiteSpace(raw)) return true;
+        var physical = field.PhysicalDataType?.Trim();
+        if (!string.IsNullOrWhiteSpace(physical))
+            return TryConvertPhysical(physical, raw, out value);
+        return TryConvert(field.DataType, raw, out value);
+    }
+
+    private static bool TryConvertPhysical(string physicalType, string raw, out object? value)
+    {
+        value = null;
+        var type = physicalType.Trim().ToLowerInvariant();
+        try
+        {
+            var text = raw.Trim();
+            if (type == "bit")
+            {
+                value = text.Equals("true", StringComparison.OrdinalIgnoreCase)
+                    || text.Equals("1", StringComparison.Ordinal)
+                    || text.Equals("是", StringComparison.Ordinal);
+            }
+            else if (type is "datetime" or "datetime2" or "smalldatetime" or "datetimeoffset"
+                     or "date" or "time")
+            {
+                value = DateTime.Parse(text, CultureInfo.InvariantCulture);
+            }
+            else if (type == "bigint")
+            {
+                value = long.Parse(NormalizeNumericText(text), CultureInfo.InvariantCulture);
+            }
+            else if (type is "int" or "smallint" or "tinyint")
+            {
+                var parsed = long.Parse(NormalizeNumericText(text), CultureInfo.InvariantCulture);
+                var (min, max) = type switch
+                {
+                    "tinyint" => (0L, 255L),
+                    "smallint" => ((long)short.MinValue, (long)short.MaxValue),
+                    _ => ((long)int.MinValue, (long)int.MaxValue),
+                };
+                if (parsed < min || parsed > max) return false;
+                value = (int)parsed;
+            }
+            else if (type is "float" or "real")
+            {
+                value = double.Parse(NormalizeNumericText(text), CultureInfo.InvariantCulture);
+            }
+            else if (type is "decimal" or "numeric" or "money" or "smallmoney")
+            {
+                value = decimal.Parse(NormalizeNumericText(text), NumberStyles.Number, CultureInfo.InvariantCulture);
+            }
+            else if (type == "uniqueidentifier")
+            {
+                if (!System.Guid.TryParse(text, out _)) return false;
+                value = text;
+            }
+            else
+            {
+                value = raw;
+            }
+            return true;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    private static bool TryConvertAbstract(string abstractType, string raw, out object? value)
+    {
+        value = null;
+        var type = FieldTypeCatalog.Normalize(abstractType);
+        try
+        {
+            var text = raw.Trim();
+            switch (type)
+            {
+                case FieldTypeCatalog.Boolean:
+                    value = text.Equals("true", StringComparison.OrdinalIgnoreCase)
+                        || text.Equals("1", StringComparison.Ordinal)
+                        || text.Equals("是", StringComparison.Ordinal);
+                    return true;
+                case FieldTypeCatalog.Date:
+                case FieldTypeCatalog.DateTimeType:
+                case FieldTypeCatalog.Time:
+                    value = DateTime.Parse(text, CultureInfo.InvariantCulture);
+                    return true;
+                case FieldTypeCatalog.Integer:
+                    var integer = long.Parse(NormalizeNumericText(text), CultureInfo.InvariantCulture);
+                    value = integer is >= int.MinValue and <= int.MaxValue ? (int)integer : integer;
+                    return true;
+                case FieldTypeCatalog.Decimal:
+                case FieldTypeCatalog.Amount:
+                case FieldTypeCatalog.Price:
+                case FieldTypeCatalog.Qty:
+                case FieldTypeCatalog.Rate:
+                case FieldTypeCatalog.Percent:
+                    value = decimal.Parse(NormalizeNumericText(text), NumberStyles.Number, CultureInfo.InvariantCulture);
+                    return true;
+                case FieldTypeCatalog.Guid:
+                    if (!System.Guid.TryParse(text, out _)) return false;
+                    value = text;
+                    return true;
+                default:
+                    value = raw;
+                    return true;
+            }
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    /// <summary>按类型名转换（兼容旧调用点与测试：抽象类型走统一规则，物理类型沿用历史分支）。</summary>
     public static bool TryConvert(string dataType, string? raw, out object? value)
     {
         value = null;
@@ -460,6 +582,8 @@ internal static class RecordPayloadValidator
             value = null;
             return true;
         }
+        if (FieldTypeCatalog.IsAbstract(dataType))
+            return TryConvertAbstract(FieldTypeCatalog.Normalize(dataType), raw, out value);
         var type = dataType.ToLowerInvariant();
         try
         {

@@ -66,6 +66,8 @@ export interface FormFieldDefinition {
   /** 复合格自定义标题（同组主字段行承载；空值回退主字段标签）。 */
   cellTitle?: string | null
   dataType: string
+  /** 物理列类型（sys.columns，ADR-049）：仅作物理亲和性提示与值转换兜底；虚拟字段为空。 */
+  physicalDataType?: string | null
   displayLength: number
   displayFormat: string | null
   isRequired: boolean

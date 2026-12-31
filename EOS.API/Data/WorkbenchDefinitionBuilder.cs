@@ -457,7 +457,8 @@ public sealed class WorkbenchDefinitionBuilder(
                     Choosers: [], IsPrimaryKey: true, IsAutoIncrement: pkRow.IsAutoIncrement, IsVirtual: pkRow.IsVirtual,
                     IsCost: pkRow.IsCost, IsSecrecy: pkRow.IsSecrecy, ServerFilled: true, pkRow.MaxLength,
                     Options: FormFieldSelector.ParseOptions(pkRow.Options), DisplayOnly: false,
-                    Precision: pkRow.TypePrecision, Scale: pkRow.TypeScale, NumericRole: pkRow.NumericRole));
+                    Precision: pkRow.TypePrecision, Scale: pkRow.TypeScale, NumericRole: pkRow.NumericRole,
+                    PhysicalDataType: pkRow.PhysicalDataType));
             }
             if (missingPk.Count > 0) tableDetailFields = tableDetailFields.Concat(missingPk).ToList();
             tableDetailFields = FormLayoutDerivation.ApplyDetailCellLayout(tableDetailFields, definition.FormLayout, detailTable.TableId, isFirstDetailTable);
@@ -587,7 +588,7 @@ public sealed class WorkbenchDefinitionBuilder(
                 continue;
             }
             if (string.IsNullOrEmpty(field.DefaultValue)
-                && field.DataType.Contains("date",StringComparison.OrdinalIgnoreCase))
+                && FieldTypeCatalog.Normalize(field.DataType) is FieldTypeCatalog.Date or FieldTypeCatalog.DateTimeType)
                 defaults[field.Key] = today;
         }
         // 复合格主字段带默认值时，同格的从字段（名称类）必须一起出现，否则新增态只有一个代号。
@@ -699,7 +700,7 @@ public sealed class WorkbenchDefinitionBuilder(
     {
         const string sql="""
             SELECT LTRIM(RTRIM(f.F_ID)) AS F_ID,COALESCE(NULLIF(NULLIF(NULLIF(LTRIM(RTRIM(f.F_DESC)),''),'NULL'),'&nbsp;'),LTRIM(RTRIM(f.F_ID))) AS F_DESC,
-                   COALESCE(NULLIF(LTRIM(RTRIM(f.F_TYPE)),''),'nvarchar') AS F_TYPE,COALESCE(f.DISPLAY_LENGTH,100) AS DISPLAY_LENGTH,
+                   COALESCE(NULLIF(LTRIM(RTRIM(f.F_TYPE)),''),'TEXT') AS F_TYPE,COALESCE(f.DISPLAY_LENGTH,100) AS DISPLAY_LENGTH,
                    f.DISPLAY_FORMAT,CAST(COALESCE(f.IS_VERIFY,0) AS bit) AS IS_VERIFY,f.VERIFY_INDEX,f.REGEX,f.DFT_VALUE,
                    CAST(COALESCE(f.IS_READONLY,0) AS bit) AS IS_READONLY,CAST(COALESCE(f.IS_VISIBLE,1) AS bit) AS IS_VISIBLE,
                    CAST(COALESCE(f.ONLY_CHOOSE,0) AS bit) AS ONLY_CHOOSE,CAST(COALESCE(f.CHOOSE_MULTI,0) AS bit) AS CHOOSE_MULTI,
@@ -716,7 +717,7 @@ public sealed class WorkbenchDefinitionBuilder(
                    f.FORM_OPTIONS AS FORM_OPTIONS,
                    f.F_HELP AS F_HELP,f.PLACEHOLDER AS PLACEHOLDER,f.MIN_VALUE AS MIN_VALUE,f.MAX_VALUE AS MAX_VALUE,
                    f.VERIFY_MESSAGE AS VERIFY_MESSAGE,f.REGEX_MESSAGE AS REGEX_MESSAGE,
-                   col.TYPE_PRECISION AS TYPE_PRECISION,col.TYPE_SCALE AS TYPE_SCALE,
+                   col.TYPE_PRECISION AS TYPE_PRECISION,col.TYPE_SCALE AS TYPE_SCALE,col.PHYSICAL_TYPE AS PHYSICAL_TYPE,
                    LTRIM(RTRIM(ISNULL(f.NUMERIC_ROLE,''))) AS NUMERIC_ROLE,
                    CAST(CASE WHEN col.COLUMN_NAME IS NULL THEN 0 ELSE 1 END AS bit) AS IS_PHYSICAL
             FROM dbo.FIELDS f WITH (NOLOCK)
@@ -731,6 +732,7 @@ public sealed class WorkbenchDefinitionBuilder(
                ArgumentOutOfRangeException（只接受 0–28），所有金额/数量字段一保存就 400。
                t 只用来判字符类长度语义（user_type_id）。 */
             LEFT JOIN (SELECT c.name AS COLUMN_NAME,c.max_length AS MAX_LENGTH,CAST(c.precision AS int) AS TYPE_PRECISION,CAST(c.scale AS int) AS TYPE_SCALE,
+                        TYPE_NAME(c.user_type_id) AS PHYSICAL_TYPE,
                         CASE WHEN t.user_type_id IN (231,239) THEN 2
                              WHEN t.user_type_id IN (167,175,35,99) THEN 1
                              ELSE 0 END AS CHARACTER_LENGTH_FLAG
@@ -804,7 +806,8 @@ public sealed class WorkbenchDefinitionBuilder(
             reader.GetNullableString("MIN_VALUE"),
             reader.GetNullableString("MAX_VALUE"),
             reader.GetNullableString("VERIFY_MESSAGE"),
-            reader.GetNullableString("REGEX_MESSAGE"));
+            reader.GetNullableString("REGEX_MESSAGE"),
+            reader.GetNullableString("PHYSICAL_TYPE"));
 
     /// <summary>Reads chooser data sources for all fields of the target table (FIELD_DATASOURCE, ordered by SERIAL_NO).</summary>
     private static async Task<Dictionary<string, IReadOnlyList<FormChooserRow>>> ReadChoosersByFieldAsync(
@@ -943,9 +946,9 @@ public sealed class WorkbenchDefinitionBuilder(
               SELECT LTRIM(RTRIM(F_ID)) F_ID,F_IDX,F_WIDTH FROM dbo.SYS_USER_COLUMN WITH (NOLOCK)
               WHERE USER_ID=@UserId AND T_ID=@MasterTable AND T_ID_R=@TargetTable
             ), HasConfig AS (SELECT CASE WHEN EXISTS(SELECT 1 FROM UserFields) THEN 1 ELSE 0 END Value)
-            SELECT f.F_ID,COALESCE(NULLIF(NULLIF(NULLIF(LTRIM(RTRIM(f.F_DESC)),''),'NULL'),'&nbsp;'),LTRIM(RTRIM(f.F_ID))),COALESCE(f.F_TYPE,'nvarchar'),
+            SELECT f.F_ID,COALESCE(NULLIF(NULLIF(NULLIF(LTRIM(RTRIM(f.F_DESC)),''),'NULL'),'&nbsp;'),LTRIM(RTRIM(f.F_ID))),COALESCE(f.F_TYPE,'TEXT'),
                    COALESCE(u.F_WIDTH,f.DISPLAY_LENGTH,100),NULLIF(LTRIM(RTRIM(f.ITEM_ALIGN)),''),CAST(CASE WHEN EXISTS(SELECT 1 FROM sys.indexes i2 JOIN sys.index_columns ic2 ON i2.object_id=ic2.object_id AND i2.index_id=ic2.index_id JOIN sys.columns c2 ON ic2.object_id=c2.object_id AND ic2.column_id=c2.column_id JOIN sys.tables t3 ON i2.object_id=t3.object_id JOIN sys.schemas s3 ON t3.schema_id=s3.schema_id WHERE s3.name=N'dbo' AND t3.name=@TargetTable AND i2.is_primary_key=1 AND c2.name=f.F_ID) THEN 1 ELSE 0 END AS bit),CAST(COALESCE(f.IS_QUERY,1) AS bit),CAST(COALESCE(f.IS_COST,0) AS bit),CAST(COALESCE(f.IS_SECRECY,0) AS bit),COALESCE(NULLIF(f.HEADER_ALIGN,''),'center'),f.DISPLAY_FORMAT,f.BROWSE_URL,f.BROWSE_M_IDX,CAST(COALESCE(f.IS_VIRTUAL,0) AS bit),/*EFFECTIVE_VIRTUAL_EXP*/,f.CONVERT_FUNCTION,
-                   l.CELL_GROUP,CAST(ISNULL(l.CELL_ROLE,0) AS int),l.CELL_TITLE
+                   l.CELL_GROUP,CAST(ISNULL(l.CELL_ROLE,0) AS int),l.CELL_TITLE,TYPE_NAME(pc.user_type_id) AS PHYSICAL_TYPE
             FROM dbo.FIELDS f WITH (NOLOCK) CROSS JOIN HasConfig h LEFT JOIN UserFields u ON u.F_ID=f.F_ID
             /*DISPLAY_RELATION_APPLY*/
             LEFT JOIN (SELECT LTRIM(RTRIM(F_ID)) AS F_ID,LTRIM(RTRIM(ISNULL(CELL_GROUP,''))) AS CELL_GROUP,CELL_ROLE,LTRIM(RTRIM(ISNULL(CELL_TITLE,''))) AS CELL_TITLE
@@ -979,7 +982,7 @@ public sealed class WorkbenchDefinitionBuilder(
         var fields=new List<WorkbenchField>();
         await using(var reader=await command.ExecuteReaderAsync(token))
         {
-            while(await reader.ReadAsync(token)){var key=reader.GetString(0).Trim();if(WorkbenchSql.Identifier.IsMatch(key)&&!deniedFields.Contains(key)&&(canViewCost||!reader.GetBoolean(7))&&(canViewSecrecy||!reader.GetBoolean(8))){var isVirtual=reader.GetBoolean(13);var virtualExpression=reader.IsDBNull(14)?null:reader.GetString(14).Trim();var convertFunction=reader.IsDBNull(15)?null:reader.GetString(15).Trim();fields.Add(new(key,reader.GetString(1).Trim(),reader.GetString(2).Trim(),Math.Clamp(reader.GetInt32(3),40,300),reader.IsDBNull(4)?null:reader.GetString(4).Trim(),reader.GetBoolean(5),true,isVirtual?false:reader.GetBoolean(6),reader.GetString(9),reader.IsDBNull(10)?null:reader.GetString(10),reader.IsDBNull(11)?null:reader.GetString(11),reader.IsDBNull(12)?null:reader.GetInt32(12),isVirtual,virtualExpression,convertFunction,CellGroup:reader.IsDBNull(16)?null:reader.GetString(16).Trim(),CellRole:reader.IsDBNull(17)?0:reader.GetInt32(17),CellTitle:reader.IsDBNull(18)?null:reader.GetString(18).Trim()));}}
+            while(await reader.ReadAsync(token)){var key=reader.GetString(0).Trim();if(WorkbenchSql.Identifier.IsMatch(key)&&!deniedFields.Contains(key)&&(canViewCost||!reader.GetBoolean(7))&&(canViewSecrecy||!reader.GetBoolean(8))){var isVirtual=reader.GetBoolean(13);var virtualExpression=reader.IsDBNull(14)?null:reader.GetString(14).Trim();var convertFunction=reader.IsDBNull(15)?null:reader.GetString(15).Trim();fields.Add(new(key,reader.GetString(1).Trim(),reader.GetString(2).Trim(),Math.Clamp(reader.GetInt32(3),40,300),reader.IsDBNull(4)?null:reader.GetString(4).Trim(),reader.GetBoolean(5),true,isVirtual?false:reader.GetBoolean(6),reader.GetString(9),reader.IsDBNull(10)?null:reader.GetString(10),reader.IsDBNull(11)?null:reader.GetString(11),reader.IsDBNull(12)?null:reader.GetInt32(12),isVirtual,virtualExpression,convertFunction,CellGroup:reader.IsDBNull(16)?null:reader.GetString(16).Trim(),CellRole:reader.IsDBNull(17)?0:reader.GetInt32(17),CellTitle:reader.IsDBNull(18)?null:reader.GetString(18).Trim(),PhysicalDataType:reader.IsDBNull(19)?null:reader.GetString(19).Trim()));}}
         }
         var virtualFields=fields.Where(field=>field.IsVirtual).ToList();
         if(virtualFields.Count>0)

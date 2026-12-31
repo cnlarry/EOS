@@ -31,6 +31,10 @@ interface FieldAdminMetadata {
   lastUpdatedBy: string | null
   lastUpdatedAt: string | null
   isSystemColumn?: boolean
+  isPrimaryKey?: boolean
+  physicalExists?: boolean
+  physicalType?: string | null
+  typeMatches?: boolean | null
 }
 
 interface FieldSummaryItem {
@@ -65,6 +69,10 @@ function adminMetaToFieldMeta(meta: FieldAdminMetadata): FieldMeta {
     lastUpdatedBy: meta.lastUpdatedBy,
     lastUpdatedAt: meta.lastUpdatedAt,
     isSystemColumn: meta.isSystemColumn,
+    isPrimaryKey: meta.isPrimaryKey,
+    physicalExists: meta.physicalExists,
+    physicalType: meta.physicalType,
+    typeMatches: meta.typeMatches,
   }
 }
 

@@ -27,7 +27,7 @@ import { describeApiError } from '../../lib/errors'
 interface ReportOption { label: string; value: string }
 interface ReportSelectSource { table: string; idColumn: string; valueColumn: string }
 interface ReportCondition { serialNo: number; field: string | null; desc: string; type: number; expression: string | null; defaultValue: string | null; parameterName: string | null; options: ReportOption[]; selectSource: ReportSelectSource | null; defaultValueTo: string | null }
-interface ReportColumn { key: string; label: string; dataType: string; displayFormat?: string | null; numericRole?: string | null }
+interface ReportColumn { key: string; label: string; dataType: string; physicalDataType?: string | null; displayFormat?: string | null; numericRole?: string | null }
 interface ReportDefinition { moduleId: number; title: string; masterTable: string; conditions: ReportCondition[]; columns: ReportColumn[]; masterPkOrder: string[]; dataSource: 'table' | 'aggregate'; parameters: ReportParameter[] }
 interface ReportParameter { name: string; dataType: string; maxLength: number; serialNo: number; isTo: boolean; constant: string | null }
 interface ReportQueryResult { items: Record<string, unknown>[]; total: number; page: number; pageSize: number }
@@ -243,6 +243,7 @@ export function ReportViewerPage({
       key: column.key,
       label: column.label,
       dataType: column.dataType,
+      physicalDataType: column.physicalDataType ?? null,
       displayFormat: column.displayFormat ?? null,
       numericRole: column.numericRole ?? null,
     }))

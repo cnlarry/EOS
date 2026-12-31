@@ -164,9 +164,7 @@ public sealed class ReportPdfService(IWebHostEnvironment environment, ILogger<Re
         {
             var value = PdfLayout.FormatValue(row.GetValueOrDefault(column.Key), column.DisplayFormat);
             var cell = table.Cell().Padding(2);
-            if (column.DataType.Contains("float", StringComparison.OrdinalIgnoreCase)
-                || column.DataType.Contains("int", StringComparison.OrdinalIgnoreCase)
-                || column.DataType.Contains("decimal", StringComparison.OrdinalIgnoreCase))
+            if (FieldTypeCatalog.IsNumeric(column.DataType))
                 cell = cell.AlignRight();
             cell.Text(value).FontSize(8);
         }

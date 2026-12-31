@@ -393,6 +393,40 @@ describe('FieldEditorForm', () => {
     expect(screen.getByRole('button', { name: '保存' })).toBeDisabled()
   })
 
+  it('切换字段类型会清理不兼容配置并给出一次性提示', async () => {
+    const { container } = renderForm('edit', {
+      load: vi.fn().mockResolvedValue(meta({
+        dataType: 'TEXT', regex: '^\\d+$', options: 'A=甲', placeholder: '占位', minValue: '1',
+      })),
+      save: vi.fn(),
+    })
+    await waitFor(() => expect(screen.getByDisplayValue('编号')).toBeInTheDocument())
+    fireEvent.click(screen.getByRole('tab', { name: '基本信息' }))
+    const typeSelect = container.querySelectorAll<HTMLSelectElement>('select.form-select')[0]
+    fireEvent.change(typeSelect, { target: { value: 'BOOLEAN' } })
+    const notice = screen.getByRole('status')
+    expect(notice).toHaveTextContent('已切换字段类型为 BOOLEAN')
+    expect(notice).toHaveTextContent('正则表达式/格式提示')
+    expect(notice).toHaveTextContent('下拉选项')
+    expect(notice).toHaveTextContent('最小值/最大值')
+    expect(notice).toHaveTextContent('占位提示')
+    expect(container.querySelector('#field-placeholder')).toBeDisabled()
+    expect(container.querySelector('#field-min-value')).toBeDisabled()
+  })
+
+  it('数值类型禁用正则与下拉选项输入并说明原因', async () => {
+    const { container } = renderForm('edit', {
+      load: vi.fn().mockResolvedValue(meta({ dataType: 'AMOUNT' })),
+      save: vi.fn(),
+    })
+    await waitFor(() => expect(screen.getByDisplayValue('编号')).toBeInTheDocument())
+    fireEvent.click(screen.getByRole('tab', { name: '基本信息' }))
+    expect(screen.getByPlaceholderText('仅文本、长文本或整数字段可配置正则')).toBeDisabled()
+    expect(screen.getByPlaceholderText('仅文本、长文本或整数字段可配置下拉选项')).toBeDisabled()
+    // 数值类型允许区间
+    expect(container.querySelector('#field-min-value')).not.toBeDisabled()
+  })
+
   it('显示主键与类型不一致状态', async () => {
     renderForm('edit', {
       load: vi.fn().mockResolvedValue(meta({ isPrimaryKey: true, physicalExists: true, physicalType: 'float', typeMatches: false })),

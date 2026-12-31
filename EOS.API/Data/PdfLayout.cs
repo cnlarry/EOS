@@ -118,9 +118,7 @@ internal static class PdfLayout
     public static bool IsSubtotalColumn(ReportColumn column, IReadOnlyCollection<string> pkOrder)
     {
         if (pkOrder.Contains(column.Key, StringComparer.OrdinalIgnoreCase)) return false;
-        var type = column.DataType.ToLowerInvariant();
-        var numeric = type.Contains("decimal") || type.Contains("float") || type.Contains("double")
-            || type.Contains("money") || type is "int" or "bigint" or "smallint" or "tinyint";
+        var numeric = FieldTypeCatalog.IsNumeric(column.DataType);
         if (!numeric) return false;
         var key = column.Key.ToUpperInvariant();
         return !key.Contains("NO") && !key.Contains("ID") && !key.Contains("DATE") && !key.Contains("TIME")

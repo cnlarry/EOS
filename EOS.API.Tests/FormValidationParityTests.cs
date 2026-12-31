@@ -20,7 +20,7 @@ public class FormValidationParityTests
     public sealed record ParityOption(string Value, string? Label = null, bool? Disabled = null);
     public sealed record ParityField(string Key, string DataType, int? MaxLength, bool? IsRequired, string? Regex, int? Precision, int? Scale,
         string? MinValue = null, string? MaxValue = null, string? VerifyMessage = null, string? RegexMessage = null,
-        List<ParityOption>? Options = null);
+        List<ParityOption>? Options = null, string? PhysicalDataType = null);
 
     private static string FindFixturePath()
     {
@@ -58,7 +58,8 @@ public class FormValidationParityTests
             Precision: field.Precision, Scale: field.Scale,
             MinValue: field.MinValue, MaxValue: field.MaxValue,
             VerifyMessage: field.VerifyMessage, RegexMessage: field.RegexMessage,
-            Options: field.Options?.Select(option => new FormOptionItem(option.Value, option.Label ?? option.Value, option.Disabled ?? false)).ToArray() ?? []);
+            Options: field.Options?.Select(option => new FormOptionItem(option.Value, option.Label ?? option.Value, option.Disabled ?? false)).ToArray() ?? [],
+            PhysicalDataType: field.PhysicalDataType);
 
     /// <summary>服务端转换值 → 与客户端 canonicalize 输出可比的不变文化串（date 类型仅日期部分）。</summary>
     private static string Serialize(object? value, string dataType) => value switch

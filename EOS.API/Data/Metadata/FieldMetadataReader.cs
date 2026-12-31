@@ -31,7 +31,9 @@ internal static class FieldMetadataReader
         bool IsCost,
         bool IsSecrecy,
         bool IsVisible,
-        bool IsVirtual);
+        bool IsVirtual,
+        /// <summary>物理列类型（sys.columns，ADR-049）；无物理列时为空。</summary>
+        string? PhysicalDataType = null);
 
     /// <summary>
     /// 读取口径。默认值取"最宽"：不过滤可见性/虚拟/物理（调用方按需开），
@@ -71,11 +73,15 @@ internal static class FieldMetadataReader
             : "ORDER BY F_ID";
         var sql = $"""
             SELECT LTRIM(RTRIM(F_ID)),COALESCE(NULLIF(LTRIM(RTRIM(F_DESC)),''),LTRIM(RTRIM(F_ID))),
-                   COALESCE(NULLIF(LTRIM(RTRIM(F_TYPE)),''),'nvarchar'),COALESCE(DISPLAY_LENGTH,0),
+                   COALESCE(NULLIF(LTRIM(RTRIM(F_TYPE)),''),'TEXT'),COALESCE(DISPLAY_LENGTH,0),
                    LTRIM(RTRIM(ISNULL(ITEM_ALIGN,''))),LTRIM(RTRIM(ISNULL(HEADER_ALIGN,''))),
                    LTRIM(RTRIM(ISNULL(DISPLAY_FORMAT,''))),LTRIM(RTRIM(ISNULL(NUMERIC_ROLE,''))),
                    CAST(COALESCE(IS_COST,0) AS bit),CAST(COALESCE(IS_SECRECY,0) AS bit),
-                   CAST(COALESCE(IS_VISIBLE,1) AS bit),CAST(COALESCE(IS_VIRTUAL,0) AS bit)
+                   CAST(COALESCE(IS_VISIBLE,1) AS bit),CAST(COALESCE(IS_VIRTUAL,0) AS bit),
+                   (SELECT TYPE_NAME(pc.user_type_id) FROM sys.columns pc
+                      JOIN sys.objects po ON po.object_id=pc.object_id AND po.type IN ('U','V')
+                      JOIN sys.schemas ps ON ps.schema_id=po.schema_id AND ps.name=N'dbo'
+                     WHERE po.name=@Table AND pc.name=LTRIM(RTRIM(F_ID))) AS PHYSICAL_TYPE
             FROM dbo.FIELDS WITH (NOLOCK)
             WHERE LTRIM(RTRIM(T_ID))=@Table
             {order};
@@ -110,6 +116,7 @@ internal static class FieldMetadataReader
             var headerAlign = reader.GetString(5);
             var displayFormat = reader.GetString(6);
             var numericRole = reader.GetString(7);
+            var physicalType = reader.IsDBNull(12) ? null : reader.GetString(12).Trim();
             result.Add(new FieldMetadata(
                 key,
                 reader.GetString(1),
@@ -122,7 +129,8 @@ internal static class FieldMetadataReader
                 isCost,
                 isSecrecy,
                 isVisible,
-                isVirtual));
+                isVirtual,
+                string.IsNullOrWhiteSpace(physicalType) ? null : physicalType));
         }
         return result;
     }

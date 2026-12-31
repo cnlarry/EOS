@@ -745,7 +745,7 @@ public sealed class FormLayoutRepository(
             layout.Add(new FormLayoutDesignRow(
                 row.Key,
                 field?.Label ?? row.Key,
-                field?.DataType ?? "nvarchar",
+                field?.DataType ?? "TEXT",
                 row.TabNo,
                 row.OrderNo,
                 row.Span,

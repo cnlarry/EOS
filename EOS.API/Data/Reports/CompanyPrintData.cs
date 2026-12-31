@@ -36,7 +36,7 @@ public static class CompanyPrintData
         const string sql = """
             SELECT LTRIM(RTRIM(f.F_ID)),
                    COALESCE(NULLIF(LTRIM(RTRIM(f.F_DESC)),''), LTRIM(RTRIM(f.F_ID))),
-                   LTRIM(RTRIM(ISNULL(f.F_TYPE,'nvarchar')))
+                   LTRIM(RTRIM(ISNULL(f.F_TYPE,'TEXT')))
             FROM dbo.FIELDS f
             WHERE f.T_ID=@Table AND COALESCE(f.IS_VISIBLE,1)=1 AND COALESCE(f.IS_VIRTUAL,0)=0
             ORDER BY COALESCE(f.VERIFY_INDEX,999), f.F_ID;

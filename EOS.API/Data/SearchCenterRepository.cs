@@ -101,7 +101,8 @@ public sealed class SearchCenterRepository(
             .Where(field=>!field.IsVirtual&&metas.ContainsKey(field.Key))
             .Select(field=>new SearchField(field.Key,field.Label,field.DataType,
                 field.Width,field.Align,field.HeaderAlign,field.Format,
-                metas[field.Key].NumericRole))
+                metas[field.Key].NumericRole,
+                field.PhysicalDataType ?? metas[field.Key].PhysicalDataType))
             .ToList();
         var pkOrder=isMaster
             ?workbench.MasterPkOrder
@@ -240,7 +241,7 @@ public sealed class SearchCenterRepository(
         }, token);
         return fields
             .Select(field => new SearchField(field.Key, field.Label, field.DataType,
-                field.DisplayLength, field.Align, field.HeaderAlign, field.DisplayFormat, field.NumericRole))
+                field.DisplayLength, field.Align, field.HeaderAlign, field.DisplayFormat, field.NumericRole, field.PhysicalDataType))
             .ToList();
     }
 

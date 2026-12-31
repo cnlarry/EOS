@@ -44,9 +44,9 @@ export interface MenuFieldLike {
   F_TYPE: string
 }
 
-const NUMERIC_TYPE_RE = /^(?:int|bigint|smallint|tinyint|decimal|numeric|float|real|money|smallmoney)/i
-const BIT_TYPE_RE = /^bit$/i
-const DATE_TYPE_RE = /^(?:datetime|datetime2|smalldatetime|date)/i
+const NUMERIC_TYPE_RE = /^(?:int|bigint|smallint|tinyint|decimal|numeric|float|real|money|smallmoney|integer|amount|price|qty|rate|percent)/i
+const BIT_TYPE_RE = /^(?:bit|boolean)$/i
+const DATE_TYPE_RE = /^(?:datetime|datetime2|smalldatetime|date|time)/i
 const NUMBER_VALUE_RE = /^[+-]?\d+(?:\.\d+)?$/
 const BOOL_VALUE_RE = /^(?:0|1|true|false)$/i
 

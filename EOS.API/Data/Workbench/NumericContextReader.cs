@@ -58,9 +58,11 @@ public sealed class NumericContextReader(DbConnectionFactory connections)
         if (tables.Count > 0)
         {
             var placeholders = string.Join(',', tables.Select((_, index) => $"@t{index}"));
+            // fieldRoles 由抽象类型推导（ADR-049 D7）：只有五个数值语义族下发，不再依赖 NUMERIC_ROLE 列。
             await using var command = new SqlCommand(
-                $"SELECT LTRIM(RTRIM(F_ID)),LTRIM(RTRIM(ISNULL(NUMERIC_ROLE,''))) FROM dbo.FIELDS "
-                + $"WHERE T_ID IN ({placeholders}) AND ISNULL(NUMERIC_ROLE,'')<>'';", connection);
+                $"SELECT LTRIM(RTRIM(F_ID)),UPPER(LTRIM(RTRIM(F_TYPE))) FROM dbo.FIELDS "
+                + $"WHERE T_ID IN ({placeholders}) AND LTRIM(RTRIM(ISNULL(F_TYPE,''))) IN (N'AMOUNT',N'PRICE',N'QTY',N'RATE',N'PERCENT');",
+                connection);
             for (var index = 0; index < tables.Count; index++)
             {
                 command.Parameters.AddWithValue($"@t{index}", tables[index]);

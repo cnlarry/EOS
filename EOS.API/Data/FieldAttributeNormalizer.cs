@@ -11,24 +11,12 @@ internal static class FieldAttributeNormalizer
 {
     private const int MaxTextLength = 200;
 
-    /// <summary>与 RecordPayloadValidator.TryConvert / 前端 fieldVariant 的数值分支一致。</summary>
-    internal static bool IsNumericType(string? dataType)
-    {
-        var type = (dataType ?? string.Empty).Trim().ToLowerInvariant();
-        return type.Contains("int", StringComparison.Ordinal)
-            || type.Contains("decimal", StringComparison.Ordinal)
-            || type.Contains("numeric", StringComparison.Ordinal)
-            || type.Contains("money", StringComparison.Ordinal)
-            || type.Contains("float", StringComparison.Ordinal)
-            || type.Contains("real", StringComparison.Ordinal);
-    }
+    /// <summary>与 RecordPayloadValidator 的数值分支一致（抽象类型 + 旧物理类型归一）。</summary>
+    internal static bool IsNumericType(string? dataType) => FieldTypeCatalog.IsNumeric(dataType);
 
-    /// <summary>日期区间只对日期/日期时间成立（time 只表示时刻，不接受日期区间）。</summary>
-    internal static bool IsDateType(string? dataType)
-    {
-        var type = (dataType ?? string.Empty).Trim().ToLowerInvariant();
-        return type is "date" or "datetime" or "datetime2" or "smalldatetime";
-    }
+    /// <summary>日期区间只对 DATE/DATETIME 成立（TIME 只表示时刻，不接受日期区间）。</summary>
+    internal static bool IsDateType(string? dataType) =>
+        FieldTypeCatalog.Normalize(dataType) is FieldTypeCatalog.Date or FieldTypeCatalog.DateTimeType;
 
     internal static (string? Value, string? Error) NormalizeText(string? raw, string label)
     {
@@ -80,8 +68,8 @@ internal static class FieldAttributeNormalizer
 
     private static string FormatDate(DateTime value, string? dataType)
     {
-        var type = (dataType ?? string.Empty).Trim().ToLowerInvariant();
-        if (type == "date") return value.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+        if (FieldTypeCatalog.Normalize(dataType) == FieldTypeCatalog.Date)
+            return value.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
         return value.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture);
     }
 }

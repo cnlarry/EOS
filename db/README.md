@@ -17,7 +17,8 @@
 | 3 | `20_metadata.sql` | 元数据种子：模块菜单、字段登记、通用查询、报表与表单版式 |
 | 4 | `25_base_data.sql` | 基础资料种子：公司/部门、币别、税别、银行、条件、类别/颜色/单位/材质、仓库，以及示例客户与厂商 |
 | 5 | `30_admin.sql` | 初始账号 `admin`（管理员）与 `larry`（普通用户），登录后请立即修改口令 |
-| 6 | `40_journal_baseline.sql` | 登记已固化的迁移编号，应用启动时不再重复执行 |
+| 6 | `35_field_type_abstraction.sql` | 字段类型抽象化收口：`FIELDS.F_TYPE` 归一为 14 个抽象类型、`NUMERIC_ROLE` 重建为兼容推导列、建立 `CK_FIELDS_TYPE`（与迁移 486 同口径，幂等） |
+| 7 | `40_journal_baseline.sql` | 登记已固化的迁移编号，应用启动时不再重复执行 |
 
 示例：
 
@@ -30,6 +31,7 @@ sqlcmd -S . -E -d "EOS.ERP" -i db/bootstrap/10_schema.sql -f 65001
 sqlcmd -S . -E -d "EOS.ERP" -i db/bootstrap/20_metadata.sql -f 65001
 sqlcmd -S . -E -d "EOS.ERP" -i db/bootstrap/25_base_data.sql -f 65001
 sqlcmd -S . -E -d "EOS.ERP" -i db/bootstrap/30_admin.sql -f 65001
+sqlcmd -S . -E -d "EOS.ERP" -i db/bootstrap/35_field_type_abstraction.sql -f 65001
 sqlcmd -S . -E -d "EOS.ERP" -i db/bootstrap/40_journal_baseline.sql -f 65001
 ```
 

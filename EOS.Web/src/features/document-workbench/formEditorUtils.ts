@@ -2,6 +2,7 @@ import { ApiError } from '../../types/api'
 import { fieldVariant } from './formFieldKind'
 import type { FormDefinition, FormFieldDefinition } from './formDefinition'
 import { createId } from '../../lib/uuid'
+import { isBooleanFieldType } from '../../lib/fieldTypes'
 
 /**
  * 一张明细表的提交内容（按 tableId 对应 MODULE_DETAIL_TABLES）。
@@ -133,7 +134,7 @@ export function extractDocNo(form: FormDefinition, values: Record<string, string
 
 export function emptyValue(field: FormFieldDefinition): string {
   if (field.defaultValue != null) return field.defaultValue
-  if (field.dataType.toLowerCase().includes('bit')) return '0'
+  if (isBooleanFieldType(field.dataType)) return '0'
   return ''
 }
 

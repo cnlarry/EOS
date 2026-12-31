@@ -18,8 +18,10 @@ public sealed record SearchField(
     string? Align = null,
     string? HeaderAlign = null,
     string? DisplayFormat = null,
-    // 数值语义族（ADR-038）：前端据此把金额默认显示成两位小数。
-    string? NumericRole = null);
+    // 数值语义族（ADR-038，过渡期兼容）：前端据此把金额默认显示成两位小数。
+    string? NumericRole = null,
+    // 物理列类型（sys.columns，ADR-049）：显示与校验按抽象类型走，物理元数据供其兜底。
+    string? PhysicalDataType = null);
 
 /// <summary>
 /// 检索定义。字段面与统一工作台**同一来源**（模块定义里的字段，已按字段级权限过滤），

@@ -236,18 +236,9 @@ public static class AssistantQueryBuilder
         return value.Trim();
     }
 
-    private static bool IsDateLike(string dataType)
-        => dataType.Contains("date", StringComparison.OrdinalIgnoreCase) ||
-           dataType.Contains("time", StringComparison.OrdinalIgnoreCase);
+    private static bool IsDateLike(string dataType) => FieldTypeCatalog.IsDateLike(dataType);
 
-    private static bool IsNumericLike(string dataType)
-    {
-        var type = dataType.ToLowerInvariant();
-        return type is "int" or "bigint" or "smallint" or "tinyint" or "float" or "real"
-            or "decimal" or "numeric" or "money" or "smallmoney"
-            || type.Contains("decimal") || type.Contains("numeric")
-            || type.Contains("float") || type.Contains("int");
-    }
+    private static bool IsNumericLike(string dataType) => FieldTypeCatalog.IsNumeric(dataType);
 }
 
 public sealed record AssistantFilterResult(WorkbenchQuery? Query, IReadOnlyList<string> NotApplied);

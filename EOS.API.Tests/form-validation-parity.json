@@ -3,253 +3,300 @@
   "cases": [
     {
       "name": "文本前后空白被裁剪（trim 契约）",
-      "field": { "key": "A", "dataType": "nvarchar", "maxLength": 10 },
+      "field": { "key": "A", "dataType": "TEXT", "maxLength": 10 },
       "input": "  文本  ",
       "expectedCode": "ok",
       "expectedValue": "文本"
     },
     {
       "name": "必填字段空白串拒绝",
-      "field": { "key": "A", "dataType": "nvarchar", "isRequired": true },
+      "field": { "key": "A", "dataType": "TEXT", "isRequired": true },
       "input": "   ",
       "expectedCode": "REQUIRED_FIELD_MISSING"
     },
     {
       "name": "必填字段缺省（键不存在）拒绝",
-      "field": { "key": "A", "dataType": "nvarchar", "isRequired": true },
+      "field": { "key": "A", "dataType": "TEXT", "isRequired": true },
       "input": null,
       "expectedCode": "REQUIRED_FIELD_MISSING"
     },
     {
       "name": "可选字段空串放行且等价 null",
-      "field": { "key": "A", "dataType": "nvarchar" },
+      "field": { "key": "A", "dataType": "TEXT" },
       "input": "",
       "expectedCode": "ok",
       "expectedValue": ""
     },
     {
       "name": "可选字段缺省放行",
-      "field": { "key": "A", "dataType": "nvarchar" },
+      "field": { "key": "A", "dataType": "TEXT" },
       "input": null,
       "expectedCode": "ok",
       "expectedValue": ""
     },
     {
       "name": "字符超长拒绝",
-      "field": { "key": "A", "dataType": "nvarchar", "maxLength": 5 },
+      "field": { "key": "A", "dataType": "TEXT", "maxLength": 5 },
       "input": "123456",
       "expectedCode": "VALUE_TOO_LONG"
     },
     {
       "name": "长度上限按 trim 后计（前后空白不计入）",
-      "field": { "key": "A", "dataType": "nvarchar", "maxLength": 5 },
+      "field": { "key": "A", "dataType": "TEXT", "maxLength": 5 },
       "input": " 12345 ",
       "expectedCode": "ok",
       "expectedValue": "12345"
     },
     {
       "name": "regex 匹配放行",
-      "field": { "key": "A", "dataType": "nvarchar", "regex": "^\\d{4}$" },
+      "field": { "key": "A", "dataType": "TEXT", "regex": "^\\d{4}$" },
       "input": "2026",
       "expectedCode": "ok",
       "expectedValue": "2026"
     },
     {
       "name": "regex 不匹配拒绝",
-      "field": { "key": "A", "dataType": "nvarchar", "regex": "^\\d{4}$" },
+      "field": { "key": "A", "dataType": "TEXT", "regex": "^\\d{4}$" },
       "input": "abcd",
       "expectedCode": "REGEX_MISMATCH"
     },
     {
       "name": "可选空串跳过 regex",
-      "field": { "key": "A", "dataType": "nvarchar", "regex": "^\\d+$" },
+      "field": { "key": "A", "dataType": "TEXT", "regex": "^\\d+$" },
       "input": "",
       "expectedCode": "ok",
       "expectedValue": ""
     },
     {
       "name": "整数合法",
-      "field": { "key": "N", "dataType": "int" },
+      "field": { "key": "N", "dataType": "INTEGER" },
       "input": "42",
       "expectedCode": "ok",
       "expectedValue": "42"
     },
     {
       "name": "整数接受千分位逗号并规范化",
-      "field": { "key": "N", "dataType": "int" },
+      "field": { "key": "N", "dataType": "INTEGER" },
       "input": "1,000",
       "expectedCode": "ok",
       "expectedValue": "1000"
     },
     {
       "name": "整数接受全角数字并规范化",
-      "field": { "key": "N", "dataType": "int" },
+      "field": { "key": "N", "dataType": "INTEGER" },
       "input": "４２",
       "expectedCode": "ok",
       "expectedValue": "42"
     },
     {
       "name": "整数非法文本拒绝",
-      "field": { "key": "N", "dataType": "int" },
+      "field": { "key": "N", "dataType": "INTEGER" },
       "input": "abc",
       "expectedCode": "INVALID_VALUE"
     },
     {
       "name": "整数字段拒绝小数",
-      "field": { "key": "N", "dataType": "int" },
+      "field": { "key": "N", "dataType": "INTEGER" },
       "input": "1.5",
       "expectedCode": "INVALID_VALUE"
     },
     {
       "name": "decimal 小数位在 scale 内放行",
-      "field": { "key": "AMT", "dataType": "decimal", "precision": 18, "scale": 2 },
+      "field": { "key": "AMT", "dataType": "DECIMAL", "precision": 18, "scale": 2 },
       "input": "1234.56",
       "expectedCode": "ok",
       "expectedValue": "1234.56"
     },
     {
       "name": "decimal 小数位超 scale 拒绝",
-      "field": { "key": "AMT", "dataType": "decimal", "precision": 18, "scale": 2 },
+      "field": { "key": "AMT", "dataType": "DECIMAL", "precision": 18, "scale": 2 },
       "input": "1.999",
       "expectedCode": "SCALE_EXCEEDED"
     },
     {
       "name": "decimal 整数位超 precision 拒绝",
-      "field": { "key": "AMT", "dataType": "decimal", "precision": 18, "scale": 2 },
+      "field": { "key": "AMT", "dataType": "DECIMAL", "precision": 18, "scale": 2 },
       "input": "10000000000000000",
       "expectedCode": "PRECISION_EXCEEDED"
     },
     {
       "name": "decimal 接受全角句点与全角数字并规范化",
-      "field": { "key": "AMT", "dataType": "decimal", "precision": 18, "scale": 2 },
+      "field": { "key": "AMT", "dataType": "DECIMAL", "precision": 18, "scale": 2 },
       "input": "１２３４．５６",
       "expectedCode": "ok",
       "expectedValue": "1234.56"
     },
     {
       "name": "money 不启用超精度校验（固定 scale=4 由库端处理）",
-      "field": { "key": "M", "dataType": "money" },
+      "field": { "key": "M", "dataType": "DECIMAL", "physicalDataType": "money" },
       "input": "1.99999",
       "expectedCode": "ok",
       "expectedValue": "1.99999"
     },
     {
       "name": "float 不启用超精度校验（无精度语义）",
-      "field": { "key": "F", "dataType": "float" },
+      "field": { "key": "F", "dataType": "DECIMAL", "physicalDataType": "float" },
       "input": "1.123456789",
       "expectedCode": "ok",
       "expectedValue": "1.123456789"
     },
     {
       "name": "bit 是 → 1",
-      "field": { "key": "FLAG", "dataType": "bit" },
+      "field": { "key": "FLAG", "dataType": "BOOLEAN" },
       "input": "是",
       "expectedCode": "ok",
       "expectedValue": "1"
     },
     {
       "name": "bit 任意其它文本归 false → 0（无必填语义）",
-      "field": { "key": "FLAG", "dataType": "bit" },
+      "field": { "key": "FLAG", "dataType": "BOOLEAN" },
       "input": "abc",
       "expectedCode": "ok",
       "expectedValue": "0"
     },
     {
       "name": "datetime 带秒合法（T 分隔规范串）",
-      "field": { "key": "D", "dataType": "datetime" },
+      "field": { "key": "D", "dataType": "DATETIME" },
       "input": "2026-08-23T14:30:05",
       "expectedCode": "ok",
       "expectedValue": "2026-08-23T14:30:05"
     },
     {
       "name": "datetime 非法文本拒绝",
-      "field": { "key": "D", "dataType": "datetime" },
+      "field": { "key": "D", "dataType": "DATETIME" },
       "input": "not-a-date",
       "expectedCode": "INVALID_VALUE"
     },
     {
       "name": "date 仅日期合法",
-      "field": { "key": "D", "dataType": "date" },
+      "field": { "key": "D", "dataType": "DATE" },
       "input": "2026-08-23",
       "expectedCode": "ok",
       "expectedValue": "2026-08-23"
     },
     {
       "name": "必填失败文案取 VERIFY_MESSAGE",
-      "field": { "key": "A", "dataType": "nvarchar", "isRequired": true, "verifyMessage": "请填写单号" },
+      "field": { "key": "A", "dataType": "TEXT", "isRequired": true, "verifyMessage": "请填写单号" },
       "input": "   ",
       "expectedCode": "REQUIRED_FIELD_MISSING",
       "expectedMessage": "请填写单号"
     },
     {
       "name": "正则失败文案取 REGEX_MESSAGE",
-      "field": { "key": "A", "dataType": "nvarchar", "regex": "^\\d{4}$", "regexMessage": "必须是四位数字" },
+      "field": { "key": "A", "dataType": "TEXT", "regex": "^\\d{4}$", "regexMessage": "必须是四位数字" },
       "input": "abcd",
       "expectedCode": "REGEX_MISMATCH",
       "expectedMessage": "必须是四位数字"
     },
     {
       "name": "数值低于最小值拒绝",
-      "field": { "key": "N", "dataType": "decimal", "minValue": "0" },
+      "field": { "key": "N", "dataType": "DECIMAL", "minValue": "0" },
       "input": "-1",
       "expectedCode": "RANGE_VIOLATION",
       "expectedMessage": "不得小于 0。"
     },
     {
       "name": "数值高于最大值拒绝",
-      "field": { "key": "N", "dataType": "decimal", "maxValue": "10" },
+      "field": { "key": "N", "dataType": "DECIMAL", "maxValue": "10" },
       "input": "10.5",
       "expectedCode": "RANGE_VIOLATION",
       "expectedMessage": "不得大于 10。"
     },
     {
       "name": "数值在区间内放行",
-      "field": { "key": "N", "dataType": "int", "minValue": "0", "maxValue": "10" },
+      "field": { "key": "N", "dataType": "INTEGER", "minValue": "0", "maxValue": "10" },
       "input": "5",
       "expectedCode": "ok",
       "expectedValue": "5"
     },
     {
       "name": "整数低于最小值拒绝",
-      "field": { "key": "N", "dataType": "int", "minValue": "1" },
+      "field": { "key": "N", "dataType": "INTEGER", "minValue": "1" },
       "input": "0",
       "expectedCode": "RANGE_VIOLATION",
       "expectedMessage": "不得小于 1。"
     },
     {
       "name": "日期早于最小值拒绝",
-      "field": { "key": "D", "dataType": "date", "minValue": "2026-01-01" },
+      "field": { "key": "D", "dataType": "DATE", "minValue": "2026-01-01" },
       "input": "2025-12-31",
       "expectedCode": "RANGE_VIOLATION",
       "expectedMessage": "不得早于 2026-01-01。"
     },
     {
       "name": "日期晚于最大值拒绝",
-      "field": { "key": "D", "dataType": "date", "maxValue": "2026-12-31" },
+      "field": { "key": "D", "dataType": "DATE", "maxValue": "2026-12-31" },
       "input": "2027-01-01",
       "expectedCode": "RANGE_VIOLATION",
       "expectedMessage": "不得晚于 2026-12-31。"
     },
     {
       "name": "日期时间在区间内放行",
-      "field": { "key": "D", "dataType": "datetime", "minValue": "2026-01-01 00:00:00", "maxValue": "2026-12-31 23:59:59" },
+      "field": { "key": "D", "dataType": "DATETIME", "minValue": "2026-01-01 00:00:00", "maxValue": "2026-12-31 23:59:59" },
       "input": "2026-06-01T12:00:00",
       "expectedCode": "ok",
       "expectedValue": "2026-06-01T12:00:00"
     },
     {
       "name": "下拉选项值在范围内放行",
-      "field": { "key": "O", "dataType": "nvarchar", "options": [{ "value": "O" }, { "value": "I" }] },
+      "field": { "key": "O", "dataType": "TEXT", "options": [{ "value": "O" }, { "value": "I" }] },
       "input": "O",
       "expectedCode": "ok",
       "expectedValue": "O"
     },
     {
       "name": "下拉选项值不在范围内拒绝",
-      "field": { "key": "O", "dataType": "nvarchar", "options": [{ "value": "O" }, { "value": "I" }] },
+      "field": { "key": "O", "dataType": "TEXT", "options": [{ "value": "O" }, { "value": "I" }] },
       "input": "X",
       "expectedCode": "INVALID_OPTION",
       "expectedMessage": "内容不在下拉选项范围内。"
+    },
+    {
+      "name": "AMOUNT 金额族按物理 precision/scale 校验放行",
+      "field": { "key": "AMOUNT", "dataType": "AMOUNT", "physicalDataType": "decimal", "precision": 18, "scale": 2 },
+      "input": "1234.56",
+      "expectedCode": "ok",
+      "expectedValue": "1234.56"
+    },
+    {
+      "name": "PRICE 单价族小数位超 scale 拒绝",
+      "field": { "key": "PRICE", "dataType": "PRICE", "physicalDataType": "decimal", "precision": 18, "scale": 4 },
+      "input": "1.23456",
+      "expectedCode": "SCALE_EXCEEDED"
+    },
+    {
+      "name": "PERCENT 值即人读百分数（不做 ×100）",
+      "field": { "key": "TAX_RATE", "dataType": "PERCENT", "physicalDataType": "decimal", "precision": 18, "scale": 4 },
+      "input": "13.5",
+      "expectedCode": "ok",
+      "expectedValue": "13.5"
+    },
+    {
+      "name": "QTY 数量族按物理 scale 放行",
+      "field": { "key": "QTY", "dataType": "QTY", "physicalDataType": "decimal", "precision": 18, "scale": 4 },
+      "input": "1.2345",
+      "expectedCode": "ok",
+      "expectedValue": "1.2345"
+    },
+    {
+      "name": "BOOLEAN 否 → 0",
+      "field": { "key": "FLAG", "dataType": "BOOLEAN", "physicalDataType": "bit" },
+      "input": "否",
+      "expectedCode": "ok",
+      "expectedValue": "0"
+    },
+    {
+      "name": "GUID 合法放行",
+      "field": { "key": "G", "dataType": "GUID", "physicalDataType": "uniqueidentifier" },
+      "input": "8a1e2b3c-4d5f-4a6b-8c7d-9e0f1a2b3c4d",
+      "expectedCode": "ok",
+      "expectedValue": "8a1e2b3c-4d5f-4a6b-8c7d-9e0f1a2b3c4d"
+    },
+    {
+      "name": "GUID 非法拒绝",
+      "field": { "key": "G", "dataType": "GUID", "physicalDataType": "uniqueidentifier" },
+      "input": "not-guid",
+      "expectedCode": "INVALID_VALUE"
     }
   ]
 }

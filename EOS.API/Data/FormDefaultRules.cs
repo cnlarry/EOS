@@ -57,8 +57,7 @@ internal static class FormDefaultRules
             if (!rules.TryGetValue(field.Key, out var raw) || string.IsNullOrWhiteSpace(raw)) continue;
             if (raw == "@today")
             {
-                var type = field.DataType.ToLowerInvariant();
-                if (type.Contains("date") || type.Contains("time")) values[field.Key] = DateTime.Today;
+                if (FieldTypeCatalog.IsDateOrTime(field.DataType)) values[field.Key] = DateTime.Today;
                 continue;
             }
             if (raw.StartsWith("@today:", StringComparison.Ordinal))

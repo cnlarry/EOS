@@ -426,21 +426,24 @@ public sealed class ReportRepository(DbConnectionFactory connections, ILogger<Re
     private static object? ConvertReportValue(string dataType,string raw)
     {
         var type=dataType.ToLowerInvariant();
+        var normalized=FieldTypeCatalog.Normalize(dataType);
         try
         {
-            if(type.Contains("datetime",StringComparison.Ordinal)||type.Contains("date",StringComparison.Ordinal))
+            if(normalized is FieldTypeCatalog.Date or FieldTypeCatalog.DateTimeType or FieldTypeCatalog.Time
+               ||type.Contains("datetime",StringComparison.Ordinal)||type.Contains("date",StringComparison.Ordinal))
                 return DateTime.Parse(raw,System.Globalization.CultureInfo.InvariantCulture);
             // bigint 与 int 都含 "int"，单列在前：值域超 int 的合法参数值
             // 走 int.Parse 会OverflowException，被下面的 catch 吞成 null
             // （谓词里比较 NULL 求值为 UNKNOWN，报表静默少出或错出行）。
             if(type.Contains("bigint",StringComparison.Ordinal))
                 return long.Parse(raw,System.Globalization.CultureInfo.InvariantCulture);
-            if(type.Contains("int",StringComparison.Ordinal))
+            if(normalized==FieldTypeCatalog.Integer||type.Contains("int",StringComparison.Ordinal))
                 return int.Parse(raw,System.Globalization.CultureInfo.InvariantCulture);
-            if(type.Contains("float",StringComparison.Ordinal)||type.Contains("real",StringComparison.Ordinal)
+            if(FieldTypeCatalog.IsDecimalFamily(dataType)
+               ||type.Contains("float",StringComparison.Ordinal)||type.Contains("real",StringComparison.Ordinal)
                ||type.Contains("decimal",StringComparison.Ordinal)||type.Contains("numeric",StringComparison.Ordinal))
                 return decimal.Parse(raw,System.Globalization.CultureInfo.InvariantCulture);
-            if(type.Contains("bit",StringComparison.Ordinal))
+            if(normalized==FieldTypeCatalog.Boolean||type.Contains("bit",StringComparison.Ordinal))
                 return raw.Equals("true",StringComparison.OrdinalIgnoreCase)||raw=="1";
             return raw;
         }
@@ -891,8 +894,12 @@ public sealed class ReportRepository(DbConnectionFactory connections, ILogger<Re
     {
         const string sql="""
             SELECT LTRIM(RTRIM(f.F_ID)),COALESCE(NULLIF(LTRIM(RTRIM(f.F_DESC)),''),LTRIM(RTRIM(f.F_ID))),
-                   COALESCE(NULLIF(LTRIM(RTRIM(f.F_TYPE)),''),'nvarchar'),COALESCE(f.IS_COST,0),COALESCE(f.IS_SECRECY,0),
-                   LTRIM(RTRIM(ISNULL(f.DISPLAY_FORMAT,''))),LTRIM(RTRIM(ISNULL(f.NUMERIC_ROLE,'')))
+                   COALESCE(NULLIF(LTRIM(RTRIM(f.F_TYPE)),''),'TEXT'),COALESCE(f.IS_COST,0),COALESCE(f.IS_SECRECY,0),
+                   LTRIM(RTRIM(ISNULL(f.DISPLAY_FORMAT,''))),LTRIM(RTRIM(ISNULL(f.NUMERIC_ROLE,''))),
+                   (SELECT TYPE_NAME(c.user_type_id) FROM sys.columns c
+                      JOIN sys.objects o ON o.object_id=c.object_id AND o.type IN ('U','V')
+                      JOIN sys.schemas s ON s.schema_id=o.schema_id AND s.name=N'dbo'
+                     WHERE o.name=@Table AND c.name=LTRIM(RTRIM(f.F_ID))) AS PHYSICAL_TYPE
             FROM dbo.FIELDS f WITH (NOLOCK)
             WHERE f.T_ID=@Table AND COALESCE(f.IS_VISIBLE,1)=1 AND COALESCE(f.IS_VIRTUAL,0)=0
               AND EXISTS (SELECT 1 FROM sys.columns c JOIN sys.objects o ON c.object_id=o.object_id AND o.type IN ('U','V') JOIN sys.schemas s ON o.schema_id=s.schema_id WHERE s.name=N'dbo' AND o.name=@Table AND c.name=f.F_ID)
@@ -910,9 +917,11 @@ public sealed class ReportRepository(DbConnectionFactory connections, ILogger<Re
             if(Convert.ToBoolean(reader.GetValue(4))&&!canViewSecrecy)continue;
             var displayFormat=reader.GetString(5);
             var numericRole=reader.GetString(6);
+            var physicalType=reader.IsDBNull(7)?null:reader.GetString(7).Trim();
             columns.Add(new ReportColumn(key,reader.GetString(1),reader.GetString(2),
                 string.IsNullOrWhiteSpace(displayFormat)?null:displayFormat.Trim(),
-                NumericRole:string.IsNullOrWhiteSpace(numericRole)?null:numericRole.Trim()));
+                NumericRole:string.IsNullOrWhiteSpace(numericRole)?null:numericRole.Trim(),
+                PhysicalDataType:string.IsNullOrWhiteSpace(physicalType)?null:physicalType));
         }
         await reader.DisposeAsync();
         var pkOrder=await WorkbenchSql.GetPrimaryKeyColumnsAsync(connection,null,masterTable,token);

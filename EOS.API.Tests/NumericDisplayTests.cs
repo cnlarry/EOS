@@ -70,4 +70,25 @@ public sealed class NumericDisplayTests
     {
         Assert.Equal("ABC", NumericDisplay.Format("ABC", "#,##0.00"));
     }
+
+    [Fact]
+    public void 抽象类型决定默认显示口径()
+    {
+        Assert.Equal("1,234.50", NumericDisplay.Format(1234.5m, null, dataType: "AMOUNT"));
+        Assert.Equal("1,234.5", NumericDisplay.Format(1234.5m, null, dataType: "PRICE"));
+        Assert.Equal("1,234.56", NumericDisplay.Format(1234.56m, null, dataType: "QTY"));
+        Assert.Equal("1,234.5", NumericDisplay.Format(1234.5m, null, dataType: "RATE"));
+        Assert.Equal("1,234.5", NumericDisplay.Format(1234.5m, null, dataType: "DECIMAL"));
+        Assert.Equal("1234", NumericDisplay.Format(1234m, null, dataType: "INTEGER"));
+    }
+
+    [Fact]
+    public void 百分比默认最多两位去尾零并追加百分号_不做乘除一百()
+    {
+        Assert.Equal("13%", NumericDisplay.Format(13m, null, dataType: "PERCENT"));
+        Assert.Equal("13.5%", NumericDisplay.Format(13.5m, null, dataType: "PERCENT"));
+        Assert.Equal("1,234.57%", NumericDisplay.Format(1234.567m, null, dataType: "PERCENT"));
+        // 显式格式优先
+        Assert.Equal("13.50", NumericDisplay.Format(13.5m, "#,##0.00", dataType: "PERCENT"));
+    }
 }

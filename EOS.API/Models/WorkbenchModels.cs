@@ -4,7 +4,7 @@ using System.Text.Json;
 namespace EOS.API.Models;
 
 /// <summary>Field projection for workbench lists and forms.</summary>
-public sealed record WorkbenchField(string Key, string Label, string DataType, int Width, string? Align, bool IsPrimaryKey, bool IsVisible = true, bool IsQueryable = true, string HeaderAlign = "center", string? Format = null, string? BrowseUrl = null, int? BrowseModuleId = null, bool IsVirtual = false, [property: JsonIgnore] string? VirtualExpression = null, [property: JsonIgnore] string? ConvertFunction = null, IReadOnlyList<string>? BrowseKeyFields = null, string? CellGroup = null, int CellRole = 0, string? CellTitle = null);
+public sealed record WorkbenchField(string Key, string Label, string DataType, int Width, string? Align, bool IsPrimaryKey, bool IsVisible = true, bool IsQueryable = true, string HeaderAlign = "center", string? Format = null, string? BrowseUrl = null, int? BrowseModuleId = null, bool IsVirtual = false, [property: JsonIgnore] string? VirtualExpression = null, [property: JsonIgnore] string? ConvertFunction = null, IReadOnlyList<string>? BrowseKeyFields = null, string? CellGroup = null, int CellRole = 0, string? CellTitle = null, string? PhysicalDataType = null);
 public sealed record WorkbenchColumn(string Key, string Label, bool IsVisible, int Order, bool IsVirtual = false);
 /// <summary>一张明细表的列配置。单明细旧契约的 <see cref="WorkbenchColumnSettings.Detail"/> 是首表投影。</summary>
 public sealed record WorkbenchDetailColumnSettings(string TableId, IReadOnlyList<WorkbenchColumn> Columns);
@@ -38,7 +38,7 @@ public sealed record FieldChooserSource(
 // 工具栏按钮改由「能力 + 权限」决定（批核/解批/结案/附件/打印…），不再有白名单开关列；
 // 自定义按钮走 MODULE_BUSINESS_ACTION（EVENT_CODE='MANUAL'），是另一条独立通路。
 public sealed record WorkbenchFieldMetadata(string Key, string Label, string DataType, int Width, string? Align, string HeaderAlign, string? Format, bool IsVisible, bool IsDefault, bool IsQueryable, bool IsReadonly, bool IsRequired, bool IsCost, bool IsSecrecy, string? DefaultValue, int? VerifyIndex, string? Regex, string? Remark, string? BrowseUrl, int? BrowseModuleId, bool OnlyChoose, bool ChooseMultiple, string? ChoosePage, IReadOnlyList<FieldChooserSource> Choosers, bool IsVirtual, string? VirtualExpression, bool CanCopy, bool IsAutoIncrement, string? ConvertFunction, string? LastUpdatedBy, DateTime? LastUpdatedAt, string? FormOptions = null, string? Help = null,
-    string? Placeholder = null, string? MinValue = null, string? MaxValue = null, string? VerifyMessage = null, string? RegexMessage = null);
+    string? Placeholder = null, string? MinValue = null, string? MaxValue = null, string? VerifyMessage = null, string? RegexMessage = null, string? PhysicalDataType = null);
 public sealed record UpdateWorkbenchFieldMetadata(string Label, string DataType, int Width, string Align, string HeaderAlign, string? Format, bool IsVisible, bool IsDefault, bool IsQueryable, bool IsReadonly, bool IsRequired, bool IsCost, bool IsSecrecy, string? DefaultValue, int? VerifyIndex, string? Regex, string? Remark, string? BrowseUrl, int? BrowseModuleId, bool OnlyChoose, bool ChooseMultiple, string? ChoosePage, IReadOnlyList<FieldChooserSource> Choosers, bool CanCopy, WorkbenchFieldMetadata? Original, string? FormOptions = null, string? Help = null,
     string? Placeholder = null, string? MinValue = null, string? MaxValue = null, string? VerifyMessage = null, string? RegexMessage = null);
 
@@ -211,7 +211,9 @@ public sealed record FormFieldDefinition(string Key, string Label, string DataTy
     /// <summary>通用区划控件配置（FIELDS.FORM_OPTIONS 为 {"control":"area",...} 时下发）。</summary>
     AreaFieldConfig? Area = null,
     /// <summary>复合格自定义标题（同组主字段行承载，为空回退主字段标签）。</summary>
-    string? CellTitle = null);
+    string? CellTitle = null,
+    /// <summary>物理列类型（sys.columns，ADR-049）：值转换按它执行；虚拟字段/无物理列时为空。</summary>
+    string? PhysicalDataType = null);
 
 /// <summary>通用区划控件配置（只下发解析后的形状）。</summary>
 public sealed record AreaFieldConfig(string? NameField, int MaxLevel, bool RequireFull);

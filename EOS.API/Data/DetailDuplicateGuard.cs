@@ -18,20 +18,11 @@ internal static class DetailDuplicateGuard
     {
         if (value is null) return string.Empty;
         var type = (field.DataType ?? string.Empty).ToLowerInvariant();
-        if (type.Contains("bit", StringComparison.Ordinal))
+        if (FieldTypeCatalog.IsBoolean(field.DataType))
         {
             if (value is bool flag) return flag ? "1" : string.Empty;
             var text = Convert.ToString(value, CultureInfo.InvariantCulture)?.Trim() ?? string.Empty;
             return text == "1" || text.Equals("true", StringComparison.OrdinalIgnoreCase) || text == "是" ? "1" : string.Empty;
-        }
-        if (type.Contains("int", StringComparison.Ordinal) || type.Contains("decimal", StringComparison.Ordinal)
-            || type.Contains("numeric", StringComparison.Ordinal) || type.Contains("money", StringComparison.Ordinal))
-        {
-            if (value is decimal number) return number.ToString("G29", CultureInfo.InvariantCulture);
-            var text = Convert.ToString(value, CultureInfo.InvariantCulture)?.Trim() ?? string.Empty;
-            return decimal.TryParse(text, NumberStyles.Number, CultureInfo.InvariantCulture, out var parsed)
-                ? parsed.ToString("G29", CultureInfo.InvariantCulture)
-                : text;
         }
         if (type.Contains("float", StringComparison.Ordinal) || type.Contains("real", StringComparison.Ordinal))
         {
@@ -39,6 +30,14 @@ internal static class DetailDuplicateGuard
             var text = Convert.ToString(value, CultureInfo.InvariantCulture)?.Trim() ?? string.Empty;
             return double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out var parsed)
                 ? parsed.ToString("G17", CultureInfo.InvariantCulture)
+                : text;
+        }
+        if (FieldTypeCatalog.IsNumeric(field.DataType))
+        {
+            if (value is decimal number) return number.ToString("G29", CultureInfo.InvariantCulture);
+            var text = Convert.ToString(value, CultureInfo.InvariantCulture)?.Trim() ?? string.Empty;
+            return decimal.TryParse(text, NumberStyles.Number, CultureInfo.InvariantCulture, out var parsed)
+                ? parsed.ToString("G29", CultureInfo.InvariantCulture)
                 : text;
         }
         if (value is DateTime moment) return moment.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture);

@@ -432,7 +432,7 @@ public sealed class WorkbenchChooserService(
               GROUP BY LTRIM(RTRIM(F_ID))
             )
             SELECT LTRIM(RTRIM(f.F_ID)),COALESCE(NULLIF(LTRIM(RTRIM(f.F_DESC)),''),LTRIM(RTRIM(f.F_ID))),
-                   COALESCE(NULLIF(LTRIM(RTRIM(f.F_TYPE)),''),'nvarchar'),CAST(COALESCE(f.IS_COST,0) AS bit),CAST(COALESCE(f.IS_SECRECY,0) AS bit),CAST(COALESCE(f.IS_VISIBLE,1) AS bit) AS IS_VISIBLE,
+                   COALESCE(NULLIF(LTRIM(RTRIM(f.F_TYPE)),''),'TEXT'),CAST(COALESCE(f.IS_COST,0) AS bit),CAST(COALESCE(f.IS_SECRECY,0) AS bit),CAST(COALESCE(f.IS_VISIBLE,1) AS bit) AS IS_VISIBLE,
                    CAST(COALESCE(d.F_IDX,COALESCE(f.VERIFY_INDEX,999)) AS int) AS ORDER_IDX,
                    f.DISPLAY_FORMAT,
                    CAST(CASE WHEN u.F_ID IS NULL THEN 0 ELSE 1 END AS bit) AS SELECTED_BY_USER,
@@ -473,7 +473,7 @@ public sealed class WorkbenchChooserService(
         var placeholders=string.Join(",",columns.Select((_,i)=>$"@C{i}"));
         var sql=$"""
             SELECT LTRIM(RTRIM(f.F_ID)),COALESCE(NULLIF(LTRIM(RTRIM(f.F_DESC)),''),LTRIM(RTRIM(f.F_ID))),
-                   COALESCE(NULLIF(LTRIM(RTRIM(f.F_TYPE)),''),'nvarchar'),/*EFFECTIVE_VIRTUAL_EXP*/
+                   COALESCE(NULLIF(LTRIM(RTRIM(f.F_TYPE)),''),'TEXT'),/*EFFECTIVE_VIRTUAL_EXP*/
             FROM dbo.FIELDS f WITH (NOLOCK)
             /*DISPLAY_RELATION_APPLY*/
             WHERE f.T_ID=@Table AND COALESCE(f.IS_VIRTUAL,0)=1 AND f.F_ID IN ({placeholders});
@@ -501,7 +501,7 @@ public sealed class WorkbenchChooserService(
     {
         var sql="""
             SELECT LTRIM(RTRIM(f.F_ID)),COALESCE(NULLIF(LTRIM(RTRIM(f.F_DESC)),''),LTRIM(RTRIM(f.F_ID))),
-                   COALESCE(NULLIF(LTRIM(RTRIM(f.F_TYPE)),''),'nvarchar'),/*EFFECTIVE_VIRTUAL_EXP*/
+                   COALESCE(NULLIF(LTRIM(RTRIM(f.F_TYPE)),''),'TEXT'),/*EFFECTIVE_VIRTUAL_EXP*/
             FROM dbo.FIELDS f WITH (NOLOCK)
             /*DISPLAY_RELATION_APPLY*/
             WHERE f.T_ID=@Table AND COALESCE(f.IS_VIRTUAL,0)=1
@@ -620,12 +620,7 @@ public sealed class WorkbenchChooserService(
 
 
     /// <summary>选择器关键字过滤的文本类字段判定（与查询组件 IsTextLike 同口径）。</summary>
-    internal static bool IsTextLike(string dataType)
-    {
-        var type = dataType.ToLowerInvariant();
-        return type.Contains("char") || type.Contains("text") || type.Contains("date") || type.Contains("time")
-            || type is "idcard" or "url" or "email" or "phoneno" or "zipcode";
-    }
+    internal static bool IsTextLike(string dataType) => FieldTypeCatalog.IsTextLike(dataType);
 
     /// <summary>LIKE 模式转义：把用户输入里的通配符按 ESCAPE '\' 规则转义（配合 LIKE ... ESCAPE '\'）。</summary>
     internal static string EscapeLikePattern(string value) =>

@@ -8,10 +8,10 @@ namespace EOS.API.Data.Workbench;
 /// <summary>
 /// 主表金额汇总的唯一实现。规则是**可发现**的，不需要逐模块配置：
 /// 主表列 C 与明细同名列 C 之间，只要名称相同、数据类型相同、且两侧在 <c>FIELDS</c>
-/// 都登记为金额角色（<c>NUMERIC_ROLE='AMOUNT'</c>），就认定「主表 C = SUM(明细 C)」。
+/// 的抽象类型都是金额类型（<c>F_TYPE='AMOUNT'</c>，ADR-049），就认定「主表 C = SUM(明细 C)」。
 ///
 /// 三条判据缺一不可：只认名字相同会让 <c>CURR_RATE</c> / <c>TAX_RATE</c> / <c>PRICE</c> / <c>QTY</c>
-/// 这类同名列也被加总；只认金额角色又覆盖不到「主表叫别名、明细没有同名列」的写法。
+/// 这类同名列也被加总；只认金额类型又覆盖不到「主表叫别名、明细没有同名列」的写法。
 ///
 /// 主表金额的权威是明细行：这里只做加法，不参与任何汇率折算，也不做取整
 /// （显示精度归 ADR-037 的格式化层，落库值保持明细之和）。
@@ -41,8 +41,8 @@ internal static class MasterAmountRollup
             FROM dbo.FIELDS master
             JOIN dbo.FIELDS detail ON detail.T_ID = @detail AND detail.F_ID = master.F_ID
             WHERE master.T_ID = @master
-              AND master.NUMERIC_ROLE = N'AMOUNT'
-              AND detail.NUMERIC_ROLE = N'AMOUNT'
+              AND master.F_TYPE = N'AMOUNT'
+              AND detail.F_TYPE = N'AMOUNT'
               AND COL_LENGTH('dbo.' + QUOTENAME(@master), master.F_ID) IS NOT NULL
               AND COL_LENGTH('dbo.' + QUOTENAME(@detail), master.F_ID) IS NOT NULL
               AND (SELECT TYPE_NAME(c.user_type_id) FROM sys.columns c

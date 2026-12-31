@@ -25,18 +25,22 @@ public static class NumericDisplay
     public const string IntegerFormat = "0";
 
     /// <summary>整数类型集合（判断"该不该有小数位"）。</summary>
-    public static bool IsIntegerType(string? dataType) =>
-        dataType?.Trim().ToLowerInvariant() is "int" or "bigint" or "smallint" or "tinyint";
+    public static bool IsIntegerType(string? dataType) => FieldTypeCatalog.IsInteger(dataType);
 
     /// <summary>金额格式：固定位小数（日元 0 位、第纳尔 3 位），带千分位。</summary>
     public static string AmountFormat(int decimals) =>
         decimals <= 0 ? "#,##0" : "#,##0." + new string('0', Math.Min(decimals, 6));
 
-    /// <summary>未配置显式格式时的默认格式。</summary>
+    /// <summary>未配置显式格式时的默认格式（语义类型唯一决定，旧语义族标签仅兼容兜底）。</summary>
     public static string DefaultFormat(
         string? numericRole, string? dataType, int amountDecimals = DefaultAmountDecimals)
     {
-        if (IsAmountRole(numericRole))
+        var effective = FieldTypeCatalog.Resolve(dataType, numericRole);
+        if (FieldTypeCatalog.IsNumeric(effective))
+        {
+            return FieldTypeCatalog.DefaultDisplayFormat(effective, amountDecimals);
+        }
+        if (string.Equals(numericRole, "AMOUNT", StringComparison.OrdinalIgnoreCase))
         {
             return AmountFormat(amountDecimals);
         }
@@ -107,6 +111,12 @@ public static class NumericDisplay
         {
             format = IntegerFormat;
         }
+        // 无显式格式的百分比：按类型默认显示为“最多 2 位、去尾零 + 字面量 %”，不乘除 100。
+        if (!HasUsableFormat(explicitFormat)
+            && FieldTypeCatalog.Resolve(dataType, numericRole) == FieldTypeCatalog.Percent)
+        {
+            return FormatPercent(value);
+        }
         try
         {
             return ((IFormattable)value).ToString(format, CultureInfo.InvariantCulture);
@@ -128,4 +138,17 @@ public static class NumericDisplay
     public static bool IsNumeric(object value) =>
         value is sbyte or byte or short or ushort or int or uint or long or ulong
             or float or double or decimal;
+
+    /// <summary>百分比默认显示：最多 2 位小数、去尾零、带千分位，末尾追加字面量 %（值即人读百分数）。</summary>
+    private static string FormatPercent(object value)
+    {
+        try
+        {
+            return ((IFormattable)value).ToString("#,##0.##", CultureInfo.InvariantCulture) + "%";
+        }
+        catch (FormatException)
+        {
+            return Convert.ToString(value, CultureInfo.InvariantCulture)?.Trim() ?? string.Empty;
+        }
+    }
 }

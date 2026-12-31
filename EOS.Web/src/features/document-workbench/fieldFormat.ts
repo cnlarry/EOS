@@ -8,9 +8,17 @@
  * 原则：任何异常值都不能让页面崩溃——解析失败时一律回退到原始字符串。
  */
 
+import {
+  isBooleanFieldType,
+  isDateLikeFieldType,
+  isNumericFieldType,
+  resolveFieldType,
+} from '../../lib/fieldTypes'
+
 const NUMERIC_TYPES = new Set([
   'int', 'integer', 'float', 'double', 'numeric', 'decimal', 'money', 'smallmoney',
   'bigint', 'smallint', 'tinyint', 'real',
+  'DECIMAL', 'AMOUNT', 'PRICE', 'QTY', 'RATE', 'PERCENT', 'INTEGER',
 ])
 
 function toDate(value: unknown): Date | null {
@@ -166,28 +174,26 @@ function formatCustomNumber(num: number, formatText: string, locale: string): st
 }
 
 /**
- * 未配置 DISPLAY_FORMAT 时的类型默认：
- * - 金额（NUMERIC_ROLE=AMOUNT）是会计口径，固定两位小数，尾零必须显示（800 → 800.00）；
- * - 整型列是序号/项次/编号一类标识，**不分组**（1024 不能显示成 1,024）；
- * - 其余数值（数量/单价/汇率/比率）最多 6 位、去尾零、带千分位。
- *
- * 语义族不在定义快照里（`NumericRole` 不下发），由 `numeric-context` 端点单独提供；
- * 取不到 role 时按类型兜底，不会把金额截断成整数。
+ * 未配置 DISPLAY_FORMAT 时的类型默认（ADR-049 D3）：
+ * - AMOUNT 固定 2 位分组；PRICE/QTY 最多 4 位去尾零；RATE/DECIMAL 最多 6 位去尾零；
+ * - PERCENT 最多 2 位去尾零并追加字面量 %（值即人读百分数，不做 ×100）；
+ * - INTEGER 不分组（序号/项次/编号是标识符，不能显示成 1,024）；
+ * - 文本等非数值类型原样。
  */
 function formatDefaultNumber(num: number, dataType: string, locale: string, numericRole?: string | null): string {
-  if (numericRole?.trim().toUpperCase() === 'AMOUNT') {
-    return new Intl.NumberFormat(locale, {
-      useGrouping: true,
-      minimumFractionDigits: 2,
-      maximumFractionDigits: 2,
-    }).format(num)
+  const type = resolveFieldType(dataType, numericRole)
+  const format = (min: number, max: number, grouping = true) =>
+    new Intl.NumberFormat(locale, { useGrouping: grouping, minimumFractionDigits: min, maximumFractionDigits: max }).format(num)
+  switch (type) {
+    case 'AMOUNT': return format(2, 2)
+    case 'PRICE':
+    case 'QTY': return format(0, 4)
+    case 'RATE':
+    case 'DECIMAL': return format(0, 6)
+    case 'PERCENT': return `${format(0, 2)}%`
+    case 'INTEGER': return format(0, 0, false)
+    default: return String(num)
   }
-  const isInteger = /^(int|bigint|smallint|tinyint)$/.test(dataType.toLowerCase())
-  return new Intl.NumberFormat(locale, {
-    useGrouping: !isInteger,
-    minimumFractionDigits: 0,
-    maximumFractionDigits: isInteger ? 0 : 6,
-  }).format(num)
 }
 
 function formatNumberValue(
@@ -238,14 +244,15 @@ export function formatFieldValue(
   const currency = options?.currency?.trim().toUpperCase() || 'CNY'
   const type = (dataType ?? '').toLowerCase()
   const formatText = format?.trim() ?? ''
-  if (type === 'bit') return value ? '是' : '否'
-  if (type.includes('date') || type.includes('time')) return formatDateValue(value, format, locale)
-  // 文本类型也可能配置数字/日期格式（库内 nvarchar 存在 '0.##' 与 'yyyy-MM-dd'），按格式特征判断
-  const numericLike = NUMERIC_TYPES.has(type)
+  if (isBooleanFieldType(dataType)) return value ? '是' : '否'
+  if (isDateLikeFieldType(dataType)) return formatDateValue(value, format, locale)
+  // 文本类型也可能配置数字/日期格式（库内 nvarchar/TEXT 存在 '0.##' 与 'yyyy-MM-dd'），按格式特征判断
+  const numericLike = isNumericFieldType(dataType, options?.numericRole)
+    || NUMERIC_TYPES.has(type)
     || /^[NnFfGgEePpCcDdXx]\d{0,2}$/.test(formatText)
     || formatText.includes('0')
     || formatText.includes('#')
-  if (numericLike) return formatNumberValue(value, format, type, locale, currency, options?.numericRole)
+  if (numericLike) return formatNumberValue(value, format, dataType, locale, currency, options?.numericRole)
   if (/[yMdHhms]/i.test(formatText)) return formatDateValue(value, format, locale)
   return String(value)
 }
@@ -260,6 +267,8 @@ export function alignClass(align?: string | null, dataType?: string | null): str
     case 'center': return 'text-center'
     case 'right': return 'text-end'
     case 'left': return 'text-start'
-    default: return NUMERIC_TYPES.has((dataType ?? '').toLowerCase()) ? 'text-end' : 'text-start'
+    default: return isNumericFieldType(dataType) || NUMERIC_TYPES.has((dataType ?? '').toLowerCase())
+      ? 'text-end'
+      : 'text-start'
   }
 }

@@ -26,22 +26,50 @@ import {
   type TableColumn,
   type TableRelations,
 } from './expressionBuilder'
+import {
+  FIELD_TYPES,
+  FIELD_TYPE_LABELS,
+  allowsOptionsFieldType,
+  allowsPlaceholderFieldType,
+  allowsRangeFieldType,
+  allowsRegexFieldType,
+  defaultFieldDisplayFormat,
+  fieldFormatPresets,
+  isAffinityCompatible,
+  type FieldType,
+} from '../../lib/fieldTypes'
+
+/** 与 14 个系统抽象类型同步的显示预设（ADR-049）。 */
+function formatPresetsFor(dataType: string): readonly string[] {
+  return fieldFormatPresets(dataType)
+}
 
 /**
- * 显示格式预设：按数据类型给常用项。
- * 配合 `<input list>` 使用——既能从下拉选，也能自由输入，不需要额外的"自定义"开关。
+ * 切换字段类型时的配置清理（ADR-049 D4）：清空与新类型不兼容的配置项，
+ * 返回新草稿与被清理项名称，供表单给出一次性说明。
  */
-const FORMAT_PRESETS = {
-  number: ['#,##0.00', '#,##0.######', '0.00', '0.0000', '0.##', '0'],
-  date: ['yyyy-MM-dd', 'yyyy-MM-dd HH:mm', 'yyyy-MM-dd HH:mm:ss', 'HH:mm:ss'],
-  text: [],
-} as const
-
-function formatPresetsFor(dataType: string): readonly string[] {
-  const type = (dataType ?? '').toLowerCase()
-  if (type.includes('date') || type.includes('time')) return FORMAT_PRESETS.date
-  if (/int|decimal|numeric|float|money|real/.test(type)) return FORMAT_PRESETS.number
-  return FORMAT_PRESETS.text
+function applyTypeChange(value: FieldMeta, nextType: FieldType): { next: FieldMeta; cleared: string[] } {
+  const next: FieldMeta = { ...value, dataType: nextType }
+  const cleared: string[] = []
+  if (!allowsRegexFieldType(nextType) && (next.regex || next.regexMessage)) {
+    next.regex = null
+    next.regexMessage = null
+    cleared.push('正则表达式/格式提示')
+  }
+  if (!allowsOptionsFieldType(nextType) && next.options) {
+    next.options = null
+    cleared.push('下拉选项')
+  }
+  if (!allowsRangeFieldType(nextType) && (next.minValue || next.maxValue)) {
+    next.minValue = null
+    next.maxValue = null
+    cleared.push('最小值/最大值')
+  }
+  if (!allowsPlaceholderFieldType(nextType) && next.placeholder) {
+    next.placeholder = null
+    cleared.push('占位提示')
+  }
+  return { next, cleared }
 }
 
 export interface ChooserSource {
@@ -119,16 +147,7 @@ export interface SetupLookup {
   label: string
 }
 
-/** 与服务端 FieldAdminRepository.AllowedTypes 保持一致；伪类型保留兼容既有数据。 */
-const ALLOWED_TYPES = [
-  'nvarchar', 'varchar', 'nchar', 'char',
-  'int', 'bigint', 'smallint', 'tinyint',
-  'decimal', 'numeric', 'float', 'real', 'money', 'smallmoney',
-  'date', 'datetime', 'datetime2', 'smalldatetime', 'time',
-  'bit', 'uniqueidentifier', 'text', 'ntext', 'image', 'varbinary', 'binary',
-  'xml', 'timestamp', 'sql_variant', 'geometry', 'geography', 'hierarchyid',
-  'IDCard', 'URL', 'Email', 'PhoneNo', 'ZipCode', 'String', 'Integer',
-]
+/** 字段类型只接受 14 个系统抽象代码（与服务端 FieldTypeCatalog.All 一致，ADR-049）。 */
 
 export type FieldSection = 'basic' | 'sources' | 'permissions' | 'advanced' | 'history'
 
@@ -225,7 +244,7 @@ function emptyChoosers(): ChooserSource[] {
 function emptyDraft(tableId: string): FieldMeta {
   return {
     key: '', tableId,
-    label: '', dataType: 'nvarchar', width: 100, align: '', headerAlign: 'center', format: null,
+    label: '', dataType: 'TEXT', width: 100, align: '', headerAlign: 'center', format: null,
     isVisible: true, isDefault: true, isQueryable: true, isReadonly: false, isRequired: false,
     isCost: false, isSecrecy: false, defaultValue: null, verifyIndex: null, regex: null, remark: null,
     browseUrl: null, browseModuleId: null, onlyChoose: false, chooseMultiple: false, choosePage: null,
@@ -307,6 +326,7 @@ export function FieldEditorForm({ mode, tableId, fieldKey, endpoints, onCancel, 
   // P2/P4 构建器状态：过滤行/回填行（按列表位置 i{index} 键）、来源表选择、列/目标字段选择
   const [chooserUi, setChooserUi] = useState<Record<string, { filterRows: FilterRowDraft[]; returnRows: ReturnRowDraft[] }>>({})
   const [dataSourceEditor, setDataSourceEditor] = useState<{ index: number } | null>(null)
+  const [typeNotice, setTypeNotice] = useState<string | null>(null)
   // dirty 基线：取「构建器行回写后」的草稿快照，解析/序列化往返不产生假 dirty
   const baselineRef = useRef<string | null>(null)
   // 已初始化的字段标识：同字段后台重取（refetch/窗口聚焦）不覆盖编辑中的草稿
@@ -326,6 +346,7 @@ export function FieldEditorForm({ mode, tableId, fieldKey, endpoints, onCancel, 
     baselineRef.current = JSON.stringify(empty)
     loadedKeyRef.current = `empty:${tableId}`
     setSection('basic')
+    setTypeNotice(null)
   }, [mode, tableId])
 
   const loadQuery = useQuery({
@@ -363,6 +384,7 @@ export function FieldEditorForm({ mode, tableId, fieldKey, endpoints, onCancel, 
     setExprStructure(initialStructure())
     setChooserUi(ui)
     baselineRef.current = JSON.stringify(mergeChooserUi(nextDraft, ui))
+    setTypeNotice(null)
   }, [mode, loadQuery.data, loadQuery.dataUpdatedAt, tableId, fieldKey])
 
   const tablesQuery = useQuery({
@@ -581,7 +603,10 @@ export function FieldEditorForm({ mode, tableId, fieldKey, endpoints, onCancel, 
                 <div className="alert alert-danger">无法加载该字段的元数据，请确认当前账号具有字段设置权限。</div>
               ) : draft ? (
                 <div onPointerDown={event => event.stopPropagation()}>
-                  <TabbedPanel tabs={tabs} activeKey={section} onActiveKeyChange={setSection} label="字段设置分区">
+                    <TabbedPanel tabs={tabs} activeKey={section} onActiveKeyChange={setSection} label="字段设置分区">
+                    {typeNotice && (
+                      <div className="alert alert-info py-2 px-3 small" role="status">{typeNotice}</div>
+                    )}
                     <div className="row g-3">
                     {section === 'basic' && <>
                       <div className="col-md-4">
@@ -605,13 +630,29 @@ export function FieldEditorForm({ mode, tableId, fieldKey, endpoints, onCancel, 
                         <input className="form-control" value={draft.label} onChange={event => setDraft({ ...draft, label: event.target.value })} />
                       </div>
                       <div className="col-md-4">
-                        <label className="form-label">数据库类型</label>
-                        <select className="form-select" value={draft.dataType} disabled={locked} onChange={event => setDraft({ ...draft, dataType: event.target.value })}>
-                          {ALLOWED_TYPES.map((type) => <option key={type} value={type}>{type}</option>)}
+                        <label className="form-label">字段类型</label>
+                        <select
+                          className="form-select"
+                          value={draft.dataType}
+                          disabled={locked}
+                          onChange={event => {
+                            const nextType = event.target.value as FieldType
+                            const result = applyTypeChange(draft, nextType)
+                            setDraft(result.next)
+                            if (draft.dataType !== nextType) {
+                              setTypeNotice(result.cleared.length > 0
+                                ? `已切换字段类型为 ${nextType}，并清空新类型不支持的配置：${result.cleared.join('、')}。`
+                                : `已切换字段类型为 ${nextType}。`)
+                            }
+                          }}
+                        >
+                          {FIELD_TYPES.map((type) => (
+                            <option key={type} value={type}>{type}（{FIELD_TYPE_LABELS[type]}）</option>
+                          ))}
                         </select>
                         {!isNew && (
                           <div className="form-hint">
-                            类型决定录入控件与显示格式（date 只取日期、datetime 含时间）；改类型只更新元数据，不变更物理列
+                            类型决定录入控件、校验与显示格式；物理列类型与长度/精度/小数位只从 sys.columns 读取，物理亲和性不一致仅提示、不阻塞保存
                           </div>
                         )}
                       </div>
@@ -644,13 +685,13 @@ export function FieldEditorForm({ mode, tableId, fieldKey, endpoints, onCancel, 
                           list="field-format-presets"
                           value={draft.format ?? ''}
                           onChange={event => setDraft({ ...draft, format: event.target.value })}
-                          placeholder={(draft.dataType ?? '').includes('date') ? 'yyyy-MM-dd' : '#,##0.00'}
+                          placeholder={draft.dataType === 'DATE' || draft.dataType === 'DATETIME' || draft.dataType === 'TIME' ? 'yyyy-MM-dd' : '#,##0.00'}
                         />
                         <datalist id="field-format-presets">
                           {formatPresetsFor(draft.dataType ?? '').map(preset => <option key={preset} value={preset} />)}
                         </datalist>
                         <div className="form-hint">
-                          从下拉选常用格式，或直接输入。留空按类型默认：整数无小数、小数最多 6 位去尾零并带千分位；渲染时仍会做格式合法性校验。
+                          从下拉选常用格式，或直接输入。留空按类型默认：{defaultFieldDisplayFormat(draft.dataType)}；渲染时仍会做格式合法性校验。
                         </div>
                       </div>
                       <div className="col-12 d-flex gap-4">
@@ -673,7 +714,7 @@ export function FieldEditorForm({ mode, tableId, fieldKey, endpoints, onCancel, 
                           <span className={`badge ${draft.physicalExists === false ? 'bg-danger-lt' : 'bg-green-lt'}`}>
                             物理列：{draft.physicalExists === false ? '不存在' : draft.physicalType ?? '未知'}
                           </span>
-                          {draft.physicalExists && draft.typeMatches === false && (
+                          {draft.physicalExists && draft.physicalType && !isAffinityCompatible(draft.dataType, draft.physicalType) && (
                             <span className="badge bg-warning-lt">类型不一致（元数据 {draft.dataType} / 物理 {draft.physicalType ?? '—'}）</span>
                           )}
                         </div>
@@ -691,6 +732,7 @@ export function FieldEditorForm({ mode, tableId, fieldKey, endpoints, onCancel, 
                       <div className="col-md-4">
                         <label className="form-label">默认值</label>
                         <input className="form-control" value={draft.defaultValue ?? ''} disabled={locked} onChange={event => setDraft({ ...draft, defaultValue: event.target.value })} />
+                        <div className="form-hint">保存时按字段类型与物理元数据校验（非法默认值会被服务端拒绝）；布尔统一保存为 1/0。</div>
                       </div>
                       <div className="col-md-4">
                         <label className="form-label">检验顺序</label>
@@ -698,12 +740,32 @@ export function FieldEditorForm({ mode, tableId, fieldKey, endpoints, onCancel, 
                       </div>
                       <div className="col-12">
                         <label className="form-label">正则表达式</label>
-                        <input className={`form-control${regexIssue(draft.regex) ? ' is-invalid' : ''}`} value={draft.regex ?? ''} disabled={locked} placeholder="如 ^[A-Z0-9]{8}$" onChange={event => setDraft({ ...draft, regex: event.target.value })} />
+                        <input
+                          className={`form-control${regexIssue(draft.regex) ? ' is-invalid' : ''}`}
+                          value={draft.regex ?? ''}
+                          disabled={locked || !allowsRegexFieldType(draft.dataType)}
+                          placeholder={allowsRegexFieldType(draft.dataType) ? '如 ^[A-Z0-9]{8}$' : '仅文本、长文本或整数字段可配置正则'}
+                          onChange={event => setDraft({ ...draft, regex: event.target.value })}
+                        />
                         {regexIssue(draft.regex) && <div className="invalid-feedback">{regexIssue(draft.regex)}</div>}
+                        {!allowsRegexFieldType(draft.dataType) && (
+                          <div className="form-hint">正则表达式仅对文本（TEXT/LONG_TEXT）与整数字段开放；数值/日期由类型规则保证。</div>
+                        )}
                       </div>
                       <div className="col-12">
                         <label className="form-label">下拉选项（FORM_OPTIONS）</label>
-                        <input className="form-control" value={draft.options ?? ''} disabled={locked} placeholder="如 O=外含税;I=内含税;N=不含税；有值即渲染下拉框；标签末尾加 ! 表示可见但不可选（未实现的档位）" onChange={event => setDraft({ ...draft, options: event.target.value || null })} />
+                        <input
+                          className="form-control"
+                          value={draft.options ?? ''}
+                          disabled={locked || !allowsOptionsFieldType(draft.dataType)}
+                          placeholder={allowsOptionsFieldType(draft.dataType)
+                            ? '如 O=外含税;I=内含税;N=不含税；有值即渲染下拉框；标签末尾加 ! 表示可见但不可选（未实现的档位）'
+                            : '仅文本、长文本或整数字段可配置下拉选项'}
+                          onChange={event => setDraft({ ...draft, options: event.target.value || null })}
+                        />
+                        {!allowsOptionsFieldType(draft.dataType) && (
+                          <div className="form-hint">下拉选项仅对文本（TEXT/LONG_TEXT）与整数字段开放。</div>
+                        )}
                       </div>
                       <div className="col-12">
                         <label className="form-label" htmlFor="field-help">字段帮助（F_HELP）</label>
@@ -723,8 +785,8 @@ export function FieldEditorForm({ mode, tableId, fieldKey, endpoints, onCancel, 
                           id="field-placeholder"
                           className="form-control"
                           value={draft.placeholder ?? ''}
-                          disabled={locked}
-                          placeholder="输入框灰字示例；下拉字段作为空项标签（最多 200 字）"
+                          disabled={locked || !allowsPlaceholderFieldType(draft.dataType)}
+                          placeholder={allowsPlaceholderFieldType(draft.dataType) ? '输入框灰字示例；下拉字段作为空项标签（最多 200 字）' : '布尔与 GUID 字段不支持占位提示'}
                           onChange={event => setDraft({ ...draft, placeholder: event.target.value || null })}
                         />
                       </div>
@@ -734,8 +796,8 @@ export function FieldEditorForm({ mode, tableId, fieldKey, endpoints, onCancel, 
                           id="field-min-value"
                           className="form-control"
                           value={draft.minValue ?? ''}
-                          disabled={locked}
-                          placeholder="仅数值/日期字段：如 0 或 2026-01-01"
+                          disabled={locked || !allowsRangeFieldType(draft.dataType)}
+                          placeholder={allowsRangeFieldType(draft.dataType) ? '如 0 或 2026-01-01' : '仅数值/日期字段可设置'}
                           onChange={event => setDraft({ ...draft, minValue: event.target.value || null })}
                         />
                       </div>
@@ -745,8 +807,8 @@ export function FieldEditorForm({ mode, tableId, fieldKey, endpoints, onCancel, 
                           id="field-max-value"
                           className="form-control"
                           value={draft.maxValue ?? ''}
-                          disabled={locked}
-                          placeholder="如 100 或 2026-12-31"
+                          disabled={locked || !allowsRangeFieldType(draft.dataType)}
+                          placeholder={allowsRangeFieldType(draft.dataType) ? '如 100 或 2026-12-31' : '仅数值/日期字段可设置'}
                           onChange={event => setDraft({ ...draft, maxValue: event.target.value || null })}
                         />
                       </div>
@@ -858,7 +920,7 @@ export function FieldEditorForm({ mode, tableId, fieldKey, endpoints, onCancel, 
                         </label>
                         <label className="form-check">
                           <input className="form-check-input" type="checkbox" checked={draft.isAutoIncrement} disabled />
-                          <span className="form-check-label">自动增长</span>
+                          <span className="form-check-label" title="自动增长仅整数（INTEGER）字段可用，由物理列决定">自动增长（仅整数）</span>
                         </label>
                         <label className="form-check">
                           <input className="form-check-input" type="checkbox" checked={draft.isPrimaryKey ?? false} disabled />

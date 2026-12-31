@@ -190,19 +190,19 @@ public sealed class ChooserRepository(
                 // 当成"无说明"写进 F_DESC）一律视为"没有名字"，回落字段代号——占位文本非空，
                 // 只判空串的兜底拦不住，会原样显示到列上、也搜不到。本文件所有 F_DESC 表达式同此口径。
                 ["F_DESC"] = "COALESCE(NULLIF(NULLIF(NULLIF(LTRIM(RTRIM(f.F_DESC)),''),'NULL'),'&nbsp;'),LTRIM(RTRIM(f.F_ID))) LIKE @Keyword",
-                ["F_TYPE"] = "COALESCE(LTRIM(RTRIM(f.F_TYPE)),'nvarchar') LIKE @Keyword",
+                ["F_TYPE"] = "COALESCE(LTRIM(RTRIM(f.F_TYPE)),'TEXT') LIKE @Keyword",
             },
             ["menu-admin.fields"] = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
             {
                 ["F_ID"] = "LTRIM(RTRIM(f.F_ID)) LIKE @Keyword",
                 ["F_DESC"] = "COALESCE(NULLIF(NULLIF(NULLIF(LTRIM(RTRIM(f.F_DESC)),''),'NULL'),'&nbsp;'),LTRIM(RTRIM(f.F_ID))) LIKE @Keyword",
-                ["F_TYPE"] = "COALESCE(LTRIM(RTRIM(f.F_TYPE)),'nvarchar') LIKE @Keyword",
+                ["F_TYPE"] = "COALESCE(LTRIM(RTRIM(f.F_TYPE)),'TEXT') LIKE @Keyword",
             },
             ["form-designer.fields"] = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
             {
                 ["F_ID"] = "LTRIM(RTRIM(f.F_ID)) LIKE @Keyword",
                 ["F_DESC"] = "COALESCE(NULLIF(NULLIF(NULLIF(LTRIM(RTRIM(f.F_DESC)),''),'NULL'),'&nbsp;'),LTRIM(RTRIM(f.F_ID))) LIKE @Keyword",
-                ["F_TYPE"] = "COALESCE(LTRIM(RTRIM(f.F_TYPE)),'nvarchar') LIKE @Keyword",
+                ["F_TYPE"] = "COALESCE(LTRIM(RTRIM(f.F_TYPE)),'TEXT') LIKE @Keyword",
             },
             ["menu-admin.sprocs"] = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
             {
@@ -313,25 +313,25 @@ public sealed class ChooserRepository(
             {
                 ["F_ID"] = "LTRIM(RTRIM(f.F_ID))",
                 ["F_DESC"] = "COALESCE(NULLIF(NULLIF(NULLIF(LTRIM(RTRIM(f.F_DESC)),''),'NULL'),'&nbsp;'),LTRIM(RTRIM(f.F_ID)))",
-                ["DATA_TYPE"] = "COALESCE(LTRIM(RTRIM(f.F_TYPE)),'nvarchar')",
+                ["DATA_TYPE"] = "COALESCE(LTRIM(RTRIM(f.F_TYPE)),'TEXT')",
             },
             ["field-admin.fields"] = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
             {
                 ["F_ID"] = "LTRIM(RTRIM(f.F_ID))",
                 ["F_DESC"] = "COALESCE(NULLIF(NULLIF(NULLIF(LTRIM(RTRIM(f.F_DESC)),''),'NULL'),'&nbsp;'),LTRIM(RTRIM(f.F_ID)))",
-                ["F_TYPE"] = "COALESCE(LTRIM(RTRIM(f.F_TYPE)),'nvarchar')",
+                ["F_TYPE"] = "COALESCE(LTRIM(RTRIM(f.F_TYPE)),'TEXT')",
             },
             ["menu-admin.fields"] = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
             {
                 ["F_ID"] = "LTRIM(RTRIM(f.F_ID))",
                 ["F_DESC"] = "COALESCE(NULLIF(NULLIF(NULLIF(LTRIM(RTRIM(f.F_DESC)),''),'NULL'),'&nbsp;'),LTRIM(RTRIM(f.F_ID)))",
-                ["F_TYPE"] = "COALESCE(LTRIM(RTRIM(f.F_TYPE)),'nvarchar')",
+                ["F_TYPE"] = "COALESCE(LTRIM(RTRIM(f.F_TYPE)),'TEXT')",
             },
             ["form-designer.fields"] = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
             {
                 ["F_ID"] = "LTRIM(RTRIM(f.F_ID))",
                 ["F_DESC"] = "COALESCE(NULLIF(NULLIF(NULLIF(LTRIM(RTRIM(f.F_DESC)),''),'NULL'),'&nbsp;'),LTRIM(RTRIM(f.F_ID)))",
-                ["F_TYPE"] = "COALESCE(LTRIM(RTRIM(f.F_TYPE)),'nvarchar')",
+                ["F_TYPE"] = "COALESCE(LTRIM(RTRIM(f.F_TYPE)),'TEXT')",
             },
             ["menu-admin.sprocs"] = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
             {
@@ -342,7 +342,7 @@ public sealed class ChooserRepository(
                 ["T_ID"] = "LTRIM(RTRIM(t.T_ID))",
                 ["F_ID"] = "LTRIM(RTRIM(c.F_ID))",
                 ["F_DESC"] = "COALESCE(NULLIF(NULLIF(NULLIF(LTRIM(RTRIM(c.F_DESC)),''),'NULL'),'&nbsp;'),LTRIM(RTRIM(c.F_ID)))",
-                ["F_TYPE"] = "COALESCE(LTRIM(RTRIM(c.F_TYPE)),'nvarchar')",
+                ["F_TYPE"] = "COALESCE(LTRIM(RTRIM(c.F_TYPE)),'TEXT')",
             },
             ["report-admin.modules"] = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
             {
@@ -712,7 +712,7 @@ public sealed class ChooserRepository(
               AND (@Keyword = '' OR {keywordPredicate}){conditionSql};
             SELECT LTRIM(RTRIM(f.F_ID)) AS F_ID,
                    COALESCE(NULLIF(NULLIF(NULLIF(LTRIM(RTRIM(f.F_DESC)),''),'NULL'),'&nbsp;'),LTRIM(RTRIM(f.F_ID))) AS F_DESC,
-                   COALESCE(LTRIM(RTRIM(f.F_TYPE)),'nvarchar') AS F_TYPE
+                   COALESCE(LTRIM(RTRIM(f.F_TYPE)),'TEXT') AS F_TYPE
             {scope}
               AND (@Keyword = '' OR {keywordPredicate}){conditionSql}
             {orderBy}
@@ -1135,7 +1135,7 @@ public sealed class ChooserRepository(
             {fromClause};
             SELECT LTRIM(RTRIM(f.F_ID)) AS F_ID,
                    COALESCE(NULLIF(NULLIF(NULLIF(LTRIM(RTRIM(f.F_DESC)),''),'NULL'),'&nbsp;'),LTRIM(RTRIM(f.F_ID))) AS F_DESC,
-                   COALESCE(LTRIM(RTRIM(f.F_TYPE)),'nvarchar') AS DATA_TYPE
+                   COALESCE(LTRIM(RTRIM(f.F_TYPE)),'TEXT') AS DATA_TYPE
             {fromClause}
             {orderBy}
             OFFSET @Offset ROWS FETCH NEXT @PageSize ROWS ONLY;
@@ -1507,7 +1507,7 @@ public sealed class ChooserRepository(
               AND (@Keyword = '' OR {keywordPredicate}){conditionSql};
             SELECT LTRIM(RTRIM(f.F_ID)) AS F_ID,
                    COALESCE(NULLIF(NULLIF(NULLIF(LTRIM(RTRIM(f.F_DESC)),''),'NULL'),'&nbsp;'),LTRIM(RTRIM(f.F_ID))) AS F_DESC,
-                   COALESCE(LTRIM(RTRIM(f.F_TYPE)),'nvarchar') AS F_TYPE
+                   COALESCE(LTRIM(RTRIM(f.F_TYPE)),'TEXT') AS F_TYPE
             FROM dbo.FIELDS f WITH (NOLOCK)
             WHERE LTRIM(RTRIM(f.T_ID))=@Table AND COALESCE(f.IS_VIRTUAL,0)=0
               AND EXISTS (SELECT 1 FROM dbo.TABLES t WITH (NOLOCK) WHERE LTRIM(RTRIM(t.T_ID))=@Table)
@@ -1576,7 +1576,7 @@ public sealed class ChooserRepository(
               AND (@Keyword = '' OR {keywordPredicate}){conditionSql};
             SELECT t.T_ID,c.F_ID,
                    COALESCE(NULLIF(NULLIF(NULLIF(LTRIM(RTRIM(c.F_DESC)),''),'NULL'),'&nbsp;'),LTRIM(RTRIM(c.F_ID))) AS F_DESC,
-                   COALESCE(LTRIM(RTRIM(c.F_TYPE)),'nvarchar') AS F_TYPE
+                   COALESCE(LTRIM(RTRIM(c.F_TYPE)),'TEXT') AS F_TYPE
             FROM (
                 SELECT LTRIM(RTRIM(MASTER_TABLE)) T_ID FROM dbo.MODULES WHERE M_IDX=@ModuleId
                 UNION ALL
@@ -1894,15 +1894,14 @@ public sealed class ChooserRepository(
         return columns;
     }
 
-    /// <summary>FIELDS.F_TYPE → 统一选择器 dataType。</summary>
+    /// <summary>FIELDS.F_TYPE（抽象类型或旧物理类型） → 统一选择器 dataType。</summary>
     private static string MapChooserDataType(string fieldType)
     {
-        var type = fieldType.Trim().ToLowerInvariant();
-        if (type.Contains("datetime") || type.Contains("smalldatetime")) return "datetime";
-        if (type == "date") return "date";
-        if (type == "bit") return "bit";
-        if (type.Contains("int") || type.Contains("decimal") || type.Contains("numeric")
-            || type.Contains("money") || type.Contains("float") || type.Contains("real")) return "number";
+        var type = FieldTypeCatalog.Normalize(fieldType);
+        if (type == FieldTypeCatalog.DateTimeType || type == FieldTypeCatalog.Time) return "datetime";
+        if (type == FieldTypeCatalog.Date) return "date";
+        if (type == FieldTypeCatalog.Boolean) return "bit";
+        if (FieldTypeCatalog.IsNumeric(type)) return "number";
         return "string";
     }
 

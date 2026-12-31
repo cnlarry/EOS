@@ -15,6 +15,7 @@ import { describeVerdict, evaluateField } from './formValidation'
 interface ParityField {
   key: string
   dataType: string
+  physicalDataType?: string | null
   maxLength?: number | null
   isRequired?: boolean | null
   regex?: string | null
@@ -50,6 +51,7 @@ function toDefinition(field: ParityField): FormFieldDefinition {
     key: field.key,
     label: `label-${field.key}`,
     dataType: field.dataType,
+    physicalDataType: field.physicalDataType ?? null,
     displayLength: 100,
     displayFormat: null,
     isRequired: field.isRequired ?? false,

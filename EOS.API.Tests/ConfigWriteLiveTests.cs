@@ -385,7 +385,7 @@ public sealed class ConfigWriteLiveTests : IDisposable
             INSERT INTO dbo.FIELDS (T_ID,F_ID,F_DESC,F_TYPE,IS_QUERY,IS_DEFAULT_FIELDS,IS_VISIBLE,IS_READONLY,
                 DISPLAY_LENGTH,ITEM_ALIGN,HEADER_ALIGN,IS_COST,IS_SECRECY,CAN_COPY,IS_VIRTUAL,IS_AUTOINC,
                 MODIFIED_BY,MODIFIED_TIME)
-            VALUES (@Table,@Field,@Description,N'nvarchar',1,1,@Visible,@Readonly,
+            VALUES (@Table,@Field,@Description,N'TEXT',1,1,@Visible,@Readonly,
                 @Width,N'left',N'center',0,0,1,0,0,'IT',GETDATE());
             """,
             ("@Table", table), ("@Field", field), ("@Description", description),

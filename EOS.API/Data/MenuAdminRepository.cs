@@ -101,7 +101,7 @@ public sealed class MenuAdminRepository(
         const string sql = """
             SELECT LTRIM(RTRIM(f.F_ID)),
                    COALESCE(NULLIF(NULLIF(NULLIF(LTRIM(RTRIM(f.F_DESC)),''),'NULL'),'&nbsp;'),LTRIM(RTRIM(f.F_ID))),
-                   COALESCE(LTRIM(RTRIM(f.F_TYPE)),'nvarchar'),
+                   COALESCE(LTRIM(RTRIM(f.F_TYPE)),'TEXT'),
                    CAST(COALESCE(f.IS_VISIBLE,1) AS bit),
                    CAST(COALESCE(f.IS_VIRTUAL,0) AS bit),
                    CAST(COALESCE(f.IS_QUERY,1) AS bit)

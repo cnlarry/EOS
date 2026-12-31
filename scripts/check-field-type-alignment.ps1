@@ -1,24 +1,23 @@
 #Requires -Version 7.0
 <#
 .SYNOPSIS
-    连库门禁：FIELDS.F_TYPE 必须与物理列的数值族一致（声明得比物理宽，脏值会绕过校验变成 500）。
+    连库门禁：FIELDS.F_TYPE 必须是 14 个系统抽象类型之一，且与物理列亲和性一致（ADR-049）。
 
 .DESCRIPTION
-    背景（2026-10-17 实测）：模块 18010110 的 `BED_SUM` 物理是 `smallint`，`F_TYPE` 却写成 `float`。
-    校验器按 **F_TYPE** 选转换分支——`float` 走 `double.TryParse`（40 位数字合法、且不做范围校验），
-    `smallint` 走 `int.Parse`（溢出 → 可读的 400 `INVALID_VALUE`）。于是"声明比物理宽"的列，
-    任何越界值都能绕过校验漏到 SQL，再以 `500 算术溢出` 收场。
-    迁移 405 收的是"字符串族 → 数值/日期/bit"，迁移 406 收的是数值族内部；本门禁防止**再次配错**。
+    F_TYPE 自迁移 486 起只承载系统抽象类型（TEXT / LONG_TEXT / INTEGER / DECIMAL /
+    AMOUNT / PRICE / QTY / RATE / PERCENT / DATE / DATETIME / TIME / BOOLEAN / GUID），
+    物理类型/长度/精度/小数位只从 sys.columns 读取。值转换按物理类型执行，但元数据必须说对话：
+    `AMOUNT` 落在 `nvarchar` 列上、`INTEGER` 落在 `date` 列上属于配置错误，会造成显示/校验口径偏差。
 
-    判据只覆盖**族别不同**的四种组合（float/real/money ↔ 整型/定点），
-    `decimal` 与 `numeric` 是同义别名不算不一致；字符串族与数值/日期族的比较见迁移 405 的断言，
-    这里不重复（避免两处判据漂移时互相打架）。
+    两项断言：
+      1) F_TYPE 必须是 14 个抽象类型代码（大小写敏感，全大写）；
+      2) 有物理列的字段，F_TYPE 必须属于该物理列的亲和性集合（虚拟字段无物理列不参与）。
+    `binary` 等历史异常物理列归 TEXT 的已知项在脚本内具名放行、只减不增。
 
-    连库运行，不在 CI 的静态检查里——CI 没有数据库。本地按需运行，或由收口脚本串起来。
+    亲和性判据是唯一真源：同一 SQL 片段既跑真实库也跑 -SelfTest 合成样本。
 
 .PARAMETER SelfTest
     判别性自检：用合成样本对驱动同一条判据，合规必须放行、违规必须命中。
-    判据本身是**唯一真源**（同一个 SQL 片段既跑真实库也跑样本），不做两份实现。
 
 .EXAMPLE
     pwsh scripts/check-field-type-alignment.ps1
@@ -31,23 +30,35 @@ param(
 $ErrorActionPreference = 'Stop'
 
 <#
-  判据（唯一真源）：{0} 是"声明类型"表达式，{1} 是"物理类型"表达式。
-  格式化成两处使用时，除占位符外完全相同——这样自检通过就代表真实库用的也是同一条判据。
+  亲和性判据（唯一真源）：{0} 是"声明抽象类型"表达式，{1} 是"物理类型"表达式。
+  合法 = 声明类型与物理类型属于同一亲和性集合。
 #>
-$script:MismatchPredicate = @"
+$script:AffinityMatch = @"
 (
-  (LTRIM(RTRIM(ISNULL({0},''))) IN ('float','real','money','smallmoney')
-   AND {1} IN ('smallint','int','bigint','tinyint','decimal','numeric'))
-  OR
-  (LTRIM(RTRIM(ISNULL({0},''))) IN ('smallint','int','bigint','tinyint','decimal','numeric')
-   AND {1} IN ('float','real','money','smallmoney'))
+  (LTRIM(RTRIM(ISNULL({0},''))) = 'TEXT'
+   AND {1} IN ('nvarchar','varchar','nchar','char','sysname','text','ntext'))
+  OR (LTRIM(RTRIM(ISNULL({0},''))) = 'LONG_TEXT'
+   AND {1} IN ('nvarchar','varchar','text','ntext'))
+  OR (LTRIM(RTRIM(ISNULL({0},''))) = 'INTEGER'
+   AND {1} IN ('int','bigint','smallint','tinyint'))
+  OR (LTRIM(RTRIM(ISNULL({0},''))) IN ('DECIMAL','AMOUNT','PRICE','QTY','RATE','PERCENT')
+   AND {1} IN ('decimal','numeric','float','real','money','smallmoney'))
+  OR (LTRIM(RTRIM(ISNULL({0},''))) = 'DATE' AND {1} = 'date')
+  OR (LTRIM(RTRIM(ISNULL({0},''))) = 'DATETIME'
+   AND {1} IN ('datetime','datetime2','smalldatetime','datetimeoffset'))
+  OR (LTRIM(RTRIM(ISNULL({0},''))) = 'TIME' AND {1} = 'time')
+  OR (LTRIM(RTRIM(ISNULL({0},''))) = 'BOOLEAN' AND {1} = 'bit')
+  OR (LTRIM(RTRIM(ISNULL({0},''))) = 'GUID' AND {1} = 'uniqueidentifier')
 )
-AND NOT (LTRIM(RTRIM(ISNULL({0},'')))='numeric' AND {1}='decimal')
-AND NOT (LTRIM(RTRIM(ISNULL({0},'')))='decimal' AND {1}='numeric')
 "@
 
-function Format-Predicate([string] $Declared, [string] $Physical) {
-    return $script:MismatchPredicate -f $Declared, $Physical
+$script:AbstractTypes = @(
+    'TEXT', 'LONG_TEXT', 'INTEGER', 'DECIMAL', 'AMOUNT', 'PRICE', 'QTY', 'RATE', 'PERCENT',
+    'DATE', 'DATETIME', 'TIME', 'BOOLEAN', 'GUID'
+)
+
+function Format-AffinityMatch([string] $Declared, [string] $Physical) {
+    return $script:AffinityMatch -f $Declared, $Physical
 }
 
 try {
@@ -56,62 +67,89 @@ try {
     . (Join-Path $PSScriptRoot 'dev/eos-sql.ps1')
 
     if ($SelfTest) {
-        # 合成样本：真实库上现在可能是 0 条，光看"0 条"证明不了判据有效
         $cases = @(
-            @{ Declared = 'float'; Physical = 'smallint'; Expect = $true },
-            @{ Declared = 'smallint'; Physical = 'float'; Expect = $true },
-            @{ Declared = 'money'; Physical = 'decimal'; Expect = $true },
-            @{ Declared = 'decimal'; Physical = 'numeric'; Expect = $false },
-            @{ Declared = 'numeric'; Physical = 'decimal'; Expect = $false },
-            @{ Declared = 'nvarchar'; Physical = 'smallint'; Expect = $false },
-            @{ Declared = 'int'; Physical = 'int'; Expect = $false }
+            @{ Declared = 'TEXT'; Physical = 'nvarchar'; Expect = $true },
+            @{ Declared = 'TEXT'; Physical = 'nchar'; Expect = $true },
+            @{ Declared = 'AMOUNT'; Physical = 'decimal'; Expect = $true },
+            @{ Declared = 'QTY'; Physical = 'float'; Expect = $true },
+            @{ Declared = 'INTEGER'; Physical = 'smallint'; Expect = $true },
+            @{ Declared = 'DATETIME'; Physical = 'datetime'; Expect = $true },
+            @{ Declared = 'DATE'; Physical = 'datetime'; Expect = $false },
+            @{ Declared = 'INTEGER'; Physical = 'date'; Expect = $false },
+            @{ Declared = 'TEXT'; Physical = 'binary'; Expect = $false },
+            @{ Declared = 'BOOLEAN'; Physical = 'nvarchar'; Expect = $false },
+            @{ Declared = 'AMOUNT'; Physical = 'int'; Expect = $false }
         )
-        $rows = ($cases | ForEach-Object {
-            "('{0}','{1}')" -f $_.Declared, $_.Physical
-        }) -join ','
+        $rows = ($cases | ForEach-Object { "('{0}','{1}')" -f $_.Declared, $_.Physical }) -join ','
         $sql = @"
 SET NOCOUNT ON;
 DECLARE @c TABLE (declared sysname, physical sysname);
 INSERT @c VALUES $rows;
-SELECT CONCAT(c.declared, '/', c.physical)
-FROM @c c WHERE $(Format-Predicate 'c.declared' 'c.physical');
+SELECT CONCAT(c.declared, '/', c.physical, '=', CASE WHEN $(Format-AffinityMatch 'c.declared' 'c.physical') THEN '1' ELSE '0' END)
+FROM @c c;
 "@
-        $hits = @(Invoke-EosSqlQuery -Query $sql | ForEach-Object { $_.Trim() })
-        $expected = @($cases | Where-Object { $_.Expect } | ForEach-Object { "$($_.Declared)/$($_.Physical)" })
-        $missing = @($expected | Where-Object { $hits -notcontains $_ })
-        $extra = @($hits | Where-Object { $expected -notcontains $_ })
-        if ($missing.Count -gt 0 -or $extra.Count -gt 0) {
-            Write-Output "FAIL 自检：漏判 [$($missing -join ', ')] 误判 [$($extra -join ', ')]"
+        $lines = @(Invoke-EosSqlQuery -Query $sql | ForEach-Object { $_.Trim() })
+        $failures = @()
+        foreach ($case in $cases) {
+            $key = "$($case.Declared)/$($case.Physical)"
+            $line = $lines | Where-Object { $_ -like "$key=*" } | Select-Object -First 1
+            $actual = $line -like '*=1'
+            if ($actual -ne $case.Expect) { $failures += "$key 期望 $($case.Expect) 实际 $actual" }
+        }
+        if ($failures.Count -gt 0) {
+            Write-Output "FAIL 自检：$($failures -join '; ')"
             exit 1
         }
-        Write-Output "PASS 自检：$($expected.Count) 条应命中、$($cases.Count - $expected.Count) 条应放行，结论全对"
+        Write-Output "PASS 自检：$($cases.Count) 条亲和性样本结论全对"
         exit 0
     }
 
-    $predicate = Format-Predicate 'f.F_TYPE' 'TYPE_NAME(c.user_type_id)'
+    $allowPhysicalMismatch = @(
+        # 历史 binary 列（AUDIT_FIELD_CHANGE.VALUE_HASH）统一归 TEXT 仅作亲和性提示，只减不增
+        'AUDIT_FIELD_CHANGE.VALUE_HASH'
+    )
+
+    $abstractList = ($script:AbstractTypes | ForEach-Object { "N'$_'" }) -join ','
     $sql = @"
 SET NOCOUNT ON;
 SELECT CONCAT(LTRIM(RTRIM(f.T_ID)), '.', LTRIM(RTRIM(f.F_ID)),
-              '  声明=', LTRIM(RTRIM(ISNULL(f.F_TYPE, '<空>'))),
-              '  物理=', TYPE_NAME(c.user_type_id),
-              '(', c.precision, ',', c.scale, ')')
+              '|', LTRIM(RTRIM(ISNULL(f.F_TYPE, '<空>'))),
+              '|', ISNULL(TYPE_NAME(c.user_type_id), '<无>'))
   FROM dbo.FIELDS f
-  JOIN sys.columns c
-    ON c.object_id = OBJECT_ID('dbo.' + LTRIM(RTRIM(f.T_ID)))
-   AND c.name = LTRIM(RTRIM(f.F_ID))
- WHERE $predicate
+  LEFT JOIN sys.objects o
+    ON o.name = LTRIM(RTRIM(f.T_ID)) AND o.type IN ('U', 'V') AND o.schema_id = SCHEMA_ID(N'dbo')
+  LEFT JOIN sys.columns c
+    ON c.object_id = o.object_id AND c.name = LTRIM(RTRIM(f.F_ID))
+ WHERE f.F_TYPE IS NULL
+    OR f.F_TYPE COLLATE Latin1_General_CS_AS NOT IN ($abstractList)
+    OR (c.column_id IS NOT NULL
+        AND NOT $(Format-AffinityMatch 'f.F_TYPE' 'TYPE_NAME(c.user_type_id)'))
  ORDER BY f.T_ID, f.F_ID;
 "@
-    $offenders = @(Invoke-EosSqlQuery -Query $sql | ForEach-Object { $_.Trim() } | Where-Object { $_ -ne '' })
-    if ($offenders.Count -gt 0) {
-        Write-Output "FAIL F_TYPE 与物理列数值族不一致（声明比物理宽，越界值会绕过校验变成 500），共 $($offenders.Count) 处："
-        $offenders | Select-Object -First 20 | ForEach-Object { Write-Output "  $_" }
-        if ($offenders.Count -gt 20) { Write-Output "  …… 其余 $($offenders.Count - 20) 处略" }
-        Write-Output '  修法：迁移把 F_TYPE 对齐到物理列类型（见 405 / 406），并对受影响模块标脏 + 重发布。'
+    $rows = @(Invoke-EosSqlQuery -Query $sql | ForEach-Object { $_.Trim() } | Where-Object { $_ -ne '' })
+    $problems = @()
+    foreach ($row in $rows) {
+        $parts = $row -split '\|'
+        if ($parts.Count -lt 3) { continue }
+        if ($allowPhysicalMismatch -contains $parts[0]) { continue }
+        $problems += $row
+    }
+
+    # CK_FIELDS_TYPE 约束必须存在（只允许 14 个抽象代码）
+    $constraint = @(Invoke-EosSqlQuery -Query "SELECT name FROM sys.check_constraints WHERE parent_object_id=OBJECT_ID(N'dbo.FIELDS') AND name=N'CK_FIELDS_TYPE';" | ForEach-Object { $_.Trim() } | Where-Object { $_ -ne '' })
+    if ($constraint.Count -eq 0) {
+        $problems += '缺失约束 CK_FIELDS_TYPE（FIELDS.F_TYPE 必须只允许 14 个抽象代码）'
+    }
+
+    if ($problems.Count -gt 0) {
+        Write-Output "FAIL F_TYPE 抽象类型/物理亲和性不一致，共 $($problems.Count) 处（表|字段|声明|物理）："
+        $problems | Select-Object -First 30 | ForEach-Object { Write-Output "  $_" }
+        if ($problems.Count -gt 30) { Write-Output "  …… 其余 $($problems.Count - 30) 处略" }
+        Write-Output '  修法：字段类型只取 14 个抽象代码（ADR-049），物理亲和性不一致按字段设置改成正确类型；虚拟字段无物理列不参与。'
         exit 1
     }
 
-    Write-Output 'PASS F_TYPE 与物理列的数值族一致'
+    Write-Output 'PASS F_TYPE 全为 14 个抽象代码且与物理列亲和性一致（CK_FIELDS_TYPE 存在）'
     exit 0
 }
 catch {

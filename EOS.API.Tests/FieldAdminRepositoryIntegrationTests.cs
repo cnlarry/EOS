@@ -158,13 +158,12 @@ public sealed class FieldAdminRepositoryIntegrationTests : IDisposable
             Assert.Equal(0, second.Created);
             Assert.Equal(1, second.Skipped);
 
-            // 生成后元数据可见且指向真实物理列
+            // 生成后元数据可见且指向真实物理列（抽象类型与物理列亲和性一致）
             var meta = await _repository.GetMetadataAsync(candidate.Value.Table, candidate.Value.Field, CancellationToken.None);
             Assert.NotNull(meta);
             Assert.True(meta!.PhysicalExists);
-            Assert.Equal(meta.Field.DataType, meta.PhysicalType, ignoreCase: true);
+            Assert.True(FieldTypeCatalog.IsAffinityCompatible(meta.Field.DataType, meta.PhysicalType));
             Assert.True(meta.TypeMatches);
-            Assert.Equal(meta.Field.DataType, meta.PhysicalType, ignoreCase: true);
         }
         finally
         {
@@ -186,7 +185,7 @@ public sealed class FieldAdminRepositoryIntegrationTests : IDisposable
         var reportModuleId = Random.Shared.Next(100_000_000, 999_999_999);
         var sql = $"""
             INSERT INTO dbo.FIELDS (T_ID,F_ID,F_DESC,F_TYPE,IS_QUERY,IS_DEFAULT_FIELDS,IS_VISIBLE,MODIFIED_BY,MODIFIED_TIME)
-            VALUES (N'{table}',N'{field}',N'联动清理测试','nvarchar',1,1,0,'IT',GETDATE());
+            VALUES (N'{table}',N'{field}',N'联动清理测试','TEXT',1,1,0,'IT',GETDATE());
             INSERT INTO dbo.SYS_DEFAULT_COLUMN (T_ID,T_ID_R,F_IDX,F_ID)
             VALUES (N'{table}',N'{table}',{fIdx},N'{field}');
             INSERT INTO dbo.SYS_REPORT_PARAMETER (M_IDX,SERIAL_NO,F_ID,F_TYPE,F_DESC,F_VALUE)
@@ -242,9 +241,9 @@ public sealed class FieldAdminRepositoryIntegrationTests : IDisposable
         var virtualField = $"ZZ_FA_VIRT_{Random.Shared.Next(100000, 999999)}";
         var sql = $"""
             INSERT INTO dbo.FIELDS (T_ID,F_ID,F_DESC,F_TYPE,IS_QUERY,IS_DEFAULT_FIELDS,IS_VISIBLE,IS_VIRTUAL,VIRTUAL_EXP,MODIFIED_BY,MODIFIED_TIME)
-            VALUES (N'{table}',N'{ghost}',N'幽灵字段测试','nvarchar',0,0,0,0,NULL,'IT',GETDATE());
+            VALUES (N'{table}',N'{ghost}',N'幽灵字段测试','TEXT',0,0,0,0,NULL,'IT',GETDATE());
             INSERT INTO dbo.FIELDS (T_ID,F_ID,F_DESC,F_TYPE,IS_QUERY,IS_DEFAULT_FIELDS,IS_VISIBLE,IS_VIRTUAL,VIRTUAL_EXP,MODIFIED_BY,MODIFIED_TIME)
-            VALUES (N'{table}',N'{virtualField}',N'虚拟字段测试','nvarchar',0,0,0,1,N'COMPANY_ID','IT',GETDATE());
+            VALUES (N'{table}',N'{virtualField}',N'虚拟字段测试','TEXT',0,0,0,1,N'COMPANY_ID','IT',GETDATE());
             """;
 
         var orphansBefore = await OrphanCountAsync(table);
@@ -320,7 +319,7 @@ public sealed class FieldAdminRepositoryIntegrationTests : IDisposable
             var code = await _repository.GetMetadataAsync(table, "CODE", CancellationToken.None);
             Assert.NotNull(code);
             Assert.Equal("编号", code!.Field.Label);
-            Assert.Equal("nvarchar", code.Field.DataType, ignoreCase: true);
+            Assert.Equal("TEXT", code.Field.DataType, ignoreCase: true);
             Assert.True(code.IsPrimaryKey);
             Assert.True(code.PhysicalExists);
             var computed = await _repository.GetMetadataAsync(table, "REMARK_LEN", CancellationToken.None);

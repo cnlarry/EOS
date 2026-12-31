@@ -1,3 +1,5 @@
+import { isBooleanFieldType } from '../../lib/fieldTypes'
+
 /**
  * 列表复合格合并（CELL_GROUP / CELL_ROLE）：
  * - 同组主字段（role=1）与从字段（role=2）在列表里合成一列，从字段不再单独成列；
@@ -30,7 +32,7 @@ export function pairFields<T extends PairFieldShape>(fields: T[]): FieldPair<T>[
   for (const field of fields) {
     const group = groupKey(field)
     if (!group) continue
-    if ((field.dataType ?? '').toLowerCase().includes('bit')) continue
+    if (isBooleanFieldType(field.dataType)) continue
     if (field.cellRole === 1 && !mainByGroup.has(group)) mainByGroup.set(group, field)
     if (field.cellRole === 2 && !companionByGroup.has(group)) companionByGroup.set(group, field)
   }

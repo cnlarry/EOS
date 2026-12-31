@@ -4,8 +4,8 @@
 
 .DESCRIPTION
     汇总规则由运行期按元数据发现（EOS.API/Data/Workbench/MasterAmountRollup.cs）：
-    主表列 C 与明细同名列 C 名称相同、数据类型相同、且两侧 FIELDS.NUMERIC_ROLE='AMOUNT'。
-    发现规则是隐式的——改列名、加同名列、漏登记语义都会静默改变行为，故用本门禁把
+    主表列 C 与明细同名列 C 名称相同、数据类型相同、且两侧 FIELDS.F_TYPE='AMOUNT'（抽象金额类型，ADR-049）。
+    发现规则是隐式的——改列名、加同名列、漏登记类型都会静默改变行为，故用本门禁把
     「发现结果」与「库内事实」对起来：
 
       1) 逐键对账：对每个被发现的 (主从表对, 列)，凡有明细行的主表记录，
@@ -35,8 +35,8 @@ SELECT DISTINCT m.MASTER_TABLE AS M, d.T_ID AS D INTO #D FROM dbo.MODULES m
 SELECT p.M AS MASTER_TABLE, p.D AS DETAIL_TABLE, f.F_ID AS COLUMN_NAME,
        CASE WHEN ISNULL(f.IS_READONLY,0)=1 THEN 1 ELSE 0 END AS IS_READONLY
 FROM #D p
-JOIN dbo.FIELDS f ON f.T_ID = p.M AND f.NUMERIC_ROLE = N'AMOUNT'
-JOIN dbo.FIELDS d ON d.T_ID = p.D AND d.F_ID = f.F_ID AND d.NUMERIC_ROLE = N'AMOUNT'
+JOIN dbo.FIELDS f ON f.T_ID = p.M AND f.F_TYPE = N'AMOUNT'
+JOIN dbo.FIELDS d ON d.T_ID = p.D AND d.F_ID = f.F_ID AND d.F_TYPE = N'AMOUNT'
 WHERE COL_LENGTH('dbo.'+QUOTENAME(p.M), f.F_ID) IS NOT NULL
   AND COL_LENGTH('dbo.'+QUOTENAME(p.D), f.F_ID) IS NOT NULL
   AND (SELECT TYPE_NAME(c.user_type_id) FROM sys.columns c WHERE c.object_id=OBJECT_ID('dbo.'+QUOTENAME(p.M)) AND c.name=f.F_ID)
@@ -45,7 +45,7 @@ ORDER BY p.M, f.F_ID;
 '@
     $rules = @(Invoke-EosSqlQuery -Query $discover)
     if ($rules.Count -eq 0) {
-        throw '发现规则为空：元数据（MODULES.MASTER_TABLE/DETAIL_TABLE、FIELDS.NUMERIC_ROLE）不完整，门禁无从判定。'
+        throw '发现规则为空：元数据（MODULES.MASTER_TABLE/DETAIL_TABLE、FIELDS.F_TYPE=AMOUNT）不完整，门禁无从判定。'
     }
 
     $problems = New-Object System.Collections.ArrayList

@@ -478,7 +478,7 @@ public sealed class RestrictedExpressionGateIntegrationTests
                 (T_ID,F_ID,F_DESC,F_TYPE,IS_QUERY,IS_DEFAULT_FIELDS,IS_VISIBLE,IS_VIRTUAL,IS_COST,IS_SECRECY,
                  IS_READONLY,CAN_COPY,DISPLAY_LENGTH,MODIFIED_BY,MODIFIED_TIME)
             VALUES
-                (@Table,@Field,N'受控表达式用例夹具',N'nvarchar',1,1,1,0,0,0,0,1,100,N'integration-test',GETDATE());
+                (@Table,@Field,N'受控表达式用例夹具',N'TEXT',1,1,1,0,0,0,0,1,100,N'integration-test',GETDATE());
             """, connection);
         command.Parameters.Add("@Table", SqlDbType.NVarChar, 100).Value = GateTable;
         command.Parameters.Add("@Field", SqlDbType.NVarChar, 100).Value = GateField;

@@ -82,15 +82,8 @@ public sealed class FieldAdminRepository(
         "NULL", "&nbsp;",
     };
 
-    private static readonly HashSet<string> AllowedTypes = new(StringComparer.OrdinalIgnoreCase)
-    {
-        "nvarchar", "varchar", "nchar", "char", "int", "bigint", "smallint", "tinyint", "decimal", "numeric",
-        "float", "real", "money", "smallmoney", "date", "datetime", "datetime2", "smalldatetime", "time", "bit",
-        "uniqueidentifier", "text", "ntext", "image", "varbinary", "binary", "xml", "timestamp", "sql_variant",
-        "geometry", "geography", "hierarchyid",
-        // Pseudo-types kept editable so existing rows do not fail on save
-        "IDCard", "URL", "Email", "PhoneNo", "ZipCode", "String", "Integer"
-    };
+    // 字段类型只接受 14 个系统抽象类型（ADR-049）；历史物理/伪类型在 NormalizeInput 里归一。
+    private static readonly IReadOnlySet<string> AllowedTypes = FieldTypeCatalog.AllSet;
     private static readonly HashSet<string> AllowedAlign = new(StringComparer.OrdinalIgnoreCase)
     {
         "", "left", "center", "right"
@@ -711,7 +704,7 @@ public sealed class FieldAdminRepository(
         await using var connection = CreateConnection();
         await connection.OpenAsync(token);
         const string sql = """
-            SELECT LTRIM(RTRIM(F_ID)),COALESCE(NULLIF(NULLIF(NULLIF(LTRIM(RTRIM(F_DESC)),''),'NULL'),'&nbsp;'),LTRIM(RTRIM(F_ID))),COALESCE(F_TYPE,'nvarchar'),
+            SELECT LTRIM(RTRIM(F_ID)),COALESCE(NULLIF(NULLIF(NULLIF(LTRIM(RTRIM(F_DESC)),''),'NULL'),'&nbsp;'),LTRIM(RTRIM(F_ID))),COALESCE(F_TYPE,'TEXT'),
                    COALESCE(DISPLAY_LENGTH,100),COALESCE(NULLIF(ITEM_ALIGN,''),'left'),COALESCE(NULLIF(HEADER_ALIGN,''),'center'),
                    DISPLAY_FORMAT,CAST(COALESCE(IS_VISIBLE,1) AS bit),CAST(COALESCE(IS_DEFAULT_FIELDS,0) AS bit),
                    CAST(COALESCE(IS_QUERY,1) AS bit),CAST(COALESCE(IS_READONLY,0) AS bit),CAST(COALESCE(IS_VERIFY,0) AS bit),
@@ -771,7 +764,7 @@ public sealed class FieldAdminRepository(
             lastUpdatedBy, lastUpdatedAt, isPrimaryKey,
             physicalType is not null,
             physicalType,
-            physicalType is null ? null : string.Equals(physicalType, input.DataType.Trim(), StringComparison.OrdinalIgnoreCase),
+            physicalType is null ? null : FieldTypeCatalog.IsAffinityCompatible(input.DataType, physicalType),
             WorkflowStates.IsLifecycleColumn(field));
     }
 
@@ -864,7 +857,7 @@ public sealed class FieldAdminRepository(
             ORDER BY c.column_id;
             """;
         var virtualSql = """
-            SELECT LTRIM(RTRIM(f.F_ID)), COALESCE(NULLIF(LTRIM(RTRIM(f.F_TYPE)),''),'nvarchar'),
+            SELECT LTRIM(RTRIM(f.F_ID)), COALESCE(NULLIF(LTRIM(RTRIM(f.F_TYPE)),''),'TEXT'),
                    LTRIM(RTRIM(COALESCE(f.F_DESC,''))), CAST(1 AS bit) AS IS_VIRTUAL
             FROM dbo.FIELDS f WITH (NOLOCK)
             WHERE f.T_ID=@TableId AND COALESCE(f.IS_VIRTUAL,0)=1
@@ -988,6 +981,8 @@ public sealed class FieldAdminRepository(
                     nameof(request));
         }
         // 新增出来的字段是物理列（IS_VIRTUAL=0）：虚拟表达式一律拒绝，转换函数可随新增一起配置
+        var physicalInfo = await GetPhysicalColumnInfoAsync(connection, transaction, request.TableId, request.FieldId, token);
+        field = NormalizeDefaultForSave(field, physicalInfo, isVirtual: false, isAutoIncrement: false, request.FieldId);
         if (!string.IsNullOrWhiteSpace(field.VirtualExpression))
             throw new ArgumentException("新增字段是物理列，不接受虚拟表达式；虚拟字段需另行登记。", nameof(request));
         if (!string.IsNullOrWhiteSpace(field.ConvertFunction))
@@ -1003,13 +998,13 @@ public sealed class FieldAdminRepository(
                  REGEX,DISPLAY_LENGTH,DISPLAY_FORMAT,HEADER_ALIGN,ITEM_ALIGN,IS_VERIFY,VERIFY_INDEX,
                  IS_READONLY,IS_VISIBLE,IS_VIRTUAL,IS_AUTOINC,IS_QUERY,IS_COST,IS_SECRECY,DFT_VALUE,
                  CAN_COPY,IS_DEFAULT_FIELDS,CONVERT_FUNCTION,F_REMARK,F_HELP,
-                 PLACEHOLDER,MIN_VALUE,MAX_VALUE,VERIFY_MESSAGE,REGEX_MESSAGE,MODIFIED_BY,MODIFIED_TIME)
+                 PLACEHOLDER,MIN_VALUE,MAX_VALUE,VERIFY_MESSAGE,REGEX_MESSAGE,NUMERIC_ROLE,MODIFIED_BY,MODIFIED_TIME)
             VALUES
                 (@TableId,@FieldId,@Label,@DataType,NULL,@BrowseModuleId,@OnlyChoose,@ChoosePage,@ChooseMultiple,
                  @Regex,@Width,@Format,@HeaderAlign,@Align,@Required,@VerifyIndex,
                  @Readonly,@Visible,0,0,@Queryable,@Cost,@Secrecy,@DefaultValue,
                  @CanCopy,@Default,@ConvertFunction,@Remark,@Help,
-                 @Placeholder,@MinValue,@MaxValue,@VerifyMessage,@RegexMessage,@UpdatedBy,GETDATE());
+                 @Placeholder,@MinValue,@MaxValue,@VerifyMessage,@RegexMessage,@NumericRole,@UpdatedBy,GETDATE());
             """;
         await using var command = new SqlCommand(sql, connection, transaction);
         AddIdentity(command, request.TableId, request.FieldId);
@@ -1112,10 +1107,13 @@ public sealed class FieldAdminRepository(
         {
             throw new ArgumentException(locked, nameof(field));
         }
+        var savePhysical = await GetPhysicalColumnInfoAsync(connection, transaction, tableId, fieldId, token);
+        var saveFlags = await ReadFieldFlagsAsync(connection, transaction, tableId, fieldId, token);
+        field = NormalizeDefaultForSave(field, savePhysical, saveFlags.IsVirtual, saveFlags.IsAutoIncrement, fieldId);
 
         const string sql = """
             UPDATE dbo.FIELDS SET
-                F_DESC=@Label,F_TYPE=@DataType,DISPLAY_LENGTH=@Width,ITEM_ALIGN=@Align,HEADER_ALIGN=@HeaderAlign,
+                F_DESC=@Label,F_TYPE=@DataType,NUMERIC_ROLE=@NumericRole,DISPLAY_LENGTH=@Width,ITEM_ALIGN=@Align,HEADER_ALIGN=@HeaderAlign,
                 DISPLAY_FORMAT=@Format,IS_VISIBLE=@Visible,IS_DEFAULT_FIELDS=@Default,IS_QUERY=@Queryable,
                 IS_READONLY=@Readonly,IS_VERIFY=@Required,IS_COST=@Cost,IS_SECRECY=@Secrecy,DFT_VALUE=@DefaultValue,
                 VERIFY_INDEX=@VerifyIndex,REGEX=@Regex,F_REMARK=@Remark,F_HELP=@Help,
@@ -1186,11 +1184,11 @@ public sealed class FieldAdminRepository(
         string fieldId,
         CancellationToken token)
     {
-        // Snapshot defaults must mirror GetMetadataAsync ('left' align, 'nvarchar' type):
+        // Snapshot defaults must mirror GetMetadataAsync ('left' align, 'TEXT' type):
         // the optimistic lock compares the client round-tripped snapshot against this read,
         // so any defaulting mismatch reports a phantom concurrent modification on every save.
         const string sql = """
-             SELECT COALESCE(NULLIF(NULLIF(NULLIF(LTRIM(RTRIM(F_DESC)),''),'NULL'),'&nbsp;'),LTRIM(RTRIM(F_ID))),COALESCE(F_TYPE,'nvarchar'),COALESCE(DISPLAY_LENGTH,100),
+             SELECT COALESCE(NULLIF(NULLIF(NULLIF(LTRIM(RTRIM(F_DESC)),''),'NULL'),'&nbsp;'),LTRIM(RTRIM(F_ID))),COALESCE(F_TYPE,'TEXT'),COALESCE(DISPLAY_LENGTH,100),
                     COALESCE(NULLIF(LTRIM(RTRIM(ITEM_ALIGN)),''),'left'),COALESCE(NULLIF(HEADER_ALIGN,''),'center'),DISPLAY_FORMAT,
                    CAST(COALESCE(IS_VISIBLE,1) AS bit),CAST(COALESCE(IS_DEFAULT_FIELDS,0) AS bit),CAST(COALESCE(IS_QUERY,1) AS bit),
                    CAST(COALESCE(IS_READONLY,0) AS bit),CAST(COALESCE(IS_VERIFY,0) AS bit),CAST(COALESCE(IS_COST,0) AS bit),
@@ -1280,6 +1278,9 @@ public sealed class FieldAdminRepository(
     {
         command.Parameters.Add("@Label", SqlDbType.NVarChar, 300).Value = input.Label.Trim();
         command.Parameters.Add("@DataType", SqlDbType.NVarChar, 100).Value = input.DataType;
+        // NUMERIC_ROLE 过渡期为类型推导的兼容列（ADR-049）：写路径同步派生值，不单独配置
+        command.Parameters.Add("@NumericRole", SqlDbType.NVarChar, 16).Value =
+            (object?)FieldTypeCatalog.NumericRoleFor(input.DataType) ?? DBNull.Value;
         command.Parameters.Add("@Width", SqlDbType.Int).Value = input.Width;
         command.Parameters.Add("@Align", SqlDbType.NVarChar, 50).Value = input.Align ?? "";
         command.Parameters.Add("@HeaderAlign", SqlDbType.NVarChar, 50).Value = input.HeaderAlign;
@@ -1323,6 +1324,7 @@ public sealed class FieldAdminRepository(
         {
             ["F_DESC"] = input.Label.Trim(),
             ["F_TYPE"] = input.DataType,
+            ["NUMERIC_ROLE"] = DbText(FieldTypeCatalog.NumericRoleFor(input.DataType)),
             ["DISPLAY_LENGTH"] = input.Width.ToString(CultureInfo.InvariantCulture),
             ["ITEM_ALIGN"] = input.Align ?? "",
             ["HEADER_ALIGN"] = input.HeaderAlign,
@@ -1528,6 +1530,219 @@ public sealed class FieldAdminRepository(
         changes.Add(new AuditFieldChange(column, oldValue, newValue, null));
     }
 
+    private sealed record PhysicalColumnInfo(string? PhysicalType, int? MaxLength, int? Precision, int? Scale);
+
+    /// <summary>读取字段物理列的元数据（ADR-049：类型/长度/精度只从 sys.columns 读）。</summary>
+    private static async Task<PhysicalColumnInfo> GetPhysicalColumnInfoAsync(
+        SqlConnection connection,
+        SqlTransaction? transaction,
+        string tableId,
+        string fieldId,
+        CancellationToken token)
+    {
+        const string sql = """
+            SELECT TYPE_NAME(c.user_type_id) AS PHYSICAL_TYPE,
+                   CASE WHEN t.user_type_id IN (231,239) THEN CASE WHEN c.max_length = -1 THEN NULL ELSE c.max_length / 2 END
+                        WHEN t.user_type_id IN (167,175,35,99) THEN CASE WHEN c.max_length = -1 THEN NULL ELSE c.max_length END
+                        ELSE NULL END AS MAX_LENGTH,
+                   CAST(c.precision AS int) AS TYPE_PRECISION,
+                   CAST(c.scale AS int) AS TYPE_SCALE
+            FROM sys.columns c
+            JOIN sys.objects o ON c.object_id=o.object_id AND o.type IN ('U','V')
+            JOIN sys.schemas s ON o.schema_id=s.schema_id
+            JOIN sys.types t ON c.user_type_id=t.user_type_id
+            WHERE s.name=N'dbo' AND o.name=@TableId AND c.name=@FieldId;
+            """;
+        await using var command = new SqlCommand(sql, connection, transaction);
+        command.Parameters.Add("@TableId", SqlDbType.NVarChar, 100).Value = tableId;
+        command.Parameters.Add("@FieldId", SqlDbType.NVarChar, 100).Value = fieldId.Trim();
+        await using var reader = await command.ExecuteReaderAsync(token);
+        if (!await reader.ReadAsync(token)) return new(null, null, null, null);
+        return new(
+            reader.IsDBNull(0) ? null : reader.GetString(0),
+            reader.IsDBNull(1) ? null : reader.GetInt32(1),
+            reader.IsDBNull(2) ? null : reader.GetInt32(2),
+            reader.IsDBNull(3) ? null : reader.GetInt32(3));
+    }
+
+    private static async Task<(bool IsVirtual, bool IsAutoIncrement)> ReadFieldFlagsAsync(
+        SqlConnection connection,
+        SqlTransaction? transaction,
+        string tableId,
+        string fieldId,
+        CancellationToken token)
+    {
+        const string sql = """
+            SELECT CAST(COALESCE(IS_VIRTUAL,0) AS bit), CAST(COALESCE(IS_AUTOINC,0) AS bit)
+            FROM dbo.FIELDS WHERE T_ID=@TableId AND LTRIM(RTRIM(F_ID))=@FieldId;
+            """;
+        await using var command = new SqlCommand(sql, connection, transaction);
+        command.Parameters.Add("@TableId", SqlDbType.NVarChar, 100).Value = tableId;
+        command.Parameters.Add("@FieldId", SqlDbType.NVarChar, 100).Value = fieldId.Trim();
+        await using var reader = await command.ExecuteReaderAsync(token);
+        return await reader.ReadAsync(token) ? (reader.GetBoolean(0), reader.GetBoolean(1)) : (false, false);
+    }
+
+    /// <summary>
+    /// 字段保存时的默认值校验与规范化（ADR-049 D4/D5）：默认值与业务字段同一套规则，
+    /// 非法默认值直接拒绝；布尔统一落库为 1/0；虚拟/自增/系统列不接受默认值。
+    /// </summary>
+    private static FieldAdminInput NormalizeDefaultForSave(
+        FieldAdminInput input,
+        PhysicalColumnInfo column,
+        bool isVirtual,
+        bool isAutoIncrement,
+        string fieldId)
+    {
+        static void Fail(string message) => throw new ArgumentException(message, nameof(input));
+        var raw = string.IsNullOrWhiteSpace(input.DefaultValue) ? null : input.DefaultValue.Trim();
+        if (raw is null) return input with { DefaultValue = null };
+        // 自动增长、虚拟字段与系统列不接受默认值：保存时清空（不阻断其它属性保存）。
+        if (isVirtual || isAutoIncrement || WorkflowStates.IsLifecycleColumn(fieldId.Trim())
+            || RecordPayloadValidator.IsAuditColumn(fieldId.Trim()))
+            return input with { DefaultValue = null };
+
+        var type = FieldTypeCatalog.Normalize(input.DataType);
+        string normalized = raw;
+        switch (type)
+        {
+            case FieldTypeCatalog.Boolean:
+                var lower = raw.ToLowerInvariant();
+                if (lower is "1" or "true" or "是") normalized = "1";
+                else if (lower is "0" or "false" or "否") normalized = "0";
+                else Fail("布尔字段的默认值只能是 0/1/true/false/是/否。");
+                break;
+            case FieldTypeCatalog.Integer:
+                var digits = raw.Replace(",", string.Empty);
+                if (!long.TryParse(digits, NumberStyles.Integer, CultureInfo.InvariantCulture, out var integer))
+                    Fail("整数字段的默认值必须是整数。");
+                CheckIntegerDomain(integer, column.PhysicalType, Fail);
+                if (HasOptions(input.Options) && !OptionContains(input.Options, raw))
+                    Fail("默认值不在下拉选项范围内。");
+                normalized = digits;
+                break;
+            case FieldTypeCatalog.Decimal:
+            case FieldTypeCatalog.Amount:
+            case FieldTypeCatalog.Price:
+            case FieldTypeCatalog.Qty:
+            case FieldTypeCatalog.Rate:
+            case FieldTypeCatalog.Percent:
+                if (!decimal.TryParse(raw.Replace(",", string.Empty), NumberStyles.Number, CultureInfo.InvariantCulture, out var number))
+                    Fail("数值字段的默认值必须是数值。");
+                if (FieldTypeCatalog.IsPhysicalDecimalOrNumeric(column.PhysicalType)
+                    && column.Precision is int precision && column.Scale is int scale)
+                {
+                    var roundScale = Math.Clamp(scale, 0, 28);
+                    if (decimal.Round(number, roundScale, MidpointRounding.AwayFromZero) != number)
+                        Fail($"默认值小数位超出精度（最多 {roundScale} 位）。");
+                    var integerDigits = Math.Max(0, precision - scale);
+                    if (integerDigits < 28)
+                    {
+                        var limit = (decimal)Math.Pow(10, integerDigits);
+                        if (Math.Abs(number) >= limit)
+                            Fail($"默认值超出精度范围（整数部分最多 {integerDigits} 位）。");
+                    }
+                }
+                CheckNumericBounds(input, number, Fail);
+                break;
+            case FieldTypeCatalog.Date:
+            case FieldTypeCatalog.DateTimeType:
+                if (type == FieldTypeCatalog.Date || type == FieldTypeCatalog.DateTimeType)
+                {
+                    if (raw.Equals("D", StringComparison.OrdinalIgnoreCase))
+                    {
+                        normalized = "D";
+                        break;
+                    }
+                }
+                if (!DateTime.TryParse(raw, CultureInfo.InvariantCulture, DateTimeStyles.AllowWhiteSpaces, out var moment))
+                    Fail("日期字段的默认值必须是合法日期。");
+                if (type == FieldTypeCatalog.Date && moment.TimeOfDay != TimeSpan.Zero)
+                    Fail("日期字段的默认值不能包含时间部分。");
+                CheckDateBounds(input, moment, Fail);
+                break;
+            case FieldTypeCatalog.Time:
+                if (!DateTime.TryParse(raw, CultureInfo.InvariantCulture, DateTimeStyles.AllowWhiteSpaces, out _))
+                    Fail("时间字段的默认值必须是合法时间。");
+                break;
+            case FieldTypeCatalog.Guid:
+                if (!Guid.TryParse(raw, out _)) Fail("GUID 字段的默认值必须是合法 GUID。");
+                break;
+            default:
+                if (column.MaxLength is int maxLength && raw.Length > maxLength)
+                    Fail($"默认值长度超出字段长度（最多 {maxLength} 字符）。");
+                if (HasOptions(input.Options) && !OptionContains(input.Options, raw))
+                    Fail("默认值不在下拉选项范围内。");
+                if (!string.IsNullOrWhiteSpace(input.Regex) && !MatchesRegex(raw, input.Regex))
+                    Fail("默认值不符合字段正则。");
+                break;
+        }
+        return input with { DefaultValue = normalized };
+    }
+
+    private static bool HasOptions(string? options) =>
+        FieldOptionParser.Parse(options).Count > 0;
+
+    private static bool OptionContains(string? options, string value) =>
+        FieldOptionParser.Parse(options).Any(option => string.Equals(option.Value, value, StringComparison.Ordinal));
+
+    private static bool MatchesRegex(string value, string pattern)
+    {
+        try
+        {
+            return new Regex(pattern, RegexOptions.None, TimeSpan.FromSeconds(1)).IsMatch(value);
+        }
+        catch (ArgumentException)
+        {
+            return false;
+        }
+        catch (RegexMatchTimeoutException)
+        {
+            return false;
+        }
+    }
+
+    private static void CheckIntegerDomain(long value, string? physicalType, Action<string> fail)
+    {
+        var type = physicalType?.Trim().ToLowerInvariant();
+        switch (type)
+        {
+            case "tinyint":
+                if (value is < 0 or > 255) fail("默认值超出 tinyint 取值域（0–255）。");
+                break;
+            case "smallint":
+                if (value is < short.MinValue or > short.MaxValue) fail("默认值超出 smallint 取值范围。");
+                break;
+            case "int":
+                if (value is < int.MinValue or > int.MaxValue) fail("默认值超出 int 取值范围。");
+                break;
+        }
+    }
+
+    private static void CheckNumericBounds(FieldAdminInput input, decimal value, Action<string> fail)
+    {
+        if (!string.IsNullOrWhiteSpace(input.MinValue)
+            && decimal.TryParse(input.MinValue, NumberStyles.Number, CultureInfo.InvariantCulture, out var lower)
+            && value < lower)
+            fail($"默认值不得小于 {input.MinValue.Trim()}。");
+        if (!string.IsNullOrWhiteSpace(input.MaxValue)
+            && decimal.TryParse(input.MaxValue, NumberStyles.Number, CultureInfo.InvariantCulture, out var upper)
+            && value > upper)
+            fail($"默认值不得大于 {input.MaxValue.Trim()}。");
+    }
+
+    private static void CheckDateBounds(FieldAdminInput input, DateTime value, Action<string> fail)
+    {
+        if (!string.IsNullOrWhiteSpace(input.MinValue)
+            && DateTime.TryParse(input.MinValue, CultureInfo.InvariantCulture, DateTimeStyles.AllowWhiteSpaces, out var lower)
+            && value < lower)
+            fail($"默认值不得早于 {input.MinValue.Trim()}。");
+        if (!string.IsNullOrWhiteSpace(input.MaxValue)
+            && DateTime.TryParse(input.MaxValue, CultureInfo.InvariantCulture, DateTimeStyles.AllowWhiteSpaces, out var upper)
+            && value > upper)
+            fail($"默认值不得晚于 {input.MaxValue.Trim()}。");
+    }
+
     /// <summary>保存前的录入期属性规范化：文本去空白/空串归 null，区间按字段类型解析并统一规范写法；非法即拒。</summary>
     internal static FieldAdminInput NormalizeInput(FieldAdminInput input)
     {
@@ -1544,8 +1759,12 @@ public sealed class FieldAdminRepository(
         if (options.Error != null) Fail(options.Error);
         var help = string.IsNullOrWhiteSpace(input.Help) ? null : input.Help.Trim();
         if (help is { Length: > 1000 }) Fail("字段帮助过长。");
+        var dataType = FieldTypeCatalog.IsKnownTypeName(input.DataType)
+            ? FieldTypeCatalog.Normalize(input.DataType)
+            : input.DataType;
         return input with
         {
+            DataType = dataType,
             Help = help,
             Placeholder = placeholder.Value,
             MinValue = bounds.MinValue,
@@ -1781,13 +2000,14 @@ public sealed class FieldAdminRepository(
             var field = reader.GetString(0).Trim();
             if (!WorkbenchSql.Identifier.IsMatch(field)) continue;
             var dataType = MapPhysicalType(reader.GetString(1));
+            var rawPhysicalType = reader.GetString(1).Trim().ToLowerInvariant();
             result.Add(new(
                 FieldId: field,
                 Description: ResolveLabel(reader.GetString(2), field),
                 DataType: dataType,
                 IsPrimaryKey: reader.GetBoolean(5),
                 IsAutoIncrement: reader.GetBoolean(3),
-                IsReadonly: reader.GetBoolean(4) || IsRowVersionType(dataType)));
+                IsReadonly: reader.GetBoolean(4) || IsRowVersionType(rawPhysicalType)));
         }
         return result;
     }
@@ -1836,10 +2056,10 @@ public sealed class FieldAdminRepository(
     {
         const string sql = """
             INSERT INTO dbo.FIELDS
-                (T_ID,F_ID,F_DESC,F_TYPE,IS_QUERY,IS_DEFAULT_FIELDS,IS_VISIBLE,IS_VIRTUAL,IS_COST,IS_SECRECY,
+                (T_ID,F_ID,F_DESC,F_TYPE,NUMERIC_ROLE,IS_QUERY,IS_DEFAULT_FIELDS,IS_VISIBLE,IS_VIRTUAL,IS_COST,IS_SECRECY,
                  IS_READONLY,IS_AUTOINC,IS_PK,CAN_COPY,DISPLAY_LENGTH,MODIFIED_BY,MODIFIED_TIME)
             VALUES
-                (@TableId,@FieldId,@Description,@DataType,1,1,1,0,0,0,
+                (@TableId,@FieldId,@Description,@DataType,@NumericRole,1,1,1,0,0,0,
                  @Readonly,@AutoIncrement,@PrimaryKey,1,100,@UpdatedBy,GETDATE());
             """;
         await using var command = new SqlCommand(sql, connection, transaction);
@@ -1847,6 +2067,8 @@ public sealed class FieldAdminRepository(
         command.Parameters.Add("@FieldId", SqlDbType.NVarChar, 100).Value = source.FieldId;
         command.Parameters.Add("@Description", SqlDbType.NVarChar, 500).Value = source.Description;
         command.Parameters.Add("@DataType", SqlDbType.NVarChar, 100).Value = source.DataType;
+        command.Parameters.Add("@NumericRole", SqlDbType.NVarChar, 16).Value =
+            (object?)FieldTypeCatalog.NumericRoleFor(source.DataType) ?? DBNull.Value;
         command.Parameters.Add("@Readonly", SqlDbType.Bit).Value = source.IsReadonly;
         command.Parameters.Add("@AutoIncrement", SqlDbType.Bit).Value = source.IsAutoIncrement;
         command.Parameters.Add("@PrimaryKey", SqlDbType.Bit).Value = source.IsPrimaryKey;
@@ -1854,16 +2076,17 @@ public sealed class FieldAdminRepository(
         await command.ExecuteNonQueryAsync(token);
     }
 
-    /// <summary>物理类型名归一：sysname 即 nvarchar、rowversion 即 timestamp，其余原样。</summary>
-    private static string MapPhysicalType(string physicalType) => physicalType.Trim().ToLowerInvariant() switch
-    {
-        "sysname" => "nvarchar",
-        "rowversion" => "timestamp",
-        var other => other,
-    };
+    /// <summary>物理类型名归一为系统抽象类型（ADR-049）：sysname 等按物理亲和性映射。</summary>
+    private static string MapPhysicalType(string physicalType) =>
+        FieldTypeCatalog.MapPhysical(physicalType.Trim().ToLowerInvariant() switch
+        {
+            "sysname" => "nvarchar",
+            "rowversion" => "timestamp",
+            var other => other,
+        });
 
     /// <summary>行版本列由数据库维护，表单不得要求录入（标只读）。</summary>
-    private static bool IsRowVersionType(string dataType) => dataType is "timestamp";
+    private static bool IsRowVersionType(string dataType) => dataType is "timestamp" or "rowversion";
 
     /// <summary>说明为空或占位文本（'NULL' / '&nbsp;'）时回落到名字，避免把占位文本写成标签。</summary>
     private static string ResolveLabel(string? value, string fallback)
@@ -1890,7 +2113,7 @@ public sealed class FieldAdminRepository(
         const string sql = """
             SELECT LTRIM(RTRIM(f.F_ID)) AS F_ID,
                    COALESCE(NULLIF(NULLIF(NULLIF(LTRIM(RTRIM(f.F_DESC)),''),'NULL'),'&nbsp;'),LTRIM(RTRIM(f.F_ID))) AS F_DESC,
-                   COALESCE(NULLIF(LTRIM(RTRIM(f.F_TYPE)),''),'nvarchar') AS F_TYPE,
+                   COALESCE(NULLIF(LTRIM(RTRIM(f.F_TYPE)),''),'TEXT') AS F_TYPE,
                    CAST(COALESCE(f.IS_VIRTUAL,0) AS bit) AS IS_VIRTUAL,
                    CAST(CASE WHEN EXISTS (SELECT 1 FROM sys.columns c
                                             JOIN sys.objects o ON c.object_id=o.object_id AND o.type IN ('U','V')

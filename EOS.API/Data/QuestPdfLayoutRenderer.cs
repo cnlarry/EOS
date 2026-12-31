@@ -736,11 +736,7 @@ public sealed class QuestPdfLayoutRenderer(ILogger<QuestPdfLayoutRenderer> logge
         }
     }
 
-    private static bool IsNumeric(string dataType) =>
-        dataType.Contains("float", StringComparison.OrdinalIgnoreCase)
-        || dataType.Contains("int", StringComparison.OrdinalIgnoreCase)
-        || dataType.Contains("decimal", StringComparison.OrdinalIgnoreCase)
-        || dataType.Contains("money", StringComparison.OrdinalIgnoreCase);
+    private static bool IsNumeric(string dataType) => FieldTypeCatalog.IsNumeric(dataType);
 
     private static void RenderTable(
         IContainer container, LayoutElement table, PrintData data, LayoutRenderContext context,

@@ -50,6 +50,25 @@ describe('formatFieldValue', () => {
     expect(formatFieldValue(800, 'decimal', '0', amount)).toBe('800')
   })
 
+  it('抽象类型默认显示口径（ADR-049）', () => {
+    expect(formatFieldValue(1234.5, 'AMOUNT', null, { locale: 'en-US' })).toBe('1,234.50')
+    expect(formatFieldValue(1234.5, 'PRICE', null, { locale: 'en-US' })).toBe('1,234.5')
+    expect(formatFieldValue(1234.56789, 'QTY', null, { locale: 'en-US' })).toBe('1,234.5679')
+    expect(formatFieldValue(1234.5, 'RATE', null, { locale: 'en-US' })).toBe('1,234.5')
+    expect(formatFieldValue(1234.5, 'DECIMAL', null, { locale: 'en-US' })).toBe('1,234.5')
+    expect(formatFieldValue(13, 'PERCENT', null, { locale: 'en-US' })).toBe('13%')
+    expect(formatFieldValue(13.567, 'PERCENT', null, { locale: 'en-US' })).toBe('13.57%')
+    expect(formatFieldValue(1234, 'INTEGER', null, { locale: 'en-US' })).toBe('1234')
+  })
+
+  it('抽象布尔类型与长度/对齐判定', () => {
+    expect(formatFieldValue(true, 'BOOLEAN', null)).toBe('是')
+    expect(formatFieldValue(false, 'BOOLEAN', null)).toBe('否')
+    expect(alignClass(null, 'AMOUNT')).toBe('text-end')
+    expect(alignClass(null, 'INTEGER')).toBe('text-end')
+    expect(alignClass(null, 'TEXT')).toBe('text-start')
+  })
+
   it('locale 决定分组符与小数点，不再硬编码 zh-CN', () => {
     expect(formatFieldValue(1234.5, 'float', null, { locale: 'de-DE' })).toBe('1.234,5')
     expect(formatFieldValue(1234.5, 'float', 'N2', { locale: 'de-DE' })).toBe('1.234,50')

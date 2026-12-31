@@ -787,13 +787,16 @@ public sealed class WorkbenchDefinitionValidator(
             checks.Add(new("form_options_format", optionsErrors.Count == 0,
                 optionsErrors.Count == 0 ? $"{table} FORM_OPTIONS 格式合法。" : $"FORM_OPTIONS 非法：{string.Join(",", optionsErrors)}。"));
 
-            // DFT_VALUE 可转换（阻断；GETDATE() 类无参函数调用）
+            // DFT_VALUE 可转换（阻断；GETDATE() 类无参函数调用）。虚拟字段的值由表达式/显示关系派生，
+            // 默认值运行期不会应用、字段保存时也会清空（ADR-049 D4），历史脏默认值不阻断发布。
             var dftErrors = new List<string>();
             foreach (var field in fields)
             {
+                if (field.IsVirtual) continue;
                 if (string.IsNullOrWhiteSpace(field.DefaultValue)) continue;
                 if (Regex.IsMatch(field.DefaultValue, @"^[A-Za-z_]\w*\(\s*\)$")) continue;
-                if (field.FType.ToLowerInvariant().Contains("date") && field.DefaultValue.Trim().Equals("D", StringComparison.OrdinalIgnoreCase)) continue;
+                if (FieldTypeCatalog.Normalize(field.FType) is FieldTypeCatalog.Date or FieldTypeCatalog.DateTimeType
+                    && field.DefaultValue.Trim().Equals("D", StringComparison.OrdinalIgnoreCase)) continue;
                 if (!RecordPayloadValidator.TryConvert(field.FType, field.DefaultValue, out _))
                 {
                     dftErrors.Add($"{table}.{field.Key}(DFT_VALUE='{field.DefaultValue}' F_TYPE={field.FType})");
@@ -815,7 +818,7 @@ public sealed class WorkbenchDefinitionValidator(
 
             // datetime 建议 DISPLAY_FORMAT（警告）
             var bareDatetime = visiblePhysical
-                .Where(field => !field.IsReadonly && field.FType.ToLowerInvariant().Contains("datetime"))
+                .Where(field => !field.IsReadonly && FieldTypeCatalog.Normalize(field.FType) == FieldTypeCatalog.DateTimeType)
                 .Where(field => string.IsNullOrWhiteSpace(field.DisplayFormat))
                 .Take(5).Select(field => field.Key).ToList();
             if (bareDatetime.Count > 0)
@@ -840,7 +843,7 @@ public sealed class WorkbenchDefinitionValidator(
         SqlConnection connection, string table, CancellationToken token)
     {
         const string sql = """
-            SELECT LTRIM(RTRIM(f.F_ID)),LTRIM(RTRIM(f.F_DESC)),COALESCE(LTRIM(RTRIM(f.F_TYPE)),N'nvarchar'),
+            SELECT LTRIM(RTRIM(f.F_ID)),LTRIM(RTRIM(f.F_DESC)),COALESCE(LTRIM(RTRIM(f.F_TYPE)),N'TEXT'),
                    CAST(COALESCE(f.IS_VISIBLE,1) AS bit),CAST(COALESCE(f.IS_READONLY,0) AS bit),CAST(COALESCE(f.IS_VIRTUAL,0) AS bit),
                    f.FORM_OPTIONS,f.DFT_VALUE,
                    f.DISPLAY_FORMAT

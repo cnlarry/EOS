@@ -454,11 +454,7 @@ internal static class DataFilterParser
     }
 
     private static bool IsNumericSqlType(string dataType)
-    {
-        var type = dataType.ToLowerInvariant();
-        return type is "bit" or "int" or "bigint" or "smallint" or "tinyint"
-            or "decimal" or "numeric" or "float" or "real" or "money" or "smallmoney";
-    }
+        => FieldTypeCatalog.IsNumeric(dataType) || FieldTypeCatalog.IsBoolean(dataType);
 
     /// <summary>解析左侧 ISNULL(白名单列,常量) 表达式，常量（数字/字符串）参数化绑定。</summary>
     private static bool ParseIsNullLeft(

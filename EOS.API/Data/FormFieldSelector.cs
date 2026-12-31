@@ -41,7 +41,9 @@ internal sealed record FormFieldRow(
     string? MinValue = null,
     string? MaxValue = null,
     string? VerifyMessage = null,
-    string? RegexMessage = null);
+    string? RegexMessage = null,
+    /// <summary>物理列类型（sys.columns，ADR-049）；虚拟/无物理列时为空。</summary>
+    string? PhysicalDataType = null);
 
 internal sealed record FormChooserRow(
     bool Active,
@@ -207,7 +209,8 @@ internal static class FormFieldSelector
                 MaxValue: NullIfBlank(row.MaxValue),
                 VerifyMessage: NullIfBlank(row.VerifyMessage),
                 RegexMessage: NullIfBlank(row.RegexMessage),
-                Area: isArea ? new AreaFieldConfig(areaOptions.NameField, areaOptions.MaxLevel, areaOptions.RequireFull) : null));
+                Area: isArea ? new AreaFieldConfig(areaOptions.NameField, areaOptions.MaxLevel, areaOptions.RequireFull) : null,
+                PhysicalDataType: NullIfBlank(row.PhysicalDataType)));
         }
         return result;
     }

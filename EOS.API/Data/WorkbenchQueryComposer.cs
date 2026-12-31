@@ -496,15 +496,9 @@ public sealed class WorkbenchQueryComposer(
         predicates.Add("(" + string.Join(" OR ", textFields.Select(field => IsDateLike(field.DataType) ? $"CONVERT(varchar(23),[{field.Key}],120) LIKE {name}" : $"[{field.Key}] LIKE {name}")) + ")");
     }
 
-    private static bool IsTextLike(string dataType)
-    {
-        var type = dataType.ToLowerInvariant();
-        return type.Contains("char") || type.Contains("text") || type.Contains("date") || type.Contains("time")
-            || type is "idcard" or "url" or "email" or "phoneno" or "zipcode";
-    }
+    private static bool IsTextLike(string dataType) => FieldTypeCatalog.IsTextLike(dataType);
 
-    private static bool IsDateLike(string dataType) =>
-        dataType.Contains("date", StringComparison.OrdinalIgnoreCase) || dataType.Contains("time", StringComparison.OrdinalIgnoreCase);
+    private static bool IsDateLike(string dataType) => FieldTypeCatalog.IsDateLike(dataType);
 
     private SqlConnection CreateConnection() => connections.Create();
 }

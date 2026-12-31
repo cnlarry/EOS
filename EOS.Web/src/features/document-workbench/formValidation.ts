@@ -2,6 +2,15 @@ import type { FormFieldDefinition } from './formDefinition'
 import { canonicalizeDecimalValue } from './formEditorUtils'
 import { fieldVariant } from './formFieldKind'
 import { dateTextTimestamp, isParseableDateText } from './dateTimeValue'
+import {
+  isBooleanFieldType,
+  isDecimalFamilyFieldType,
+  isGuidFieldType,
+  isIntegerFieldType,
+  isPhysicalFloatType,
+  isTextFieldType,
+  numericRoleForFieldType,
+} from '../../lib/fieldTypes'
 
 export type FieldErrors = Record<string, string>
 
@@ -43,8 +52,6 @@ export interface FieldVerdict {
   message?: string
 }
 
-const DECIMAL_VARIANT_TYPES = /decimal|numeric/
-
 /**
  * 数值精度上下文（`GET /document-workbench/{moduleId}/numeric-context`，ADR-037）。
  *
@@ -71,8 +78,10 @@ function resolveLimit(
   amountDecimals: number | undefined,
   quantityDecimals: number | undefined,
 ): NumericLimit | null {
-  if (!context) return null
-  const role = context.fieldRoles[field.key.toUpperCase()]
+  const role = context?.fieldRoles[field.key.toUpperCase()]
+    ?? field.numericRole
+    ?? numericRoleForFieldType(field.dataType)
+    ?? undefined
   if (!role) return null
   if (role === 'AMOUNT' && amountDecimals != null) return { role, decimals: amountDecimals }
   if (role === 'QTY' && quantityDecimals != null) return { role, decimals: quantityDecimals }
@@ -94,7 +103,7 @@ export function evaluateField(
 ): FieldVerdict {
   const raw = rawInput ?? ''
   const trimmed = raw.trim()
-  const isBoolean = fieldVariant(field) === 'checkbox'
+  const isBoolean = isBooleanFieldType(field.dataType) || fieldVariant(field) === 'checkbox'
   if (isBoolean) {
     return { code: 'ok', value: trimmed === '1' || trimmed.toLowerCase() === 'true' || trimmed === '是' ? '1' : '0' }
   }
@@ -103,7 +112,7 @@ export function evaluateField(
     if (field.isRequired) return { code: 'REQUIRED_FIELD_MISSING', value: trimmed, message: customText(field.verifyMessage) }
     return { code: 'ok', value: '' }
   }
-  if (field.maxLength != null && trimmed.length > field.maxLength) {
+  if (field.maxLength != null && isTextFieldType(field.dataType) && trimmed.length > field.maxLength) {
     return { code: 'VALUE_TOO_LONG', value: trimmed, messageArgs: { max: field.maxLength } }
   }
   if ((field.options?.length ?? 0) > 0 && !field.options.some(option => option.value === trimmed)) {
@@ -114,16 +123,18 @@ export function evaluateField(
   if (variant === 'decimal') {
     value = canonicalizeDecimalValue(trimmed)
     if (!Number.isFinite(Number(value))) return { code: 'INVALID_VALUE', value: trimmed }
-    // int 字段：canonicalize 后必须仍是纯整数（服务端 int.Parse 拒绝小数/超界）
-    if (/int/.test(field.dataType.toLowerCase())) {
+    // 整数字段：canonicalize 后必须仍是纯整数（服务端按物理整数类型域拒绝小数/超界）
+    if (isIntegerFieldType(field.dataType)) {
       if (!/^-?\d+$/.test(value) || !Number.isSafeInteger(Number(value))) {
         return { code: 'INVALID_VALUE', value: trimmed }
       }
     }
-    // precision/scale 仅 decimal/numeric 启用（float/money 不适用），拒绝式不做静默舍入。
-    // 业务精度优先（ADR-037）：金额按币别、数量按单位，拿不到上下文时才回落到存储 scale。
+    // 精度/小数位按抽象类型决定是否启用、物理类型决定是否有精度语义（float/real 无精度）；
+    // 业务精度优先（ADR-037）：金额按币别、数量按单位，拿不到业务精度时回落到存储 scale。
     const effectiveScale = limit?.decimals ?? field.scale
-    if (DECIMAL_VARIANT_TYPES.test(field.dataType.toLowerCase()) && effectiveScale != null) {
+    const physical = field.physicalDataType ?? field.dataType
+    const scaled = isDecimalFamilyFieldType(field.dataType) && effectiveScale != null && !isPhysicalFloatType(physical)
+    if (scaled) {
       const [, fraction = ''] = value.split('.')
       if (fraction.length > effectiveScale) return { code: 'SCALE_EXCEEDED', value: trimmed, messageArgs: { scale: effectiveScale } }
       if (field.precision != null) {
@@ -135,6 +146,10 @@ export function evaluateField(
     }
   } else if (variant === 'date' || variant === 'datetime') {
     if (!isParseableDateText(trimmed)) return { code: 'INVALID_VALUE', value: trimmed }
+  } else if (isGuidFieldType(field.dataType)) {
+    if (!/^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/.test(trimmed)) {
+      return { code: 'INVALID_VALUE', value: trimmed }
+    }
   }
   const rangeMessage = rangeViolation(field, variant, value)
   if (rangeMessage) return { code: 'RANGE_VIOLATION', value: trimmed, message: rangeMessage }
@@ -257,8 +272,9 @@ function isWritableDetailField(field: FormFieldDefinition): boolean {
 
 function normalizeDetailDupValue(field: FormFieldDefinition, raw: string | undefined): string {
   const text = (raw ?? '').trim()
-  const type = (field.dataType ?? '').toLowerCase()
-  if (type.includes('bit')) return text === '1' || text.toLowerCase() === 'true' || text === '是' ? '1' : ''
+  if (isBooleanFieldType(field.dataType) || (field.dataType ?? '').toLowerCase().includes('bit')) {
+    return text === '1' || text.toLowerCase() === 'true' || text === '是' ? '1' : ''
+  }
   if (fieldVariant(field) === 'decimal') {
     if (text === '') return ''
     const canonical = canonicalizeDecimalValue(text)
