@@ -234,8 +234,18 @@ public sealed class FieldRelationRegistryTests
                         continue;
                     }
                     if (!relations.TryGetValue(fromTable, out var relation)
-                        || !VirtualExpressionParser.TryParseRelation(relation, fromTable, out var joins, out _)
-                        || !VirtualExpressionParser.TryResolveJoin(joins, toTable, out var join)
+                        || !VirtualExpressionParser.TryParseRelation(relation, fromTable, out var joins, out _))
+                    {
+                        ghosts.Add($"{label}（来源关系无法解析）");
+                        continue;
+                    }
+                    if (toTable.Equals(fromTable, StringComparison.OrdinalIgnoreCase))
+                    {
+                        if (!physical.TryGetValue(fromTable, out var baseColumns) || !baseColumns.Contains(toColumn))
+                            ghosts.Add($"{label}（基表列不存在）");
+                        continue;
+                    }
+                    if (!VirtualExpressionParser.TryResolveJoin(joins, toTable, out var join)
                         || !physical.TryGetValue(join.Table, out var joinColumns)
                         || !joinColumns.Contains(toColumn))
                     {

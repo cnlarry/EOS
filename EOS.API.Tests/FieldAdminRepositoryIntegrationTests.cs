@@ -423,7 +423,8 @@ public sealed class FieldAdminRepositoryIntegrationTests : IDisposable
     }
 
     /// <summary>
-    /// 表列清单的虚拟列分支：来源表内配了 VIRTUAL_EXP 且无同名物理列的字段应带 IsVirtual=true 返回。
+    /// 表列清单的虚拟列分支：来源表内配了有效虚拟表达式（自由 VIRTUAL_EXP 或 FIELD_RELATION DISPLAY）
+    /// 且无同名物理列的字段应带 IsVirtual=true 返回。
     /// 开发库若没有这种字段则跳过（不构造数据，避免测试污染元数据）。
     /// </summary>
     [Fact]
@@ -479,7 +480,11 @@ public sealed class FieldAdminRepositoryIntegrationTests : IDisposable
             SELECT TOP 1 LTRIM(RTRIM(f.T_ID)), LTRIM(RTRIM(f.F_ID))
             FROM dbo.FIELDS f WITH (NOLOCK)
             WHERE COALESCE(f.IS_VIRTUAL,0)=1
-              AND LTRIM(RTRIM(ISNULL(f.VIRTUAL_EXP,'')))<>''
+              AND (LTRIM(RTRIM(ISNULL(f.VIRTUAL_EXP,'')))<>''
+                   OR EXISTS (SELECT 1 FROM dbo.FIELD_RELATION r WITH (NOLOCK)
+                              WHERE r.RELATION_KIND=N'DISPLAY'
+                                AND LTRIM(RTRIM(r.FROM_TABLE))=LTRIM(RTRIM(f.T_ID))
+                                AND LTRIM(RTRIM(r.FROM_COLUMN))=LTRIM(RTRIM(f.F_ID))))
               AND NOT EXISTS (SELECT 1 FROM sys.columns c
                               JOIN sys.objects o ON c.object_id=o.object_id AND o.type IN ('U','V')
                               JOIN sys.schemas s ON o.schema_id=s.schema_id

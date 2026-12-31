@@ -194,10 +194,85 @@ public sealed class RestrictedExpressionGateIntegrationTests
         if (sample is null) return;
         var (table, field, expression) = sample.Value;
 
+        // 基线收紧后仅剩来源不可解析的明确例外：它们只豁免“显示型自由表达式”护栏，
+        // 物理/关系校验仍照常执行，因此这里断言不再被护栏拒绝而不是断言整体 Ok。
         var validation = await _service.ValidateAsync(
             RestrictedExpressionKind.VirtualExp, table, field, expression, CancellationToken.None);
         Assert.DoesNotContain(validation.Errors, error => error.Contains("显示型跨表引用不再允许"));
-        Assert.True(validation.Ok, string.Join("；", validation.Errors));
+    }
+
+    [Fact]
+    public async Task LegacyBaselineMatch_AllowsOriginalSingleReference_OnlyWhileWhitelisted()
+    {
+        if (ConnectionString.Value is null) return;
+        if (!await TableExistsAsync("FIELD_VIRTUAL_EXP_BASELINE")) return;
+        var field = "ZZ_BASE_EXEMPT_" + Guid.NewGuid().ToString("N")[..12];
+        const string table = "COP_ORDER_M";
+        const string expression = "CLIENT.CLIENT_NAME";
+        await CreateVirtualFixtureAsync(table, field, expression);
+        try
+        {
+            var before = await _service.ValidateAsync(
+                RestrictedExpressionKind.VirtualExp, table, field, expression, CancellationToken.None);
+            Assert.False(before.Ok);
+            Assert.Contains(before.Errors, error => error.Contains("显示型跨表引用不再允许"));
+
+            await InsertBaselineAsync(table, field, expression);
+            var allowed = await _service.ValidateAsync(
+                RestrictedExpressionKind.VirtualExp, table, field, expression, CancellationToken.None);
+            Assert.True(allowed.Ok, string.Join("；", allowed.Errors));
+
+            await DeleteBaselineAsync(table, field);
+            var rejectedAfterPrune = await _service.ValidateAsync(
+                RestrictedExpressionKind.VirtualExp, table, field, expression, CancellationToken.None);
+            Assert.False(rejectedAfterPrune.Ok);
+            Assert.Contains(rejectedAfterPrune.Errors, error => error.Contains("显示型跨表引用不再允许"));
+        }
+        finally
+        {
+            await DeleteBaselineAsync(table, field);
+            await DeleteFixtureFieldAsync(table, field);
+        }
+    }
+
+    [Fact]
+    public async Task StructuredDisplayField_FreeExpression_Rejected()
+    {
+        if (ConnectionString.Value is null) return;
+        var sample = await ReadDisplayRelationSampleAsync();
+        if (sample is null) return;
+        var (table, field, _, _) = sample.Value;
+
+        var validation = await _service.ValidateAsync(
+            RestrictedExpressionKind.VirtualExp, table, field, "CLIENT.CLIENT_NAME", CancellationToken.None);
+        Assert.False(validation.Ok);
+        Assert.Contains(validation.Errors, error => error.Contains("已配置结构化显示关系"));
+    }
+
+    [Fact]
+    public async Task EffectiveExpressionSql_DisplayRelationWinsWhenBothExist()
+    {
+        if (ConnectionString.Value is null) return;
+        await using var connection = _connections.Create();
+        await connection.OpenAsync();
+        var bothSql = $"""
+            SELECT {FieldDisplayRelation.EffectiveExpressionSql}
+            FROM (SELECT CAST(N'LEGACY.OLD' AS nvarchar(500)) AS VIRTUAL_EXP) f
+            OUTER APPLY (SELECT CAST(N'CLIENT' AS nvarchar(64)) AS TO_TABLE, CAST(N'CLIENT_NAME' AS nvarchar(64)) AS TO_COLUMN) dr;
+            """;
+        await using (var command = new SqlCommand(bothSql, connection))
+        {
+            Assert.Equal("CLIENT.CLIENT_NAME", await command.ExecuteScalarAsync());
+        }
+        var legacySql = $"""
+            SELECT {FieldDisplayRelation.EffectiveExpressionSql}
+            FROM (SELECT CAST(N'LEGACY.OLD' AS nvarchar(500)) AS VIRTUAL_EXP) f
+            OUTER APPLY (SELECT CAST(NULL AS nvarchar(64)) AS TO_TABLE, CAST(NULL AS nvarchar(64)) AS TO_COLUMN) dr;
+            """;
+        await using (var command = new SqlCommand(legacySql, connection))
+        {
+            Assert.Equal("LEGACY.OLD", await command.ExecuteScalarAsync());
+        }
     }
 
     [Fact]
@@ -276,6 +351,57 @@ public sealed class RestrictedExpressionGateIntegrationTests
         return await reader.ReadAsync()
             ? (reader.GetString(0), reader.GetString(1), reader.GetString(2), reader.GetString(3))
             : null;
+    }
+
+    private async Task CreateVirtualFixtureAsync(string table, string field, string expression)
+    {
+        await using var connection = _connections.Create();
+        await connection.OpenAsync();
+        await using var command = new SqlCommand("""
+            DELETE FROM dbo.FIELDS WHERE T_ID=@Table AND F_ID=@Field;
+            INSERT INTO dbo.FIELDS
+                (T_ID,F_ID,F_DESC,F_TYPE,IS_QUERY,IS_DEFAULT_FIELDS,IS_VISIBLE,IS_VIRTUAL,IS_COST,IS_SECRECY,
+                 IS_READONLY,CAN_COPY,DISPLAY_LENGTH,VIRTUAL_EXP,MODIFIED_BY,MODIFIED_TIME)
+            VALUES (@Table,@Field,N'基线豁免测试夹具',N'TEXT',0,0,0,1,0,0,1,1,100,@Expression,N'integration-test',GETDATE());
+            """, connection);
+        command.Parameters.Add("@Table", SqlDbType.NVarChar, 100).Value = table;
+        command.Parameters.Add("@Field", SqlDbType.NVarChar, 100).Value = field;
+        command.Parameters.Add("@Expression", SqlDbType.NVarChar, 500).Value = expression;
+        await command.ExecuteNonQueryAsync();
+    }
+
+    private async Task DeleteFixtureFieldAsync(string table, string field)
+    {
+        await using var connection = _connections.Create();
+        await connection.OpenAsync();
+        await using var command = new SqlCommand("DELETE FROM dbo.FIELDS WHERE T_ID=@Table AND F_ID=@Field;", connection);
+        command.Parameters.Add("@Table", SqlDbType.NVarChar, 100).Value = table;
+        command.Parameters.Add("@Field", SqlDbType.NVarChar, 100).Value = field;
+        await command.ExecuteNonQueryAsync();
+    }
+
+    private async Task InsertBaselineAsync(string table, string field, string expression)
+    {
+        await using var connection = _connections.Create();
+        await connection.OpenAsync();
+        await using var command = new SqlCommand("""
+            DELETE FROM dbo.FIELD_VIRTUAL_EXP_BASELINE WHERE T_ID=@Table AND F_ID=@Field;
+            INSERT INTO dbo.FIELD_VIRTUAL_EXP_BASELINE (T_ID,F_ID,VIRTUAL_EXP) VALUES (@Table,@Field,@Expression);
+            """, connection);
+        command.Parameters.Add("@Table", SqlDbType.NVarChar, 100).Value = table;
+        command.Parameters.Add("@Field", SqlDbType.NVarChar, 100).Value = field;
+        command.Parameters.Add("@Expression", SqlDbType.NVarChar, 500).Value = expression;
+        await command.ExecuteNonQueryAsync();
+    }
+
+    private async Task DeleteBaselineAsync(string table, string field)
+    {
+        await using var connection = _connections.Create();
+        await connection.OpenAsync();
+        await using var command = new SqlCommand("DELETE FROM dbo.FIELD_VIRTUAL_EXP_BASELINE WHERE T_ID=@Table AND F_ID=@Field;", connection);
+        command.Parameters.Add("@Table", SqlDbType.NVarChar, 100).Value = table;
+        command.Parameters.Add("@Field", SqlDbType.NVarChar, 100).Value = field;
+        await command.ExecuteNonQueryAsync();
     }
 
     private static FieldAdminInput FixtureInput(string? virtualExpression = null, string? convertFunction = null) =>

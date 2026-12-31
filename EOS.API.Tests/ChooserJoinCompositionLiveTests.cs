@@ -1,5 +1,6 @@
 using System.Text.RegularExpressions;
 using EOS.API.Data;
+using EOS.API.Data.Metadata;
 using EOS.API.Models;
 using Microsoft.Data.SqlClient;
 using Microsoft.Extensions.Configuration;
@@ -75,13 +76,14 @@ public sealed class ChooserJoinCompositionLiveTests
 
     private static async Task<IReadOnlyList<WorkbenchField>> ReadVirtualFieldsAsync(SqlConnection connection)
     {
-        const string sql = """
-            SELECT LTRIM(RTRIM(F_ID)), LTRIM(RTRIM(ISNULL(F_DESC, F_ID))), LTRIM(RTRIM(ISNULL(F_TYPE, 'nvarchar'))),
-                   LTRIM(RTRIM(ISNULL(VIRTUAL_EXP, '')))
-              FROM dbo.FIELDS
-             WHERE RTRIM(T_ID) = @Table AND ISNULL(IS_VIRTUAL, 0) = 1
-               AND LTRIM(RTRIM(F_ID)) IN (SELECT value FROM STRING_SPLIT(@Columns, ','))
-             ORDER BY F_ID;
+        var sql = $"""
+            SELECT LTRIM(RTRIM(f.F_ID)), LTRIM(RTRIM(ISNULL(f.F_DESC, f.F_ID))), LTRIM(RTRIM(ISNULL(f.F_TYPE, 'nvarchar'))),
+                   LTRIM(RTRIM(ISNULL({FieldDisplayRelation.EffectiveExpressionSql}, '')))
+              FROM dbo.FIELDS f
+              {FieldDisplayRelation.OuterApplySql}
+             WHERE RTRIM(f.T_ID) = @Table AND ISNULL(f.IS_VIRTUAL, 0) = 1
+               AND LTRIM(RTRIM(f.F_ID)) IN (SELECT value FROM STRING_SPLIT(@Columns, ','))
+             ORDER BY f.F_ID;
             """;
         await using var command = new SqlCommand(sql, connection);
         command.Parameters.AddWithValue("@Table", SourceTable);

@@ -1,0 +1,54 @@
+-- ============================================================================
+-- 收紧 FIELD_VIRTUAL_EXP_BASELINE：仅保留明确例外
+-- ----------------------------------------------------------------------------
+-- 显示型单引用完成迁移后，基线不再为已迁移字段保留豁免；
+-- 计算型表达式（四则/函数/CASE/常量）不属于显示型单引用，不经基线放行，保留原 VIRTUAL_EXP。
+-- 仅保留 3 条来源表/列缺失且无现成替代的存量单引用例外：
+--   SYS_GROUP_MODULE_PERMISSION.EXEC_TYPE   (来源表 SYS_USER_MODULE_PERMISSION_EXEC_TYPE 不存在)
+--   SYS_USER_MODULE_PERMISSION.EXEC_TYPE    (同上)
+--   SYS_REPORT_PARAMETER.F_NAME             (来源表 SYS_USER_REPORT_PRINT_TYPE 与 QUERY_RELATION 基表缺失)
+-- 退役条件：这 3 条的来源表/QUERY_RELATION 补齐并迁为 DISPLAY 后，删除本表即可。
+-- 幂等：按当前基线内容裁剪，可重复执行。
+-- ============================================================================
+
+SET NOCOUNT ON;
+SET XACT_ABORT ON;
+SET QUOTED_IDENTIFIER ON;
+SET ANSI_NULLS ON;
+
+IF DB_NAME() <> N'EOS.ERP'
+    THROW 51520, N'本脚本只能在 EOS.ERP 数据库内执行。', 1;
+
+BEGIN TRANSACTION;
+
+DECLARE @keep TABLE (T_ID NVARCHAR(100) NOT NULL, F_ID NVARCHAR(100) NOT NULL, VIRTUAL_EXP NVARCHAR(500) NOT NULL, PRIMARY KEY (T_ID, F_ID));
+INSERT INTO @keep (T_ID, F_ID, VIRTUAL_EXP) VALUES
+    (N'SYS_GROUP_MODULE_PERMISSION',N'EXEC_TYPE',N'SYS_USER_MODULE_PERMISSION_EXEC_TYPE.EXEC_DESC'),
+    (N'SYS_REPORT_PARAMETER',N'F_NAME',N'SYS_USER_REPORT_PRINT_TYPE.F_NAME'),
+    (N'SYS_USER_MODULE_PERMISSION',N'EXEC_TYPE',N'SYS_USER_MODULE_PERMISSION_EXEC_TYPE.EXEC_DESC');
+
+DELETE b
+FROM dbo.FIELD_VIRTUAL_EXP_BASELINE b
+WHERE NOT EXISTS (
+    SELECT 1 FROM @keep k
+    WHERE k.T_ID = b.T_ID AND k.F_ID = b.F_ID
+      AND UPPER(LTRIM(RTRIM(k.VIRTUAL_EXP))) = UPPER(LTRIM(RTRIM(b.VIRTUAL_EXP))));
+
+IF (SELECT COUNT(*) FROM dbo.FIELD_VIRTUAL_EXP_BASELINE) <> 3
+    THROW 51521, N'基线剩余条数与明确例外不一致。', 1;
+
+IF EXISTS (
+    SELECT 1 FROM dbo.FIELD_VIRTUAL_EXP_BASELINE b
+    WHERE NOT EXISTS (
+        SELECT 1 FROM dbo.FIELDS f WITH (NOLOCK)
+        WHERE LTRIM(RTRIM(f.T_ID)) = b.T_ID AND LTRIM(RTRIM(f.F_ID)) = b.F_ID
+          AND UPPER(LTRIM(RTRIM(ISNULL(f.VIRTUAL_EXP, N'')))) = UPPER(LTRIM(RTRIM(b.VIRTUAL_EXP))))
+      OR EXISTS (
+        SELECT 1 FROM dbo.FIELD_RELATION r WITH (NOLOCK)
+        WHERE r.RELATION_KIND = N'DISPLAY'
+          AND LTRIM(RTRIM(r.FROM_TABLE)) = b.T_ID AND LTRIM(RTRIM(r.FROM_COLUMN)) = b.F_ID))
+    THROW 51522, N'基线例外与当前字段状态不一致。', 1;
+
+COMMIT TRANSACTION;
+
+PRINT N'== 489 基线豁免已收紧为 3 条明确例外 ==';

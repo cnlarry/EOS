@@ -207,23 +207,19 @@ public sealed class RestrictedExpressionService(DbConnectionFactory connections)
         await using var connection = connections.Create();
         await connection.OpenAsync(token);
         var version = await ReadWhiteListVersionAsync(token);
-        const string sql = """
+        var sql = """
             SELECT LTRIM(RTRIM(f.T_ID)),LTRIM(RTRIM(f.F_ID)),
-                   COALESCE(NULLIF(LTRIM(RTRIM(ISNULL(f.VIRTUAL_EXP,''))),''),
-                            CASE WHEN dr.TO_TABLE IS NOT NULL THEN LTRIM(RTRIM(dr.TO_TABLE)) + N'.' + LTRIM(RTRIM(dr.TO_COLUMN)) END),
+                   /*EFFECTIVE_VIRTUAL_EXP*/,
                    LTRIM(RTRIM(ISNULL(f.CONVERT_FUNCTION,''))),
                    CASE WHEN dr.TO_TABLE IS NOT NULL THEN 1 ELSE 0 END
             FROM dbo.FIELDS f WITH (NOLOCK)
-            OUTER APPLY (SELECT TOP 1 TO_TABLE, TO_COLUMN
-                         FROM dbo.FIELD_RELATION WITH (NOLOCK)
-                         WHERE RELATION_KIND = N'DISPLAY'
-                           AND LTRIM(RTRIM(FROM_TABLE)) = LTRIM(RTRIM(f.T_ID))
-                           AND LTRIM(RTRIM(FROM_COLUMN)) = LTRIM(RTRIM(f.F_ID))) dr
+            /*DISPLAY_RELATION_APPLY*/
             WHERE (LTRIM(RTRIM(ISNULL(f.VIRTUAL_EXP,'')))<>''
                 OR LTRIM(RTRIM(ISNULL(f.CONVERT_FUNCTION,'')))<>''
                 OR dr.TO_TABLE IS NOT NULL)
               AND COALESCE(f.IS_VISIBLE,1)=1;
-            """;
+            """.Replace("/*DISPLAY_RELATION_APPLY*/", FieldDisplayRelation.OuterApplySql)
+               .Replace("/*EFFECTIVE_VIRTUAL_EXP*/", FieldDisplayRelation.EffectiveExpressionSql);
         await using var command = new SqlCommand(sql, connection);
         await using var reader = await command.ExecuteReaderAsync(token);
         var stale = new List<ExpressionStaleEntry>();
@@ -272,17 +268,14 @@ public sealed class RestrictedExpressionService(DbConnectionFactory connections)
         var convertFunction = 0;
         var visible = 0;
         var hidden = 0;
-        const string sql = """
+        var sql = """
             SELECT CAST(COALESCE(f.IS_VISIBLE,1) AS bit),
-                   CAST(CASE WHEN LTRIM(RTRIM(ISNULL(f.VIRTUAL_EXP,'')))<>'' OR dr.TO_TABLE IS NOT NULL THEN 1 ELSE 0 END AS bit),
+                   CAST(CASE WHEN /*EFFECTIVE_VIRTUAL_EXP*/ IS NOT NULL THEN 1 ELSE 0 END AS bit),
                    CAST(CASE WHEN LTRIM(RTRIM(ISNULL(f.CONVERT_FUNCTION,'')))<>'' THEN 1 ELSE 0 END AS bit)
             FROM dbo.FIELDS f WITH (NOLOCK)
-            OUTER APPLY (SELECT TOP 1 TO_TABLE, TO_COLUMN
-                         FROM dbo.FIELD_RELATION WITH (NOLOCK)
-                         WHERE RELATION_KIND = N'DISPLAY'
-                           AND LTRIM(RTRIM(FROM_TABLE)) = LTRIM(RTRIM(f.T_ID))
-                           AND LTRIM(RTRIM(FROM_COLUMN)) = LTRIM(RTRIM(f.F_ID))) dr;
-            """;
+            /*DISPLAY_RELATION_APPLY*/;
+            """.Replace("/*DISPLAY_RELATION_APPLY*/", FieldDisplayRelation.OuterApplySql)
+               .Replace("/*EFFECTIVE_VIRTUAL_EXP*/", FieldDisplayRelation.EffectiveExpressionSql);
         await using var command = new SqlCommand(sql, connection);
         await using var reader = await command.ExecuteReaderAsync(token);
         while (await reader.ReadAsync(token))
