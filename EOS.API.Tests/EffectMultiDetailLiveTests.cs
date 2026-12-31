@@ -10,6 +10,7 @@ namespace EOS.API.Tests;
 /// <summary>
 /// 多明细表下的效果/校验运行时行为（真库，事务内建临时表并在 finally 回滚，不落库）。
 /// </summary>
+[Trait("Category", "Integration")]
 [Collection("live-database")]
 public sealed class EffectMultiDetailLiveTests
 {

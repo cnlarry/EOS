@@ -9,6 +9,7 @@ namespace EOS.API.Tests;
 /// 多明细表模型 P2 的核心读写形态：定义里的 DetailTables 清单驱动读取按表分区，
 /// 关联列以 FOREIGN_KEY 声明的明细侧列清单为准。
 /// </summary>
+[Trait("Category", "Integration")]
 [Collection("live-database")]
 public sealed class MultiDetailTableLiveTests
 {
