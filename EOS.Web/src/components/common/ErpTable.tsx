@@ -1120,6 +1120,15 @@ export function ErpTable<TData>({
   /** 区域动作要的列键：从区域左边界到右边界 */
   const columnIdsOf = (left: number, right: number) => visibleColumns.slice(left, right + 1).map((column) => column.id)
 
+  /** 全选当前行模型里的行（Ctrl+A：表格内与区域选区内的键盘处理共用）。 */
+  const selectAllRows = () => {
+    if (!onRowSelectionChange) return false
+    const next: RowSelectionState = {}
+    for (const row of rowsModel) next[row.id] = true
+    onRowSelectionChange(next)
+    return true
+  }
+
   const handleRangeKey = (event: KeyboardEvent<HTMLDivElement>, range: CellRange): boolean => {
     const { top, bottom, left, right } = normalizeRange(range)
     const total = rowsModel.length
@@ -1189,9 +1198,7 @@ export function ErpTable<TData>({
       return true
     }
     if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'a' && onRowSelectionChange) {
-      const next: RowSelectionState = {}
-      for (const row of rowsModel) next[row.id] = true
-      onRowSelectionChange(next)
+      selectAllRows()
       event.preventDefault()
       return true
     }
@@ -1210,9 +1217,7 @@ export function ErpTable<TData>({
     if (cellSelection && cellRange && handleRangeKey(event, cellRange)) return
     // Ctrl+A 全选行（Excel 的"整个区域"）：只对配了选择回调的表格生效
     if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'a' && onRowSelectionChange && rowsModel.length > 0) {
-      const next: RowSelectionState = {}
-      for (const row of rowsModel) next[row.id] = true
-      onRowSelectionChange(next)
+      selectAllRows()
       event.preventDefault()
       return
     }

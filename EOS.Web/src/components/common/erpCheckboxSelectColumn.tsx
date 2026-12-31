@@ -3,8 +3,6 @@ import type { ColumnDef, RowData } from '../../lib/tanstackTable'
 export interface CheckboxSelectColumnOptions<T extends RowData> {
   /** 哪些行可以勾选；不传表示全部可选。 */
   canSelect?: (row: T) => boolean
-  /** 不可选择的行是否显示为已勾选（如“已排”菜品预勾选展示）。 */
-  checkedWhenDisabled?: (row: T) => boolean
 }
 
 /**
@@ -55,16 +53,13 @@ export function checkboxSelectColumn<T extends RowData>(
     },
     cell: ({ row }) => {
       const selectable = canSelect(row.original)
-      const checked = selectable
-        ? row.getIsSelected()
-        : Boolean(options.checkedWhenDisabled?.(row.original))
       return (
         <input
           className="form-check-input"
           type="checkbox"
           aria-label="选择此行"
           disabled={!selectable}
-          checked={checked}
+          checked={selectable && row.getIsSelected()}
           onChange={row.getToggleSelectedHandler()}
           onClick={(event) => event.stopPropagation()}
         />

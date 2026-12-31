@@ -1,4 +1,4 @@
-import { IconAlertCircle, IconAlertTriangle, IconCircleCheck, IconInfoCircle, IconX } from '@tabler/icons-react'
+import { IconAlertCircle, IconAlertTriangle, IconCircleCheck, IconInfoCircle } from '@tabler/icons-react'
 import type { ReactNode } from 'react'
 
 export type InlineAlertVariant = 'info' | 'success' | 'warning' | 'danger'
@@ -18,9 +18,6 @@ export interface InlineAlertProps {
   children?: ReactNode
   /** 覆盖默认图标；传 false 不显示图标。 */
   icon?: ReactNode | false
-  /** 是否显示右上角关闭按钮；需要同时传 onDismiss。 */
-  dismissible?: boolean
-  onDismiss?: () => void
   /** 紧凑模式：用于表单内、表格旁等空间有限的位置。 */
   compact?: boolean
   /** 默认 warning / danger 用 alert 播报，其余用 status；可显式覆盖。 */
@@ -37,8 +34,6 @@ export function InlineAlert({
   title,
   children,
   icon,
-  dismissible = false,
-  onDismiss,
   compact = false,
   role,
   className = '',
@@ -61,11 +56,6 @@ export function InlineAlert({
         {title != null && <div className="erp-inline-alert-title">{title}</div>}
         {children != null && <div className="erp-inline-alert-message">{children}</div>}
       </div>
-      {dismissible && (
-        <button type="button" className="erp-inline-alert-close" aria-label="关闭提示" onClick={onDismiss}>
-          <IconX size={14} />
-        </button>
-      )}
     </div>
   )
 }

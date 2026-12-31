@@ -28,9 +28,8 @@ export interface ErpPickerInputProps {
   onPick: () => void
   /** 动作按钮图标（建议 16px） */
   actionIcon: ReactNode
-  /** 动作按钮的可访问名，同时作为默认 title */
+  /** 动作按钮的可访问名，同时作为悬停提示 title */
   actionLabel: string
-  actionTitle?: string
   /** 仅禁用动作按钮（输入框仍可查看/聚焦） */
   actionDisabled?: boolean
   /** 整控件禁用（输入框 + 动作按钮） */
@@ -65,7 +64,6 @@ export function ErpPickerInput({
   onPick,
   actionIcon,
   actionLabel,
-  actionTitle,
   actionDisabled = false,
   disabled = false,
   size = 'sm',
@@ -116,7 +114,7 @@ export function ErpPickerInput({
         className="erp-chooser-btn"
         icon={actionIcon}
         aria-label={actionLabel}
-        title={actionTitle ?? actionLabel}
+        title={actionLabel}
         disabled={disabled || actionDisabled}
         onClick={onPick}
       />

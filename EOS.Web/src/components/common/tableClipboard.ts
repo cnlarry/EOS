@@ -1,18 +1,22 @@
 /**
  * 表格复制/粘贴到剪贴板的工具：TSV 与 Excel 互通。
  */
+/** TSV 单元格转义：含制表符/换行/引号时加引号并把内部引号翻倍。 */
+function escapeTsvCell(cell: string): string {
+  return cell.includes('\t') || cell.includes('\n') || cell.includes('"') ? `"${cell.replace(/"/g, '""')}"` : cell
+}
+
+function joinTsvRow(cells: string[]): string {
+  return cells.map(escapeTsvCell).join('\t')
+}
+
 export function rowsToTsv(headers: string[], rows: string[][]): string {
-  const escape = (cell: string) =>
-    cell.includes('\t') || cell.includes('\n') || cell.includes('"') ? `"${cell.replace(/"/g, '""')}"` : cell
-  const line = (cells: string[]) => cells.map(escape).join('\t')
-  return [line(headers), ...rows.map(line)].join('\r\n')
+  return [joinTsvRow(headers), ...rows.map(joinTsvRow)].join('\r\n')
 }
 
 /** 二维数组 → TSV（区域复制用：不带表头，粘回 Excel 即一块数据）。 */
 export function gridToTsv(rows: string[][]): string {
-  const escape = (cell: string) =>
-    cell.includes('\t') || cell.includes('\n') || cell.includes('"') ? `"${cell.replace(/"/g, '""')}"` : cell
-  return rows.map(cells => cells.map(escape).join('\t')).join('\r\n')
+  return rows.map(joinTsvRow).join('\r\n')
 }
 
 /**

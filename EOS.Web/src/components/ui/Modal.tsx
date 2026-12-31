@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode, type Ref } from 'react'
+import { useCallback, useEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
 
 /**
  * 统一弹窗基础组件：
@@ -26,8 +26,6 @@ export interface ModalProps {
   role?: 'dialog' | 'alertdialog'
   /** 正文说明元素 id，供 aria-describedby 关联。 */
   ariaDescribedBy?: string
-  /** 内容区引用：确认框等需要把焦点限制在弹窗内。 */
-  contentRef?: Ref<HTMLDivElement>
   /** 允许拖动右下角调整窗口大小；尺寸仍由 dialogStyle 控制，拖拽中只在本组件内实时预览。 */
   resizable?: boolean
   /** 拖拽结束（pointerup）时回传最终尺寸，由调用方持久化。 */
@@ -101,7 +99,6 @@ export function Modal({
   bodyStyle,
   role = 'dialog',
   ariaDescribedBy,
-  contentRef,
   resizable = false,
   onResizeEnd,
   onResetSize,
@@ -136,9 +133,7 @@ export function Modal({
 
   const setContentRef = useCallback((node: HTMLDivElement | null) => {
     containerRef.current = node
-    if (typeof contentRef === 'function') contentRef(node)
-    else if (contentRef) (contentRef as { current: HTMLDivElement | null }).current = node
-  }, [contentRef])
+  }, [])
 
   useEffect(() => {
     const container = containerRef.current
