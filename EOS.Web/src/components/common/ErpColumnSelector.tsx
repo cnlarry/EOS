@@ -163,7 +163,8 @@ export function ErpColumnSelector({
     if (!dragging || dragging.groupId !== groupId || dragging.key === key) return
     event.preventDefault()
     if (event.dataTransfer) event.dataTransfer.dropEffect = 'move'
-    setDropTarget({ groupId, key })
+    // 同一行上浏览器会连续派发 dragover：落点没变就不重渲染整块弹窗
+    setDropTarget(current => current?.groupId === groupId && current.key === key ? current : { groupId, key })
   }
 
   const handleDrop = (event: DragEvent<HTMLLIElement>, groupId: string, key: string) => {
@@ -212,6 +213,8 @@ export function ErpColumnSelector({
     const activeAvailable = activeAvailableByGroup[group.id] ?? null
     const visibleKeys = new Set(visible)
     const availableFields = group.fields.filter((field) => !visibleKeys.has(field.key))
+    const fieldByKey = new Map(group.fields.map((field) => [field.key, field]))
+    const fieldByUpper = new Map(group.fields.map((field) => [field.key.toUpperCase(), field]))
     return (
       <div className="erp-columns-group" key={group.id}>
         {showHeading && group.label.trim() ? <h3 className="mb-2">{group.label}</h3> : null}
@@ -279,7 +282,7 @@ export function ErpColumnSelector({
             {visible.length === 0 ? (
               <li className="erp-column-selected-empty">暂无已选字段</li>
             ) : visible.map((key) => {
-              const field = group.fields.find((item) => item.key === key) ?? group.fields.find((item) => item.key.toUpperCase() === key.toUpperCase())
+              const field = fieldByKey.get(key) ?? fieldByUpper.get(key.toUpperCase())
               const selected = active === key
               const draggingThis = dragging?.groupId === group.id && dragging.key === key
               const droppingHere = dropTarget?.groupId === group.id && dropTarget.key === key

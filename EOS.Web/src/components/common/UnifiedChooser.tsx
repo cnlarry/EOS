@@ -1,6 +1,6 @@
 import { IconAdjustmentsHorizontal, IconColumns, IconSearch } from '@tabler/icons-react'
 import type { ColumnDef, RowSelectionState, SortingState } from '../../lib/tanstackTable'
-import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react'
 import { formatFieldValue } from '../../features/document-workbench/fieldFormat'
 import { Button } from '../ui/Button'
 import { Modal } from '../ui/Modal'
@@ -8,7 +8,7 @@ import { ErpColumnSelector } from './ErpColumnSelector'
 import { ErpListGrid } from './ErpListGrid'
 import { ErpQueryBuilder } from './ErpQueryBuilder'
 import { emptyQueryCondition, type QueryCondition } from './queryCondition'
-import { loadChooserMemory, loadChooserSource, saveChooserMemory, type UnifiedChooserColumn, type UnifiedChooserData, type UnifiedChooserQuery, type UnifiedChooserRow, type UnifiedChooserSource } from './chooserSource'
+import { loadChooserSource, saveChooserMemory, type UnifiedChooserColumn, type UnifiedChooserData, type UnifiedChooserQuery, type UnifiedChooserRow, type UnifiedChooserSource } from './chooserSource'
 
 export type { UnifiedChooserColumn, UnifiedChooserData, UnifiedChooserQuery, UnifiedChooserRow, UnifiedChooserSource } from './chooserSource'
 
@@ -30,23 +30,15 @@ export interface UnifiedChooserProps<T extends UnifiedChooserRow = UnifiedChoose
   detailValues?: Record<string, string>
   /** 行键（默认按行下标；受控选中场景须传稳定键，如字段选择器用 F_ID） */
   getRowId?: (row: T, index: number) => string
-  /** 查询条（字段下拉 + 关键字） */
-  searchable?: boolean
   searchPlaceholder?: string
   /** 服务端分页 + 滚动加载（默认服务端数据源开启） */
   serverPaging?: boolean
-  /** 客户端本地排序（loader 本地数据场景） */
-  clientSorting?: boolean
   resizable?: boolean
   storageKey?: string
   dialogSize?: 'md' | 'lg'
-  /** 数据列最大宽度（自动列宽上限，默认 320px） */
-  maxColumnWidth?: number
   emptyText?: string
   /** 网格下方附加内容（如已选顺序条） */
   extra?: ReactNode
-  /** 追加到服务端列之后的调用方列（如排序字段选择器的升/降序按钮列） */
-  extraColumns?: ColumnDef<T, unknown>[]
   /** 服务端列的自定义单元格渲染（如类型列显示“主表/副表”） */
   columnRenderers?: Record<string, (row: T) => ReactNode>
   /** 受控勾选（用于保持选择顺序/附加状态的场景）；不传则由组件内部维护 */
@@ -57,20 +49,11 @@ export interface UnifiedChooserProps<T extends UnifiedChooserRow = UnifiedChoose
    * 而不是靠猜列顺序。
    */
   onColumnsLoaded?: (columns: UnifiedChooserColumn[], defaultKeys: string[] | null) => void
-  /**
-   * 选择器记忆的目标表名（如单据的主表/子表）：传入后按「当前用户 + 该表」记住
-   * 上次的筛选字段与查询值，下次打开自动预填。不传则不记忆。
-   */
-  memoryTable?: string
-  /**
-   * 允许没有任何勾选时确认（如“清空格子内全部菜品”）。默认按统一选择器口径禁用确认。
-   */
-  allowEmptySelection?: boolean
-  /** 行是否可勾选；不传表示全部可选。 */
-  canSelect?: (row: T) => boolean
 }
 
 const PAGE_SIZE = 50
+const MAX_COLUMN_WIDTH = 320
+const defaultGetRowId = (_row: unknown, index: number) => String(index)
 
 /**
  * 统一选择器（全系统数据选择输入的唯一入口）：
@@ -89,33 +72,35 @@ export function UnifiedChooser<T extends UnifiedChooserRow = UnifiedChooserRow>(
   onClose,
   masterValues,
   detailValues,
-  getRowId = (_row, index) => String(index),
-  searchable = true,
+  getRowId = defaultGetRowId,
   searchPlaceholder = '输入查询条件，回车查询',
   serverPaging = source.kind !== 'loader',
-  clientSorting = false,
   resizable = false,
   storageKey,
   dialogSize = 'lg',
-  maxColumnWidth = 320,
   emptyText = '没有匹配的数据。',
   extra,
-  extraColumns,
   columnRenderers,
   selectedKeys,
   onSelectedKeysChange,
   onColumnsLoaded,
-  memoryTable,
-  allowEmptySelection = false,
-  canSelect,
 }: UnifiedChooserProps<T>) {
   const controlledSelection = Boolean(onSelectedKeysChange)
   const [internalSelected, setInternalSelected] = useState<RowSelectionState>({})
   const selected = selectedKeys ?? internalSelected
-  const commitSelection = (next: RowSelectionState) => {
-    if (onSelectedKeysChange) onSelectedKeysChange(next)
+  // 调用方普遍传内联回调：经 ref 取最新值，选中提交与行键解析才保持稳定身份
+  const onSelectedKeysChangeRef = useRef(onSelectedKeysChange)
+  onSelectedKeysChangeRef.current = onSelectedKeysChange
+  const commitSelection = useCallback((next: RowSelectionState) => {
+    const callback = onSelectedKeysChangeRef.current
+    if (callback) callback(next)
     else setInternalSelected(next)
-  }
+  }, [])
+  const getRowIdRef = useRef(getRowId)
+  getRowIdRef.current = getRowId
+  const resolveRowId = useCallback((row: T, index: number) => getRowIdRef.current(row, index), [])
+  const columnRenderersRef = useRef(columnRenderers)
+  columnRenderersRef.current = columnRenderers
   const selectedCount = Object.keys(selected).length
 
   const [keyword, setKeyword] = useState('')
@@ -140,7 +125,6 @@ export function UnifiedChooser<T extends UnifiedChooserRow = UnifiedChooserRow>(
   const requestSeq = useRef(0)
   const wasOpen = useRef(false)
   const appliedDefaultsRef = useRef(false)
-  const memorySeq = useRef(0)
   const radioGroupName = useId()
 
   const load = (query: UnifiedChooserQuery): Promise<UnifiedChooserData> => loadChooserSource(source, query)
@@ -236,31 +220,17 @@ export function UnifiedChooser<T extends UnifiedChooserRow = UnifiedChooserRow>(
       setFilterField('')
       setResolvedTable(null)
 
-      if (!memoryTable) {
-        // 目标表由服务端解析：首查请服务端一并套用记忆，避免"空条件查一次 → 读记忆 → 再重查"
-        void fetchPage(1, [], '', '', [], true)
-      } else {
-        // 记忆是录入加速：先按上次的筛选条件打开，读不到就按空条件打开。
-        const seq = ++memorySeq.current
-        void loadChooserMemory(memoryTable).then(memory => {
-          if (seq !== memorySeq.current || !wasOpen.current) return
-          const nextField = memory?.filterField ?? ''
-          const nextKeyword = memory?.keyword ?? ''
-          setFilterField(nextField)
-          setKeyword(nextKeyword)
-          void fetchPage(1, [], nextKeyword, nextField, [])
-        })
-      }
+      // 目标表由服务端解析：首查请服务端一并套用记忆，避免"空条件查一次 → 读记忆 → 再重查"
+      void fetchPage(1, [], '', '', [], true)
     } else if (!open) {
       wasOpen.current = false
-      memorySeq.current += 1
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open])
 
   // 用户主动查询时落地记忆（分页与排序不算"这次怎么搜的"）
   const runSearch = () => {
-    const table = memoryTable ?? resolvedTable
+    const table = resolvedTable
     if (table) void saveChooserMemory(table, filterField, keyword.trim())
     void fetchPage(1)
   }
@@ -275,33 +245,38 @@ export function UnifiedChooser<T extends UnifiedChooserRow = UnifiedChooserRow>(
     void fetchPage(page, sorting, keyword, filterField, conditions, page === 1 && !keyword.trim() && !filterField)
   }
 
-  const isSelectable = (row: T) => canSelect?.(row) ?? true
+  const rowById = useMemo(
+    () => new Map(rows.map((row, index) => [resolveRowId(row, index), row])),
+    [rows, resolveRowId],
+  )
+  // 点行/键盘确认时把行对象映射回行键，不再对每行做 indexOf 线性查找
+  const rowIdByRow = useMemo(
+    () => new Map(rows.map((row, index) => [row, resolveRowId(row, index)])),
+    [rows, resolveRowId],
+  )
+  const rowIdFor = (row: T) => rowIdByRow.get(row) ?? defaultGetRowId(row, 0)
+  // 最新选中态经 ref 读取：列定义要稳定身份（否则每次渲染整表重建行模型），回调不能闭包旧的 selected
+  const selectedRef = useRef(selected)
+  selectedRef.current = selected
 
-  const toggleRowSelection = (id: string) => {
-    const index = rows.findIndex((row, rowIndex) => getRowId(row, rowIndex) === id)
-    if (index >= 0 && !isSelectable(rows[index])) return
+  const toggleRowSelection = useCallback((id: string) => {
     if (mode === 'single') {
       commitSelection({ [id]: true })
       return
     }
     // 取消勾选就删掉这个键：行选择状态只记被选中的行（v9 口径）。
     // 留成 false 会让"已选 N 项"与确认回填把已取消的行也算进去。
-    const next: RowSelectionState = { ...selected }
+    const next: RowSelectionState = { ...selectedRef.current }
     if (next[id]) delete next[id]
     else next[id] = true
     commitSelection(next)
-  }
-
-  const rowById = useMemo(
-    () => new Map(rows.map((row, index) => [getRowId(row, index), row])),
-    [rows, getRowId],
-  )
+  }, [mode, commitSelection])
 
   const confirm = () => {
     const picked = Object.keys(selected)
       .map(id => rowById.get(id))
       .filter((row): row is T => Boolean(row))
-    if (picked.length > 0 || allowEmptySelection) onPick(picked)
+    if (picked.length > 0) onPick(picked)
   }
 
   const applyAdvanced = (next: QueryCondition[]) => {
@@ -317,13 +292,13 @@ export function UnifiedChooser<T extends UnifiedChooserRow = UnifiedChooserRow>(
     defaultKeys: fieldColumns.map(column => column.key),
   }], [fieldColumns, visibleColumnKeys])
 
-  const selectColumn: ColumnDef<T, unknown> = {
+  const selectColumn: ColumnDef<T, unknown> = useMemo(() => ({
     id: 'select',
     enableSorting: false,
     enableHiding: false,
     meta: { className: 'erp-select-column', resizable: false, frozenLeft: true, truncate: false, selectCell: true },
     header: mode === 'multi' ? ({ table }) => {
-      const selectableRows = table.getRowModel().rows.filter((row) => isSelectable(row.original))
+      const selectableRows = table.getRowModel().rows
       const allSelected = selectableRows.length > 0
         && selectableRows.every((row) => row.getIsSelected())
       const someSelected = selectableRows.some((row) => row.getIsSelected())
@@ -336,7 +311,7 @@ export function UnifiedChooser<T extends UnifiedChooserRow = UnifiedChooserRow>(
           ref={input => { if (input) input.indeterminate = !allSelected && someSelected }}
           onChange={() => {
             const next = !allSelected
-            const merged: RowSelectionState = { ...selected }
+            const merged: RowSelectionState = { ...selectedRef.current }
             selectableRows.forEach((row) => {
               if (next) merged[row.id] = true
               else delete merged[row.id]
@@ -346,54 +321,56 @@ export function UnifiedChooser<T extends UnifiedChooserRow = UnifiedChooserRow>(
         />
       )
     } : () => null,
-    cell: ({ row }) => {
-      const selectable = isSelectable(row.original)
-      return (
-        <input
-          className="form-check-input"
-          type={mode === 'multi' ? 'checkbox' : 'radio'}
-          name={mode === 'multi' ? undefined : `unified-chooser-${radioGroupName}`}
-          aria-label="选择此行"
-          disabled={!selectable}
-          checked={row.getIsSelected()}
-          onChange={event => {
-            // 单选组点击时浏览器可能对“失去选中”的 radio 也触发 change，只认勾选事件
-            if (mode === 'multi' || event.target.checked) toggleRowSelection(row.id)
-          }}
-          onClick={event => event.stopPropagation()}
-        />
-      )
-    },
-  }
+    cell: ({ row }) => (
+      <input
+        className="form-check-input"
+        type={mode === 'multi' ? 'checkbox' : 'radio'}
+        name={mode === 'multi' ? undefined : `unified-chooser-${radioGroupName}`}
+        aria-label="选择此行"
+        checked={row.getIsSelected()}
+        onChange={event => {
+          // 单选组点击时浏览器可能对“失去选中”的 radio 也触发 change，只认勾选事件
+          if (mode === 'multi' || event.target.checked) toggleRowSelection(row.id)
+        }}
+        onClick={event => event.stopPropagation()}
+      />
+    ),
+  }), [mode, radioGroupName, commitSelection, toggleRowSelection])
 
   // 显示列以「选择列」保存的顺序为准：按 visibleColumnKeys 取序（未配置时用服务端字段顺序），
   // 不能按服务端字段顺序过滤——否则用户在「选择列」里调整的顺序不会生效。
-  const visibleColumns: UnifiedChooserColumn[] = visibleColumnKeys === null
-    ? fieldColumns
-    : visibleColumnKeys
-      .map(key => fieldColumns.find(column => column.key === key))
+  const visibleColumns: UnifiedChooserColumn[] = useMemo(() => {
+    if (visibleColumnKeys === null) return fieldColumns
+    const byKey = new Map(fieldColumns.map(column => [column.key, column]))
+    return visibleColumnKeys
+      .map(key => byKey.get(key))
       .filter((column): column is UnifiedChooserColumn => Boolean(column))
+  }, [fieldColumns, visibleColumnKeys])
 
-  const dataColumns: ColumnDef<T, unknown>[] = visibleColumns
+  // 列定义身份要稳：每渲染新建会导致 ErpTable 重算行模型（输入关键字时整表重渲染）
+  const dataColumns: ColumnDef<T, unknown>[] = useMemo(() => visibleColumns
     .map(column => ({
       id: column.key,
       accessorKey: column.key,
       header: column.label,
-      enableSorting: serverPaging || clientSorting,
+      enableSorting: serverPaging,
       meta: {
         dataType: column.dataType,
-        maxWidth: maxColumnWidth,
-        title: ({ value }) => formatFieldValue(value, column.dataType, column.format ?? null) || undefined,
+        maxWidth: MAX_COLUMN_WIDTH,
+        title: ({ value }: { value: unknown }) => formatFieldValue(value, column.dataType, column.format ?? null) || undefined,
       },
-      cell: ({ row, getValue }) => {
-        const custom = columnRenderers?.[column.key]
+      cell: ({ row, getValue }: { row: { original: unknown }; getValue: () => unknown }) => {
+        const custom = columnRenderersRef.current?.[column.key]
         if (custom) return custom(row.original as T)
         const text = formatFieldValue(getValue(), column.dataType, column.format ?? null)
         return text || '—'
       },
-    }))
+    })), [visibleColumns, serverPaging])
 
-  const columns: ColumnDef<T, unknown>[] = [selectColumn, ...dataColumns, ...(extraColumns ?? [])]
+  const columns: ColumnDef<T, unknown>[] = useMemo(
+    () => [selectColumn, ...dataColumns],
+    [selectColumn, dataColumns],
+  )
 
   if (!open) return null
 
@@ -403,38 +380,36 @@ export function UnifiedChooser<T extends UnifiedChooserRow = UnifiedChooserRow>(
         title={`${title}${mode === 'multi' ? '（可多选）' : ''}`}
         onClose={onClose}
         dialogClassName={`erp-chooser-dialog ${dialogSize === 'lg' ? 'erp-dialog-lg' : 'erp-dialog-md'}`}
-        footer={<div className="d-flex gap-2 ms-auto">
+        footer={        <div className="d-flex gap-2 ms-auto">
           <Button onClick={onClose}>取消</Button>
-          <Button variant="primary" disabled={!allowEmptySelection && selectedCount === 0} onClick={confirm}>确认</Button>
+          <Button variant="primary" disabled={selectedCount === 0} onClick={confirm}>确认</Button>
         </div>}
       >
         {/* 工具行在列表卡之外：卡片只包表格与统计 */}
         <div className="erp-chooser-toolbar">
-          {searchable ? (
-            <div className="input-group erp-chooser-query">
-              <select className="form-select erp-chooser-field" value={filterField} onChange={event => setFilterField(event.target.value)}>
-                <option value="">全部</option>
-                {fieldColumns.map(column => <option key={column.key} value={column.key}>{column.label}</option>)}
-              </select>
-              <input
-                className="form-control"
-                value={keyword}
-                placeholder={searchPlaceholder}
-                // 选择器是高频操作：打开即聚焦搜索框，键盘用户可以直接输入并回车
-                autoFocus
-                onChange={event => setKeyword(event.target.value)}
-                onKeyDown={event => {
-                  if (event.key === 'Enter') { runSearch(); return }
-                  // 下拉式键盘流：↓ 从搜索框进入结果表，再按 ↓/Enter 定位并确认
-                  if (event.key === 'ArrowDown') {
-                    const shell = event.currentTarget.closest('.modal-content')?.querySelector<HTMLElement>('.erp-table-shell')
-                    if (shell) { event.preventDefault(); shell.focus() }
-                  }
-                }}
-              />
-              <Button size="md" variant="primary" icon={<IconSearch size={16} />} loading={loading} onClick={runSearch}>查询</Button>
-            </div>
-          ) : null}
+          <div className="input-group erp-chooser-query">
+            <select className="form-select erp-chooser-field" value={filterField} onChange={event => setFilterField(event.target.value)}>
+              <option value="">全部</option>
+              {fieldColumns.map(column => <option key={column.key} value={column.key}>{column.label}</option>)}
+            </select>
+            <input
+              className="form-control"
+              value={keyword}
+              placeholder={searchPlaceholder}
+              // 选择器是高频操作：打开即聚焦搜索框，键盘用户可以直接输入并回车
+              autoFocus
+              onChange={event => setKeyword(event.target.value)}
+              onKeyDown={event => {
+                if (event.key === 'Enter') { runSearch(); return }
+                // 下拉式键盘流：↓ 从搜索框进入结果表，再按 ↓/Enter 定位并确认
+                if (event.key === 'ArrowDown') {
+                  const shell = event.currentTarget.closest('.modal-content')?.querySelector<HTMLElement>('.erp-table-shell')
+                  if (shell) { event.preventDefault(); shell.focus() }
+                }
+              }}
+            />
+            <Button size="md" variant="primary" icon={<IconSearch size={16} />} loading={loading} onClick={runSearch}>查询</Button>
+          </div>
           <Button
             size="md"
             iconOnly
@@ -461,18 +436,18 @@ export function UnifiedChooser<T extends UnifiedChooserRow = UnifiedChooserRow>(
           listId={storageKey ?? 'unified-chooser'}
           columns={columns}
           rows={rows}
-          rowKey={getRowId}
+          rowKey={resolveRowId}
           loading={loading && rows.length === 0}
           loadingLabel="正在加载…"
           error={error}
           onRetry={retry}
           empty={<div className="text-secondary py-4 text-center">{emptyText}</div>}
           selection={{ value: selected, onChange: commitSelection }}
-          onRowClick={row => toggleRowSelection(getRowId(row, rows.indexOf(row)))}
+          onRowClick={row => toggleRowSelection(rowIdFor(row))}
           onRowDoubleClick={row => {
             // 双击是"选中并确认"的快捷方式；多选下等价于切换勾选，最终仍由确认按钮回填
             if (mode === 'single') onPick([row])
-            else toggleRowSelection(getRowId(row, rows.indexOf(row)))
+            else toggleRowSelection(rowIdFor(row))
           }}
           regionClassName="erp-chooser-body-table"
           footer={(
@@ -487,11 +462,10 @@ export function UnifiedChooser<T extends UnifiedChooserRow = UnifiedChooserRow>(
             keyboardNavigation: true,
             onRowEnter: row => {
               if (mode === 'single') onPick([row])
-              else toggleRowSelection(getRowId(row, rows.indexOf(row)))
+              else toggleRowSelection(rowIdFor(row))
             },
             // 点行选择只走下面的 onRowClick，避免表格内部再改一次选择态
             rowClickSingleSelect: false,
-            clientSideSorting: clientSorting,
             sorting,
             onSortingChange: handleSortingChange,
             onEndReached: serverPaging ? () => void loadMore() : undefined,

@@ -105,18 +105,6 @@ export interface UnifiedChooserMemory {
   keyword: string | null
 }
 
-/**
- * 读取选择器记忆（服务端按当前用户隔离，表名只作为查询参数）。
- * 记忆是录入加速手段，读不到时返回 null，选择器按空条件打开。
- */
-export async function loadChooserMemory(tableId: string): Promise<UnifiedChooserMemory | null> {
-  try {
-    return await apiClient.get<UnifiedChooserMemory>('/chooser/memory', { query: { tableId } })
-  } catch {
-    return null
-  }
-}
-
 /** 保存选择器记忆；失败不影响本次选择，因此吞掉异常。 */
 export async function saveChooserMemory(tableId: string, filterField: string, keyword: string): Promise<void> {
   try {
