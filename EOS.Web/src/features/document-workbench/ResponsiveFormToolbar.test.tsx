@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, within } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import type { ErpCommandItem } from '../../components/common/ErpCommandBar'
-import { DialogFormToolbar, fitToolbarItemCount, selectToolbarActions } from './DialogFormToolbar'
+import { ResponsiveFormToolbar, fitToolbarItemCount, selectToolbarActions } from './ResponsiveFormToolbar'
 
 function items(onCopy = vi.fn()): ErpCommandItem[] {
   return [
@@ -13,7 +13,7 @@ function items(onCopy = vi.fn()): ErpCommandItem[] {
   ]
 }
 
-describe('DialogFormToolbar', () => {
+describe('ResponsiveFormToolbar', () => {
   it('按可用宽度计算能放下的动作数；放不下时为「更多」预留宽度', () => {
     expect(fitToolbarItemCount([70, 70, 70], 300, 80)).toBe(3)
     expect(fitToolbarItemCount([70, 70, 70], 200, 80)).toBe(1)
@@ -39,7 +39,7 @@ describe('DialogFormToolbar', () => {
   it('布局不可用时退回保守集：主干动作常显，其余进「更多」且可执行', () => {
     const onCopy = vi.fn()
     const { container } = render(
-      <DialogFormToolbar
+      <ResponsiveFormToolbar
         items={items(onCopy)}
         status={<span>已批核</span>}
         fallbackVisibleActions={new Set(['back', 'new', 'edit'])}
@@ -59,5 +59,13 @@ describe('DialogFormToolbar', () => {
     fireEvent.click(within(menu).getByRole('menuitem', { name: /复制/ }))
     expect(onCopy).toHaveBeenCalledTimes(1)
     expect(screen.queryByRole('menu', { name: '更多动作' })).not.toBeInTheDocument()
+  })
+
+  it('弹窗方式挂 dialog 变体类名，整页方式不挂', () => {
+    const page = render(<ResponsiveFormToolbar items={items()} status={null} fallbackVisibleActions={new Set(['back'])} />)
+    expect(page.container.querySelector('.erp-form-toolbar-dialog-view')).toBeNull()
+    page.unmount()
+    const dialog = render(<ResponsiveFormToolbar items={items()} status={null} fallbackVisibleActions={new Set(['back'])} dialog />)
+    expect(dialog.container.querySelector('.erp-form-toolbar-dialog-view')).not.toBeNull()
   })
 })

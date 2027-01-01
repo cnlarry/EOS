@@ -13,7 +13,7 @@ const MORE_GAP = 12
 /** 「更多」菜单的宽度（与 .erp-form-more-menu 同口径，用于右对齐锚点）。 */
 const MORE_MENU_WIDTH = 168
 
-interface DialogFormToolbarProps {
+interface ResponsiveFormToolbarProps {
   items: ErpCommandItem[]
   /** 右侧状态徽标 + 轻提示视口；由本组件统一包进 .erp-form-status-stack */
   status: ReactNode
@@ -22,6 +22,8 @@ interface DialogFormToolbarProps {
    * 与真实浏览器首帧测量前的默认口径一致。真实浏览器以实际宽度计算为准。
    */
   fallbackVisibleActions?: ReadonlySet<string>
+  /** 弹窗方式：附加 .erp-form-toolbar-dialog-view，工具条固定单行、状态徽标不换行。 */
+  dialog?: boolean
 }
 
 /** 同一集合判断：避免测量后无变化仍触发重渲染。 */
@@ -86,13 +88,13 @@ export function selectToolbarActions(
 }
 
 /**
- * 弹窗方式统一表单的响应式工具条。
+ * 统一表单浏览态工具条的响应式折叠（整页与弹窗两种打开方式共用）。
  *
  * 不按固定动作清单裁剪：先渲染一条不可见的测量条拿到每个按钮的真实宽度，
  * 再按当前窗体宽度决定「显示哪些」，其余动作进「更多」。
  * 窗体拖动改宽时由 ResizeObserver 重新测量，按钮自动进出「更多」。
  */
-export function DialogFormToolbar({ items, status, fallbackVisibleActions }: DialogFormToolbarProps) {
+export function ResponsiveFormToolbar({ items, status, fallbackVisibleActions, dialog = false }: ResponsiveFormToolbarProps) {
   const candidates = items.filter(item => item.visible !== false)
   const candidatesRef = useRef(candidates)
   candidatesRef.current = candidates
@@ -173,7 +175,7 @@ export function DialogFormToolbar({ items, status, fallbackVisibleActions }: Dia
   const hiddenItems = candidates.filter(item => !visibleKeys.has(item.action))
 
   return (
-    <div className="erp-form-toolbar erp-form-toolbar-dialog-view">
+    <div className={`erp-form-toolbar${dialog ? ' erp-form-toolbar-dialog-view' : ''}`}>
       <div className="erp-form-dialog-actions" ref={actionsRef}>
         {visibleItems.length > 0 ? <ErpCommandBar items={visibleItems} /> : null}
         {hiddenItems.length > 0 ? (

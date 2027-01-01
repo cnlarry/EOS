@@ -12,7 +12,7 @@ import { ErpSplitHandle } from '../../components/common/ErpSplitHandle'
 import { ErpBooleanSwitch } from '../../components/common/ErpBooleanSwitch'
 import { useVerticalSplit } from '../../hooks/useVerticalSplit'
 import { useAuth } from '../auth/authContext'
-import { DialogFormToolbar } from './DialogFormToolbar'
+import { ResponsiveFormToolbar } from './ResponsiveFormToolbar'
 import { ErpTable, type RangeActionInfo, type RangePasteInfo } from '../../components/common/ErpTable'
 import { parseClipboardGrid } from '../../components/common/tableClipboard'
 import { moveCursor, type GridMove } from './detailGridNav'
@@ -184,11 +184,11 @@ function scheduleNumberRelease(contextKey: string, moduleId: string, number: str
 const dialogShellMemory = new Map<string, FormDialogShell | null>()
 
 /**
- * 弹窗方式下 footer **常显**的浏览态动作键（`back` 单独靠左）。
- * 其余动作（含自定义按钮）收进「更多」：弹窗面积有限，把十来个按钮塞进一行既拥挤又难点，
- * 而它们要么低频（打印/帮助/报表/结案），要么本来就开自己的窗体（附件/审批历史/复制）。
+ * 浏览态工具条**优先常显**的动作键（`back` 单独优先级最高）。
+ * 其余动作收进「更多」：把十来个按钮塞进一行既拥挤又难点，而它们要么低频
+ * （打印/报表/结案），要么本来就开自己的窗体（附件/审批历史/复制）。
  */
-const DIALOG_PRIMARY_ACTION_KEYS = new Set(['new', 'edit', 'delete', 'approve', 'deapprove'])
+const PRIMARY_ACTION_KEYS = new Set(['new', 'edit', 'delete', 'approve', 'deapprove'])
 
 /**
  * 底图专用错误边界：底图只是"弹窗浮在工作台上"的观感层。它自身出问题（拿不到外壳上下文等）
@@ -2447,28 +2447,24 @@ export function FormEditorPage() {
   ) : null
 
   // 工具栏：整页与弹窗方式都渲染在表单卡顶部、页签行上方——两态位置一致。
-  // 动作一律「图标 + 文字」，弹窗方式按实际宽度动态折叠：能放几个放几个，其余进「更多」。
-  const formToolbar = isView && inDialog ? (
-    <DialogFormToolbar
+  // 动作一律「图标 + 文字」，两种方式都按实际宽度动态折叠：能放几个放几个，其余进「更多」，
+  // 窄窗体下按钮不再被挤压换行。
+  const formToolbar = isView ? (
+    <ResponsiveFormToolbar
       items={viewItems}
       status={statusBar}
-      fallbackVisibleActions={DIALOG_PRIMARY_ACTION_KEYS}
+      fallbackVisibleActions={PRIMARY_ACTION_KEYS}
+      dialog={inDialog}
     />
   ) : (
     <div className="erp-form-toolbar">
-      {!isView ? (
-        <>
-          {isCopy && <span className="small text-secondary align-self-center">复制模式：以选中记录为模板，保存后生成新单据</span>}
-          <ErpCommandBar items={[
-            { action: 'save', label: '保存', variant: 'primary', loading: save.isPending, onClick: () => { if (validateClient()) save.mutate() } },
-            { action: 'cancel', label: '取消', onClick: back },
-          ]} />
-          {form.canFileView && keyParam && (
-            <ErpCommandBar items={[{ action: 'attach', visible: true, onClick: () => setAttachOpen(true) }]} />
-          )}
-        </>
-      ) : (
-        <ErpCommandBar items={viewItems} />
+      {isCopy && <span className="small text-secondary align-self-center">复制模式：以选中记录为模板，保存后生成新单据</span>}
+      <ErpCommandBar items={[
+        { action: 'save', label: '保存', variant: 'primary', loading: save.isPending, onClick: () => { if (validateClient()) save.mutate() } },
+        { action: 'cancel', label: '取消', onClick: back },
+      ]} />
+      {form.canFileView && keyParam && (
+        <ErpCommandBar items={[{ action: 'attach', visible: true, onClick: () => setAttachOpen(true) }]} />
       )}
       <div className="erp-form-status-stack">{statusBar}</div>
     </div>

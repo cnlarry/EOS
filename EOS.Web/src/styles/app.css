@@ -4196,6 +4196,11 @@ button.erp-catalog-group-title:hover { background: var(--tblr-primary-lt); }
 .erp-form-dialog .erp-form-page > .erp-form-card .erp-form-toolbar.erp-form-toolbar-dialog-view { flex-wrap: nowrap; }
 .erp-form-dialog .erp-form-page > .erp-form-card .erp-form-toolbar.erp-form-toolbar-dialog-view .erp-form-status-stack { flex: 0 1 auto; min-width: 0; white-space: nowrap; }
 .erp-form-dialog .erp-form-page > .erp-form-card .erp-form-toolbar.erp-form-toolbar-dialog-view .erp-doc-status { flex-wrap: nowrap; min-width: 0; overflow: hidden; }
+/* 整页统一表单浏览态与弹窗共用同一套动态折叠工具条（ResponsiveFormToolbar）：
+   工具条固定单行，动作区装不下进「更多」；状态徽标宽度不足时自身裁剪，不把按钮挤到换行。 */
+.erp-form-page-full > .erp-form-card .erp-form-toolbar { flex-wrap: nowrap; }
+.erp-form-page-full > .erp-form-card .erp-form-toolbar .erp-form-status-stack { flex: 0 1 auto; min-width: 0; white-space: nowrap; }
+.erp-form-page-full > .erp-form-card .erp-form-toolbar .erp-doc-status { flex-wrap: nowrap; min-width: 0; overflow: hidden; }
 /* 测量条 fixed 到视口外：宽度仍是真实按钮宽度，但不会撑出动作区的 scrollWidth。 */
 .erp-form-toolbar-measure { position: fixed; top: -10000px; left: 0; display: flex; align-items: center; gap: 12px; visibility: hidden; pointer-events: none; white-space: nowrap; }
 .erp-form-toolbar-measure [role="toolbar"] { flex-wrap: nowrap; row-gap: 0; }

@@ -159,6 +159,12 @@ function masterInputs(container: HTMLElement): HTMLInputElement[] {
   return Array.from(container.querySelectorAll<HTMLInputElement>('input.form-control:not([disabled])'))
 }
 
+/** 浏览态工具条按宽度动态折叠：低频动作收在「更多」菜单里，展开后从菜单取动作项（jsdom 无布局，退回保守集）。 */
+async function openMoreMenu() {
+  fireEvent.click(await screen.findByRole('button', { name: '更多' }))
+  return screen.findByRole('menu', { name: '更多动作' })
+}
+
 /** 弹窗方式的背景底图会渲染该模块的工作台列表：测试给它一份最小可用的列表定义与空数据。 */
 const underlayListDefinition = {
   moduleId: 1209, title: '产品版次', masterTable: 'PRODUCT_EDITION', masterFields: [], detailTables: [],
@@ -383,7 +389,8 @@ describe('FormEditorPage', () => {
   it('弹窗打开方式：顶部工具条只常显主干动作，其余收进「更多」', async () => {
     mockDialogGet({ ...formDefinition, openMode: 'DIALOG', hasWorkflow: true })
     const { container } = renderEditor('/workbench/1209/view/P1/A')
-    await waitFor(() => expect(screen.getByRole('button', { name: '更多' })).toBeInTheDocument())
+    // 等记录返回（批核随之出现）：「更多」在记录加载前就会以保守集出现，不能作为就绪信号
+    await waitFor(() => expect(screen.getByRole('button', { name: '批核' })).toBeInTheDocument())
     const strip = container.querySelector('.modal-body .erp-form-toolbar-dialog-view') as HTMLElement
     // 常显：返回 + 主干动作，都排在窗体第一行
     for (const label of ['返回', '新增', '编辑', '删除', '批核']) {
@@ -400,7 +407,7 @@ describe('FormEditorPage', () => {
     await waitFor(() => expect(screen.getByRole('dialog', { name: '审批历史' })).toBeInTheDocument())
   })
 
-  it('整页打开方式：不出现「更多」，动作仍一行铺开', async () => {
+  it('整页打开方式：与弹窗共用动态折叠工具条，低频动作收进「更多」', async () => {
     apiClientMock.get.mockImplementation(async (path: string) => {
       const p = String(path)
       if (p.includes('/form-definition')) return { ...formDefinition, hasWorkflow: true }
@@ -408,9 +415,13 @@ describe('FormEditorPage', () => {
       throw new Error(`unexpected GET ${p}`)
     })
     const { container } = renderEditor('/workbench/1209/view/P1/A')
-    await waitFor(() => expect(screen.getByRole('button', { name: '复制' })).toBeInTheDocument())
-    expect(screen.queryByRole('button', { name: '更多' })).toBeNull()
-    expect(container.querySelector('.erp-form-toolbar [role="toolbar"]')).not.toBeNull()
+    await waitFor(() => expect(screen.getByRole('button', { name: '返回' })).toBeInTheDocument())
+    // 整页不挂弹窗变体类名；jsdom 无布局时退回保守集（返回 + 主干动作），复制收进「更多」
+    expect(container.querySelector('.erp-form-page-full .erp-form-toolbar.erp-form-toolbar-dialog-view')).toBeNull()
+    expect(container.querySelector('.erp-form-page-full .erp-form-toolbar [role="toolbar"]')).not.toBeNull()
+    expect(screen.queryByRole('button', { name: '复制' })).not.toBeInTheDocument()
+    const menu = await openMoreMenu()
+    expect(within(menu).getByRole('menuitem', { name: /复制/ })).toBeInTheDocument()
   })
 
   it('弹窗打开方式：窗体右上角关闭与「取消」同路（回列表）', async () => {
@@ -479,7 +490,8 @@ describe('FormEditorPage', () => {
     renderEditor('/workbench/1209/view/P1/A')
     await waitFor(() => expect(screen.getByRole('button', { name: '批核' })).toBeInTheDocument())
     expect(screen.queryByRole('button', { name: '解批' })).not.toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '打印' })).toBeInTheDocument()
+    const menu = await openMoreMenu()
+    expect(within(menu).getByRole('menuitem', { name: /打印/ })).toBeInTheDocument()
   })
 
   it('浏览模式（已批核）显示解批/打印，无批核', async () => {
@@ -492,7 +504,8 @@ describe('FormEditorPage', () => {
     renderEditor('/workbench/1209/view/P1/A')
     await waitFor(() => expect(screen.getByRole('button', { name: '解批' })).toBeInTheDocument())
     expect(screen.queryByRole('button', { name: '批核' })).not.toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '打印' })).toBeInTheDocument()
+    const menu = await openMoreMenu()
+    expect(within(menu).getByRole('menuitem', { name: /打印/ })).toBeInTheDocument()
   })
 
   it('浏览模式点击批核打开送审弹窗，确认后调用 approve 携带送审说明并刷新记录', async () => {
@@ -530,8 +543,10 @@ describe('FormEditorPage', () => {
       throw new Error(`unexpected GET ${p}`)
     })
     renderEditor('/workbench/1209/view/P1/A')
-    const historyButton = await screen.findByRole('button', { name: '审批历史' })
-    fireEvent.click(historyButton)
+    // 等记录返回再展开「更多」：菜单会随可见集重算而收起，记录就绪前打开不稳
+    await waitFor(() => expect(screen.getByRole('button', { name: '批核' })).toBeInTheDocument())
+    const menu = await openMoreMenu()
+    fireEvent.click(within(menu).getByRole('menuitem', { name: /审批历史/ }))
     expect(await screen.findByText('审批历史（流程信息）')).toBeInTheDocument()
     expect(await screen.findByText('提交送审')).toBeInTheDocument()
     expect(screen.getByText('请加急')).toBeInTheDocument()
@@ -548,8 +563,8 @@ describe('FormEditorPage', () => {
       throw new Error(`unexpected GET ${p}`)
     })
     renderEditor('/workbench/1209/view/P1/A')
-    const endcaseButton = await screen.findByRole('button', { name: '结案' })
-    fireEvent.click(endcaseButton)
+    const menu = await openMoreMenu()
+    fireEvent.click(within(menu).getByRole('menuitem', { name: /结案/ }))
     await waitFor(() => expect(postMock).toHaveBeenCalledWith(
       '/document-workbench/1209/endcase',
       expect.objectContaining({ key: JSON.stringify(['P1', 'A']) }),
@@ -602,7 +617,8 @@ describe('FormEditorPage', () => {
       throw new Error(`unexpected GET ${p}`)
     })
     renderEditor('/workbench/1209/view/P1/A')
-    await waitFor(() => expect(screen.getByRole('button', { name: '取消结案' })).toBeInTheDocument())
+    const menu = await openMoreMenu()
+    expect(within(menu).getByRole('menuitem', { name: /取消结案/ })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '结案' })).not.toBeInTheDocument()
   })
 
@@ -628,9 +644,14 @@ describe('FormEditorPage', () => {
     const addNew = screen.getByRole('button', { name: '新增' })
     expect(addNew).toHaveClass('erp-btn-primary')
     const toolbar = addNew.closest('[role="toolbar"]')!
+    // jsdom 无布局：工具条退回保守集（返回 + 主干动作），复制/打印收进「更多」且保持原相对顺序
     const order = Array.from(toolbar.querySelectorAll('button'))
       .map(button => button.getAttribute('aria-label') ?? (button.textContent ?? '').trim())
-    expect(order).toEqual(['返回', '新增', '复制', '编辑', '删除', '打印'])
+    expect(order).toEqual(['返回', '新增', '编辑', '删除'])
+    const menu = await openMoreMenu()
+    const menuOrder = Array.from(menu.querySelectorAll('[role="menuitem"]'))
+      .map(item => (item.textContent ?? '').trim())
+    expect(menuOrder).toEqual(['复制', '打印'])
     unmount()
     installApiMocks()
     apiClientMock.get.mockImplementation(async (path: string) => {
@@ -652,11 +673,18 @@ describe('FormEditorPage', () => {
       throw new Error(`unexpected GET ${p}`)
     })
     renderEditor('/workbench/1209/view/P1/A')
-    const toolbar = (await screen.findByRole('button', { name: '返回' })).closest('[role="toolbar"]')!
+    // 等记录返回（批核随之出现）再取工具条：批核常显，可作工具条锚点
+    const approveButton = await screen.findByRole('button', { name: '批核' })
+    const toolbar = approveButton.closest('[role="toolbar"]')!
     const order = Array.from(toolbar.querySelectorAll('button'))
       .map(button => button.getAttribute('aria-label') ?? (button.textContent ?? '').trim())
+    // jsdom 无布局：工具条退回保守集（返回 + 主干动作），低频动作收进「更多」且保持原相对顺序；
     // 「帮助」已随 HELP_URL 退场（迁移 321）：定序止于打印
-    expect(order).toEqual(['返回', '新增', '复制', '编辑', '删除', '批核', '审批历史', '结案', '附件', '打印'])
+    expect(order).toEqual(['返回', '新增', '编辑', '删除', '批核'])
+    const menu = await openMoreMenu()
+    const menuOrder = Array.from(menu.querySelectorAll('[role="menuitem"]'))
+      .map(item => (item.textContent ?? '').trim())
+    expect(menuOrder).toEqual(['复制', '审批历史', '结案', '附件', '打印'])
   })
 
   it('浏览模式已批核时删除按钮禁用；点击删除（确认后）调用删除接口并返回列表', async () => {
@@ -1402,12 +1430,16 @@ describe('FormEditorPage', () => {
     })
     const { container } = renderEditor('/workbench/1209/view/P1/A')
 
-    const masterButton = await screen.findByRole('button', { name: '归位到库位' })
-    const detailButton = screen.getByRole('button', { name: '生成调整单' })
+    const detailButton = await screen.findByRole('button', { name: '生成调整单' })
+    // 单据级自定义按钮在保守集下收进「更多」；测量条保留全部候选，落点与所在容器仍可断言
+    const candidates = container.querySelector('.erp-form-toolbar-measure')
+    const masterButton = Array.from(candidates?.querySelectorAll('button') ?? [])
+      .find(button => button.textContent?.trim() === '归位到库位')
+    expect(masterButton).toBeTruthy()
     // 明细级落在子表标题栏；单据级落在主表工具条（帮助之后）
     expect(container.querySelector('.erp-card-toolbar')?.contains(detailButton)).toBe(true)
-    expect(container.querySelector('.erp-form-toolbar')?.contains(masterButton)).toBe(true)
-    expect(masterButton.compareDocumentPosition(detailButton)).toBeTruthy()
+    expect(container.querySelector('.erp-form-toolbar')?.contains(masterButton!)).toBe(true)
+    expect(masterButton!.compareDocumentPosition(detailButton)).toBeTruthy()
   })
 
   it('未下发自定义按钮时不渲染任何操作按钮', async () => {
@@ -1435,8 +1467,10 @@ describe('FormEditorPage', () => {
       throw new Error(`unexpected GET ${p}`)
     })
     renderEditor('/workbench/1209/view/P1/A')
-
-    fireEvent.click(await screen.findByRole('button', { name: '重算账面数量' }))
+    // 等记录返回再展开「更多」：单据级自定义按钮按保守集收进菜单
+    await waitFor(() => expect(screen.getByRole('button', { name: '编辑' })).toBeEnabled())
+    const menu = await openMoreMenu()
+    fireEvent.click(within(menu).getByRole('menuitem', { name: /重算账面数量/ }))
 
     await waitFor(() => expect(postMock).toHaveBeenCalled())
     const [url, body, init] = postMock.mock.calls[0]
@@ -1557,15 +1591,23 @@ describe('FormEditorPage', () => {
 
   it('统一表单工具栏动作按钮为图标 + 文字（统一按钮契约）', async () => {
     const { container } = renderEditor('/workbench/1209/view/P1/A')
-    await waitFor(() => expect(screen.getByRole('button', { name: '返回' })).toBeInTheDocument())
+    // 等记录返回（编辑解禁）再展开「更多」，菜单才不会被可见集重算收起
+    await waitFor(() => expect(screen.getByRole('button', { name: '编辑' })).toBeEnabled())
     const toolbar = container.querySelector<HTMLElement>('.erp-form-toolbar')
     expect(toolbar).not.toBeNull()
     const buttons = Array.from(toolbar!.querySelectorAll<HTMLButtonElement>('button.erp-btn'))
     expect(buttons.length).toBeGreaterThan(0)
-    for (const label of ['返回', '新增', '复制', '编辑', '删除', '打印']) {
+    // 常显动作（jsdom 无布局，退回保守集）是图标 + 文字的 erp-btn
+    for (const label of ['返回', '新增', '编辑', '删除']) {
       const button = screen.getByRole('button', { name: label })
       expect(button).toHaveClass('erp-btn')
       expect(button.textContent?.trim()).not.toBe('')
+    }
+    // 折叠进「更多」的低频动作同样是图标 + 文字（菜单项）
+    const menu = await openMoreMenu()
+    for (const label of ['复制', '打印']) {
+      const menuItem = within(menu).getByRole('menuitem', { name: new RegExp(label) })
+      expect(menuItem.textContent?.trim()).not.toBe('')
     }
   })
 
