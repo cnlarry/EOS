@@ -25,3 +25,28 @@ export const LIFECYCLE_PREFIXES = {
   approved: 'APPROVED_',
   finished: 'FINISHED_',
 } as const
+
+export interface LifecycleStatusDisplay {
+  text: string
+  on: boolean
+}
+
+/** 状态位取值判定：记录接口回传 boolean，兼容 0/1 与字符串形式。 */
+function bitIsOn(value: unknown): boolean {
+  return value === true || value === 1 || value === '1' || value === 'true'
+}
+
+/**
+ * 生命周期状态位（APPROVED / FINISHED）的语义文案。
+ *
+ * 列表等「按值显示」的地方用它，而不是把布尔值泛化成「是 / 否」：
+ * 批核状态读作「已批核 / 未批核」、结案状态读作「已结案 / 未结案」。
+ * 非状态位字段返回 null，调用方回落到通用字段格式化。
+ */
+export function lifecycleStatusDisplay(fieldKey: string, value: unknown): LifecycleStatusDisplay | null {
+  const key = (fieldKey ?? '').trim().toUpperCase()
+  const on = bitIsOn(value)
+  if (key === LIFECYCLE_KEYS.approved) return { text: on ? '已批核' : '未批核', on }
+  if (key === LIFECYCLE_KEYS.finished) return { text: on ? '已结案' : '未结案', on }
+  return null
+}

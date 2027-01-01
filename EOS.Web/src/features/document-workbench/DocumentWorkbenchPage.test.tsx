@@ -238,15 +238,53 @@ describe('DocumentWorkbenchPage', () => {
     await waitFor(() => expect(apiClientMock.get.mock.calls.length).toBeGreaterThan(before))
   })
 
-  it('渲染主表行、位字段复选框与空值', async () => {
+  it('渲染主表行、布尔开关与空值', async () => {
     renderPage()
     await loaded()
     expect(screen.getByText('P1')).toBeInTheDocument()
     expect(screen.getByText('P2')).toBeInTheDocument()
     expect(screen.getByText('10')).toBeInTheDocument()
-    const bitBoxes = screen.getAllByRole('checkbox', { name: '启用' })
-    expect(bitBoxes[0]).toBeChecked()
-    expect(bitBoxes[1]).not.toBeChecked()
+    const bitSwitches = screen.getAllByRole('switch', { name: '启用' })
+    expect(bitSwitches[0]).toBeChecked()
+    expect(bitSwitches[0]).toBeDisabled()
+    expect(bitSwitches[1]).not.toBeChecked()
+  })
+
+  it('批核/结案状态位显示语义状态徽标，BOOLEAN 字段渲染为只读开关', async () => {
+    const statusField = { ...definition.masterFields[3], align: 'left', headerAlign: 'left' }
+    installApiMocks({
+      definition: {
+        ...definition,
+        masterFields: [
+          ...definition.masterFields,
+          { ...statusField, key: 'APPROVED', label: '批核状态', dataType: 'BOOLEAN' },
+          { ...statusField, key: 'FINISHED', label: '结案状态', dataType: 'BOOLEAN' },
+          { ...statusField, key: 'ENABLED', label: '是否启用', dataType: 'BOOLEAN' },
+        ],
+      },
+      records: {
+        items: [
+          { PRO_NO: 'P1', EDITION: 'A', QTY: '10', FLAG: true, APPROVED: true, FINISHED: false, ENABLED: true },
+          { PRO_NO: 'P2', EDITION: 'B', QTY: '20', FLAG: false, APPROVED: false, FINISHED: true, ENABLED: false },
+        ],
+        total: 2,
+        page: 1,
+        pageSize: 16,
+      },
+    })
+    renderPage()
+    await loaded()
+    expect(screen.getByText('已批核')).toBeInTheDocument()
+    expect(screen.getByText('未批核')).toBeInTheDocument()
+    expect(screen.getByText('已结案')).toBeInTheDocument()
+    expect(screen.getByText('未结案')).toBeInTheDocument()
+    expect(screen.queryByText('是')).not.toBeInTheDocument()
+    expect(screen.queryByText('否')).not.toBeInTheDocument()
+    const enabledSwitches = screen.getAllByRole('switch', { name: '是否启用' })
+    expect(enabledSwitches).toHaveLength(2)
+    expect(enabledSwitches[0]).toBeChecked()
+    expect(enabledSwitches[0]).toBeDisabled()
+    expect(enabledSwitches[1]).not.toBeChecked()
   })
 
   it('点击主表行后加载并渲染明细', async () => {

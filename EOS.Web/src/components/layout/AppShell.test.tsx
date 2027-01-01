@@ -257,6 +257,26 @@ describe('AppShell', () => {
     expect(marker().dataset.motion).toBe('slide')
   })
 
+  it('切换页签后左侧根菜单与叶子同步激活', () => {
+    renderShell('/dashboard')
+    // 打开分组内的模块页：销售管理 > 销售子组 > 分组模块（/workbench/1209）
+    fireEvent.click(screen.getByRole('button', { name: '销售管理' }))
+    fireEvent.click(screen.getByRole('button', { name: '销售子组' }))
+    fireEvent.click(screen.getByRole('link', { name: '分组模块' }))
+    expect(screen.getByRole('button', { name: '销售管理' }).className).toContain('group-active')
+    expect(screen.getByRole('link', { name: '分组模块' }).className).toContain('active')
+
+    // 切到首页页签：分组根节点退出激活，顶层直达的首页根节点进入激活
+    fireEvent.click(screen.getByRole('tab', { name: /首页/ }))
+    expect(screen.getByRole('button', { name: '销售管理' }).className).not.toContain('group-active')
+    expect(screen.getByRole('link', { name: '首页' }).className).toContain('active')
+
+    // 再切回分组页签：分组根节点与叶子重新激活
+    fireEvent.click(screen.getByRole('tab', { name: /分组模块/ }))
+    expect(screen.getByRole('button', { name: '销售管理' }).className).toContain('group-active')
+    expect(screen.getByRole('link', { name: '分组模块' }).className).toContain('active')
+  })
+
   it('菜单搜索命中后显示面包屑并可直达', () => {
     renderShell('/dashboard')
     fireEvent.click(screen.getByRole('button', { name: '销售管理' }))

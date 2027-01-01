@@ -9,6 +9,7 @@ import { ErpListGrid } from '../../components/common/ErpListGrid'
 import { ErpColumnSelector, type ColumnSelectorGroup } from '../../components/common/ErpColumnSelector'
 import { checkboxSelectColumn } from '../../components/common/erpCheckboxSelectColumn'
 import { ErpCommandBar, type ErpCommandItem } from '../../components/common/ErpCommandBar'
+import { ErpBooleanSwitch } from '../../components/common/ErpBooleanSwitch'
 import { ErpQueryBuilder } from '../../components/common/ErpQueryBuilder'
 import { emptyQueryCondition, type QueryCondition } from '../../components/common/queryCondition'
 import { ErpSearchBox } from '../../components/common/ErpSearchBox'
@@ -26,10 +27,12 @@ import { ApiError } from '../../types/api'
 /** 选区摘要的数值格式：最多 4 位小数（数量列常见 4 位），千分位跟随中文习惯 */
 const summaryNumber=new Intl.NumberFormat('zh-CN',{maximumFractionDigits:4})
 import { useAuth } from '../auth/authContext'
+import { isBooleanFieldType } from '../../lib/fieldTypes'
 import { alignClass, formatFieldValue } from './fieldFormat'
 import { ErpDetailTabsHeader } from '../../components/common/ErpDetailTabs'
 import { FieldBrowseLink } from './FieldBrowseLink'
 import { pairDisplayLines, pairFields, pairHeaderLabel } from './listPairing'
+import { lifecycleStatusDisplay } from './lifecycleKeys'
 import { useOpenWorkbenchForm } from './formOpenMode'
 import { workbenchNew, workbenchView } from './workbenchPath'
 import { readListState, writeListState } from './listStateUrl'
@@ -272,7 +275,9 @@ export function DocumentWorkbenchPage({ underlay = false }: { underlay?: boolean
 
   const buildListColumns=(fields:Field[],tableName:string,forDetail:boolean)=>pairFields(fields).map(({main:field,companion}):ColumnDef<Record<string,unknown>,unknown>=>{
     const pairText=(info:{value:unknown;row:Record<string,unknown>})=>{
-      const codeText=formatFieldValue(info.value,field.dataType,field.format)
+      // 批核/结案状态位按语义文案显示（已批核/未批核、已结案/未结案），不把布尔值泛化成是/否
+      const status=lifecycleStatusDisplay(field.key,info.value)
+      const codeText=status?status.text:formatFieldValue(info.value,field.dataType,field.format)
       if(!companion)return codeText
       const nameText=formatFieldValue(info.row[companion.key],companion.dataType,companion.format)
       return pairDisplayLines(nameText,codeText)
@@ -290,7 +295,7 @@ export function DocumentWorkbenchPage({ underlay = false }: { underlay?: boolean
         minWidth:field.width,
         filterable:forDetail?undefined:field.isQueryable,
         dataType:field.dataType,
-        truncate:(field.dataType??'').toLowerCase()!=='bit',
+        truncate:!isBooleanFieldType(field.dataType),
         title:({value,row})=>{
           const lines=pairText({value,row})
           return typeof lines==='string'?(lines||undefined):([lines.primary,lines.secondary].filter(Boolean).join(' ')||undefined)
@@ -303,7 +308,9 @@ export function DocumentWorkbenchPage({ underlay = false }: { underlay?: boolean
       },
       cell:(info)=>{
         const value=info.getValue()
-        if(!companion&&(field.dataType??'').toLowerCase()==='bit')return <input type="checkbox" className="form-check-input" checked={Boolean(value)} disabled aria-label={field.label}/>
+        const status=lifecycleStatusDisplay(field.key,value)
+        if(!companion&&status)return <span className={`badge erp-doc-status-badge ${status.on?'bg-success-lt text-success':'bg-secondary-lt text-secondary'}`}><span className="erp-doc-status-dot" aria-hidden="true"/>{status.text}</span>
+        if(!companion&&isBooleanFieldType(field.dataType))return <ErpBooleanSwitch checked={Boolean(value)} disabled label={field.label} showState={false} compact/>
         const lines=pairText({value,row:info.row.original})
         if(typeof lines==='string'){
           if(!lines)return '—'

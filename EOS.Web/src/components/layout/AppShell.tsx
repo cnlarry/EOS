@@ -20,6 +20,7 @@ import { AssistantDock } from '../../features/assistant/AssistantDock'
 import { AssistantProvider } from '../../features/assistant/AssistantProvider'
 import { useToast } from '../ui/toastContext'
 import { Button } from '../ui/Button'
+import { BrandMark } from '../ui/BrandMark'
 import { navigationIcons } from './navigationIcons'
 import { childPad, dotLeft, groupPad, lineSidebar } from './menuDepth'
 import { searchMenu } from './menuSearch'
@@ -1130,9 +1131,7 @@ export function AppShell({ routes = WORKSPACE_ROUTES }: AppShellProps = {}) {
       >
         <div className="container-fluid">
           <div className="navbar-brand navbar-brand-autodark">
-            <span className="erp-brand-mark" aria-hidden="true">
-              E
-            </span>
+            <BrandMark size={34} />
             <span>
               <strong>EOS</strong>
               <small>企业操作系统</small>

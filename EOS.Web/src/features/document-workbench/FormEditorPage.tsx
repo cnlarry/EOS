@@ -51,6 +51,7 @@ import { buildViewToolbarItems } from './formToolbar'
 import { useDocumentActionRunner } from './documentActionRunner'
 import { AMOUNT_COLUMN_KEYS, AMOUNT_TRIGGER_KEYS, previewDetailAmount, previewMasterAmounts } from './amountCalculator'
 import { describeApiError } from '../../lib/errors'
+import { isBooleanFieldType } from '../../lib/fieldTypes'
 import {
   buildKey, canonicalizeDecimalValue, chooserTitle, describeError, detailControlMinWidth, detailTableRows, emptyValue, extractDocNo, isUserWritableField, newIdempotencyKey,
   parseReturnItems, readDetailChooserSources,
@@ -790,7 +791,7 @@ const DetailFormGrid = memo(function DetailFormGrid({ form, detailRows, detailEr
       cell: ({ row }) => <span className="text-secondary">{row.index + 1}</span>,
     },
     ...pairedDetail.map(({ main: field, companion }): ColumnDef<DetailGridRow, unknown> => {
-      const isBit = (field.dataType ?? '').toLowerCase() === 'bit'
+      const isBit = isBooleanFieldType(field.dataType)
       const hasChooser = field.choosers.some(source => source.active && source.table)
       // 浏览态、虚拟列、只读/服务端填充/displayOnly 且无可用选择器的格：静态展示（不进键盘/粘贴/清空/填充）
       const staticCell = viewing || field.isVirtual || field.displayOnly || field.serverFilled
@@ -819,7 +820,11 @@ const DetailFormGrid = memo(function DetailFormGrid({ form, detailRows, detailEr
             const raw = row.original[field.key]
             if (isBit) {
               const checked = raw === true || raw === '1' || String(raw ?? '').toLowerCase() === 'true'
-              return <input type="checkbox" className="form-check-input" checked={checked} disabled aria-label={field.label} />
+              return (
+                <div className="d-flex justify-content-center">
+                  <ErpBooleanSwitch checked={checked} disabled label={field.label} showState={false} compact />
+                </div>
+              )
             }
             const text = formatted(raw)
             if (companion) {

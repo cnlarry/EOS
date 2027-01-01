@@ -745,6 +745,31 @@ describe('FormEditorPage', () => {
     expect(container.querySelector('.erp-detail-grid tbody')).toHaveTextContent('X1')
   })
 
+  it('浏览态明细的布尔字段渲染为禁用开关（非是/否文本）', async () => {
+    const withFlag: FormDefinition = withDetails(formDefinition, [
+      field('ITEM', '明细项'),
+      field('DONE', '完成', { dataType: 'BOOLEAN' }),
+    ])
+    const bundle = {
+      master: { PRO_NO: 'P1', EDITION: 'A' },
+      detailTables: [{ tableId: 'PRODUCT_DETAIL', rows: [{ ITEM: 'X1', DONE: true }] }],
+    }
+    apiClientMock.get.mockImplementation(async (path: string) => {
+      const p = String(path)
+      if (p.includes('/form-definition')) return withFlag
+      if (p.includes('/record')) return bundle
+      if (p.includes('/form-chooser/')) return chooserData
+      throw new Error(`unexpected GET ${p}`)
+    })
+    const { container } = renderEditor('/workbench/1209/view/P1/A')
+    await waitFor(() => expect(screen.getByRole('button', { name: '返回' })).toBeInTheDocument())
+    await waitFor(() => expect(container.querySelector('.erp-detail-grid tbody tr')).not.toBeNull())
+    const doneSwitch = screen.getByRole('switch', { name: '完成' })
+    expect(doneSwitch).toBeChecked()
+    expect(doneSwitch).toBeDisabled()
+    expect(container.querySelector('.erp-detail-grid')).not.toHaveTextContent('是')
+  })
+
   it('浏览态点「新增」：原地切换后不残留上一张单据的明细行', async () => {
     const { container } = renderEditor('/workbench/1209/view/P1/A')
     const newButton = await screen.findByRole('button', { name: '新增' })

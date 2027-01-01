@@ -3,7 +3,10 @@
    此处不得再声明 color-scheme——它与 Tabler 的 :root 同特异性、又后加载，
    会把开关钉在"跟随系统偏好"，使 data-bs-theme 切到 dark 也不改变任何颜色。 */
 :root {
-  font-family: Inter, "Segoe UI", "Microsoft YaHei", sans-serif;
+  /* 字体：优先 Windows 11 的 Segoe UI Variable（字面与字重比旧版 Segoe UI 更清晰），
+     中文回落系统自带的苹方 / 微软雅黑 UI；不引入外部字体文件，离线与内网部署一致。 */
+  --erp-font-family: "Segoe UI Variable Text", "Segoe UI", "PingFang SC", "Microsoft YaHei UI", "Microsoft YaHei", "Helvetica Neue", Arial, sans-serif;
+  font-family: var(--erp-font-family);
 
   /* 选中项标准（左栏 / 树 / 清单里"当前选中那一项"）：底色 + 文字 + 左缘色条。
      底色用 color-mix 把品牌色混进**当前主题的卡面**，浅色与深色各自成立；
@@ -43,15 +46,37 @@
   --erp-table-header-bg: color-mix(in srgb, var(--tblr-body-color) 5%, var(--tblr-bg-surface));
 
   /* 电子表格隔行底色：奇数显示行（第 2/4/6… 行）一档极浅底。
-     浅色下必须比 hover 的 --tblr-bg-surface-secondary 更轻，否则悬停时"变亮"而不是"变深"；
+     浅色下必须比行悬停（--erp-row-hover-bg）更轻，否则悬停时"变亮"而不是"变深"；
      深色下用 body-color 把卡面略微提亮。两个主题各自取值，页面不要写死颜色。 */
   --erp-table-stripe-bg: color-mix(in srgb, var(--tblr-primary) 2%, var(--tblr-bg-surface));
+
+  /* 描边与投影：投影色取 Tabler 的 --tblr-shadow-color（浅色是低透明深灰、深色是纯黑），
+     两套主题都不用另写一份。三档只用于「浮层 → 弹窗 → 提示」，卡面仍以 1px 描边为主、投影为辅。 */
+  --erp-border-subtle: color-mix(in srgb, var(--tblr-body-color) 10%, transparent);
+  --erp-shadow-xs: 0 1px 2px color-mix(in srgb, var(--tblr-shadow-color) 16%, transparent);
+  --erp-shadow-sm: 0 1px 2px color-mix(in srgb, var(--tblr-shadow-color) 14%, transparent), 0 4px 12px color-mix(in srgb, var(--tblr-shadow-color) 18%, transparent);
+  --erp-shadow-md: 0 2px 4px color-mix(in srgb, var(--tblr-shadow-color) 14%, transparent), 0 10px 28px color-mix(in srgb, var(--tblr-shadow-color) 22%, transparent);
+  --erp-shadow-lg: 0 4px 8px color-mix(in srgb, var(--tblr-shadow-color) 16%, transparent), 0 18px 48px color-mix(in srgb, var(--tblr-shadow-color) 28%, transparent);
+
+  /* 焦点环与动效：可聚焦控件统一一圈 3px 品牌色光环（替代浏览器默认 outline）；
+     动效只作用于底色、描边、透明度等不引起重排的属性。 */
+  --erp-focus-ring: 0 0 0 3px color-mix(in srgb, var(--tblr-primary) 22%, transparent);
+  --erp-motion-fast: 120ms;
+  --erp-motion-base: 180ms;
+  --erp-ease: cubic-bezier(.2, 0, 0, 1);
+
+  /* 表头文字、行悬停与弱化面：表头比正文轻一档；行悬停混入少量品牌色（深色另给更强混比）；
+     弱化面用于表头分组条、统计脚注这类"有底但不抢眼"的区域。 */
+  --erp-table-header-fg: color-mix(in srgb, var(--tblr-body-color) 76%, var(--tblr-secondary));
+  --erp-row-hover-bg: color-mix(in srgb, var(--tblr-primary) 5%, var(--tblr-bg-surface));
+  --erp-surface-muted: color-mix(in srgb, var(--tblr-body-color) 3%, var(--tblr-bg-surface));
 }
 [data-bs-theme='dark'] {
   --erp-active-bg: color-mix(in srgb, var(--tblr-primary) 26%, var(--tblr-bg-surface));
   --erp-active-fg: color-mix(in srgb, var(--tblr-primary) 45%, #fff);
   --erp-active-bar: color-mix(in srgb, var(--tblr-primary) 70%, #fff);
   --erp-table-stripe-bg: color-mix(in srgb, var(--tblr-body-color) 3.5%, var(--tblr-bg-surface));
+  --erp-row-hover-bg: color-mix(in srgb, var(--tblr-primary) 12%, var(--tblr-bg-surface));
 }
 
 /* 弹窗正文字体统一 12px（标题/按钮等特殊元素除外） */
@@ -59,7 +84,7 @@
 
 html, body, #root { width: 100%; min-height: 100%; margin: 0 !important; }
 html { margin-left: 0 !important; }
-body { background: var(--tblr-bg-surface-secondary); }
+body { background: var(--tblr-bg-surface-secondary); -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; }
 button, input, select { font: inherit; }
 
 /* ===== 按钮系统（唯一真源）=====
@@ -81,8 +106,8 @@ button, input, select { font: inherit; }
   --erp-btn-icon-sm: 16px;
   --erp-btn-icon-md: 16px;
   --erp-btn-font-xs: var(--erp-font-sm);
-  --erp-btn-font-sm: var(--erp-font-md);
-  --erp-btn-font-md: var(--erp-font-md);
+  --erp-btn-font-sm: var(--erp-font-sm);
+  --erp-btn-font-md: var(--erp-font-sm);
   --erp-btn-radius: var(--erp-radius-md);
   --erp-btn-gap: 4px;
   --erp-btn-disabled-opacity: .45;
@@ -288,19 +313,29 @@ button, input, select { font: inherit; }
 .erp-sidebar .navbar-nav::-webkit-scrollbar:horizontal { display: none; height: 0; }
 .erp-sidebar .navbar-nav::-webkit-scrollbar-thumb { background: transparent; border-radius: var(--erp-radius-sm); }
 .erp-sidebar .navbar-nav:hover::-webkit-scrollbar-thumb { background: var(--tblr-border-color); }
-.erp-sidebar .navbar-brand { display: flex; align-items: center; justify-content: flex-start !important; gap: 12px; width: 100%; min-height: 64px; margin: 0; padding: 14px 14px 13px !important; border-bottom: 1px solid var(--tblr-border-color); text-align: left; }
-.erp-sidebar .navbar-brand > span:last-child { min-width: 0; text-align: left; }
-.erp-sidebar .navbar-brand small { display: block; color: var(--tblr-secondary); font-size: var(--erp-font-xs); font-weight: 500; margin-top: 2px; }
-.erp-brand-mark { display: grid; flex: 0 0 auto; place-items: center; width: 36px; height: 36px; border-radius: 10px; background: linear-gradient(145deg, #206bc4, #4d91e5); color: white; font-weight: 800; box-shadow: 0 7px 18px rgba(32, 107, 196, .28); }
-.erp-sidebar .nav-link { position: relative; z-index: 1; width: auto; display: flex; align-items: center; justify-content: flex-start !important; gap: 11.5px; border-radius: var(--erp-radius-md); margin: 0px 7px; padding: 0px 11px; text-align: left; }
+.erp-sidebar .navbar-brand { display: flex; align-items: center; justify-content: flex-start !important; gap: 10px; width: 100%; min-height: 62px; margin: 0; padding: 12px 14px !important; border-bottom: 1px solid var(--tblr-border-color); text-align: left; }
+.erp-sidebar .navbar-brand > span:last-child { min-width: 0; text-align: left; line-height: 1.15; }
+.erp-sidebar .navbar-brand strong { display: block; color: var(--tblr-body-color); font-size: var(--erp-font-lg); font-weight: 700; letter-spacing: .01em; }
+.erp-sidebar .navbar-brand small { display: block; color: var(--tblr-secondary); font-size: var(--erp-font-xs); font-weight: 500; margin-top: 2px; letter-spacing: .06em; }
+.erp-brand-mark { display: block; flex: 0 0 auto; }
+.erp-sidebar .nav-link { position: relative; z-index: 1; width: auto; display: flex; align-items: center; justify-content: flex-start !important; gap: 11.5px; border-radius: var(--erp-radius-md); margin: 0px 7px; padding: 0px 11px; text-align: left; transition: color var(--erp-motion-fast) var(--erp-ease), background-color var(--erp-motion-fast) var(--erp-ease); }
+.erp-sidebar .nav-link:not(.active):not(.group-active):not(.group-open):hover { color: var(--tblr-body-color); background-color: color-mix(in srgb, var(--tblr-body-color) 4%, transparent); }
+.erp-sidebar .nav-link.group-open:not(.group-active):hover { background-color: color-mix(in srgb, var(--tblr-primary) 6%, transparent); }
+.erp-sidebar .nav-link:focus-visible,
+.erp-nav-search-result:focus-visible { outline: 2px solid var(--tblr-primary); outline-offset: -2px; }
+.erp-sidebar .nav-link-icon { flex: 0 0 18px; width: 18px; opacity: .82; }
+.erp-sidebar .nav-link.active .nav-link-icon,
+.erp-sidebar .group-active .nav-link-icon,
+.erp-sidebar .group-open .nav-link-icon { opacity: 1; }
 /* 顶层直达项（工作台/个人设置）与菜单保持同字号 */
 .erp-sidebar .navbar-nav > .nav-link { font-size: var(--erp-font-sm); }
 .erp-sidebar .nav-link-icon { flex: 0 0 18px; width: 18px; margin: 0 !important; }
 .erp-sidebar .nav-link-title { min-width: 0; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .erp-sidebar .nav-link.active { color: var(--tblr-primary); font-weight: 650; }
 .erp-nav-group { flex: 0 0 38px; width: 100%; height: 38px; min-height: 38px; max-height: 38px; margin: 0; padding: 0; }
-.erp-nav-group-toggle { width: calc(100% - 14px) !important; height: 38px; min-height: 38px; max-height: 38px; margin-block: 0; padding-block: 0 !important; box-sizing: border-box; border: 0; background: transparent; color: inherit; font-size: var(--erp-font-sm); }
-.erp-nav-group-toggle.group-active { color: var(--tblr-primary); }
+.erp-nav-group-toggle { width: calc(100% - 14px) !important; height: 38px; min-height: 38px; max-height: 38px; margin-block: 0; padding-block: 0 !important; box-sizing: border-box; border: 0; background: transparent; color: inherit; font-size: var(--erp-font-sm); transition: color var(--erp-motion-fast) var(--erp-ease), background-color var(--erp-motion-fast) var(--erp-ease); }
+/* 当前页签所在分支的根节点：与叶子同一套选中语言（底色 + 左缘色条），切页签即跟随 */
+.erp-sidebar .erp-nav-group-toggle.group-active { color: var(--tblr-primary); font-weight: 650; background-color: var(--erp-active-bg); box-shadow: inset 2px 0 0 var(--erp-active-bar); }
 /* 展开中的分组（含其祖先）：用主色标出当前展开分支的归属 */
 .erp-nav-group-toggle.group-open { color: var(--tblr-primary); }
 .erp-nav-group-toggle .nav-link-title { flex: 1 1 auto; min-width: 0; }
@@ -313,16 +348,19 @@ button, input, select { font: inherit; }
 .erp-sidebar .erp-nav-child .nav-link-title { display: block; flex: 1 1 auto; min-width: 0; }
 
 /* ---- 菜单搜索 ---- */
-.erp-nav-search { display: flex; align-items: center; gap: 7px; margin: 10px 10px 6px; padding: 0 9px; height: 32px; border: 1px solid var(--tblr-border-color); border-radius: var(--erp-radius-md); background: var(--tblr-bg-surface); color: var(--tblr-secondary); flex: 0 0 auto; }
-.erp-nav-search input { flex: 1 1 auto; min-width: 0; border: 0; outline: 0; background: transparent; color: inherit; font-size: var(--erp-font-sm); }
+.erp-nav-search { display: flex; align-items: center; gap: 7px; margin: 10px 10px 6px; padding: 0 9px; height: 32px; border: 1px solid var(--tblr-border-color); border-radius: var(--erp-radius-md); background: var(--tblr-bg-surface); color: var(--tblr-secondary); flex: 0 0 auto; transition: border-color var(--erp-motion-fast) var(--erp-ease), box-shadow var(--erp-motion-fast) var(--erp-ease); }
+.erp-nav-search:hover { border-color: color-mix(in srgb, var(--tblr-body-color) 22%, var(--tblr-border-color)); }
+.erp-nav-search:focus-within { border-color: var(--tblr-primary); box-shadow: var(--erp-focus-ring); }
+.erp-nav-search input { flex: 1 1 auto; min-width: 0; border: 0; outline: 0; background: transparent; color: var(--tblr-body-color); font-size: var(--erp-font-sm); }
 .erp-nav-search input::placeholder { color: var(--tblr-secondary); }
-.erp-nav-search-clear { border: 0; background: transparent; color: var(--tblr-secondary); font-size: var(--erp-font-lg); line-height: 1; padding: 0 2px; cursor: pointer; }
+.erp-nav-search input::-webkit-search-cancel-button { display: none; }
+.erp-nav-search-clear { border: 0; border-radius: var(--erp-radius-xs); background: transparent; color: var(--tblr-secondary); font-size: var(--erp-font-lg); line-height: 1; padding: 0 2px; cursor: pointer; }
 .erp-nav-search-clear:hover { color: var(--tblr-primary); }
-.erp-nav-kbd { flex: 0 0 auto; border: 1px solid var(--tblr-border-color); border-radius: var(--erp-radius-sm); background: var(--tblr-bg-surface); color: var(--tblr-secondary); font-size: var(--erp-font-2xs); padding: 1px 6px; }
+.erp-nav-kbd { flex: 0 0 auto; padding: 1px 5px; border: 1px solid var(--tblr-border-color); border-radius: var(--erp-radius-xs); background: var(--tblr-bg-surface-secondary); color: var(--tblr-secondary); font-size: var(--erp-font-2xs); line-height: 1.4; }
 .erp-nav-search-results { padding: 4px 8px 12px; }
 .erp-nav-search-empty { padding: 14px 8px; color: var(--tblr-secondary); font-size: var(--erp-font-sm); text-align: center; }
 .erp-nav-search-result { display: block; width: 100%; text-align: left; border: 0; background: transparent; border-radius: var(--erp-radius-md); padding: 7px 9px; margin: 2px 0; cursor: pointer; }
-.erp-nav-search-result:hover { background: var(--tblr-primary-lt); }
+.erp-nav-search-result:hover { background: var(--erp-active-bg); }
 .erp-nav-search-crumb { display: block; color: var(--tblr-secondary); font-size: var(--erp-font-xs); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 /* ---- 多级菜单（2 级起，深度几何由 JS 内联 CSS 变量驱动，天然支持任意层级） ---- */
@@ -879,7 +917,7 @@ button, input, select { font: inherit; }
 .erp-bom-tree-page .erp-bom-mode-tabs { border-bottom: 0; gap: 2px; }
 .erp-bom-tree-page .erp-bom-mode-tabs .nav-link {
   padding: 4px 10px;
-  font-size: var(--erp-font-md);
+  font-size: var(--erp-font-sm);
   color: var(--tblr-secondary);
   border: 0;
   border-radius: var(--erp-radius-sm);
@@ -1009,7 +1047,7 @@ button, input, select { font: inherit; }
 .erp-selection-item:disabled { cursor: not-allowed; opacity: .55; }
 .erp-selection-item-main { display: flex; flex-direction: column; min-width: 0; flex: 1 1 auto; }
 .erp-selection-item-label {
-  font-size: var(--erp-font-md);
+  font-size: var(--erp-font-sm);
   font-weight: 600;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1588,7 +1626,7 @@ button.erp-catalog-group-title:hover { background: var(--tblr-primary-lt); }
    内容面板带完整边框 + 系统圆角 + padding 10px；
    激活标签向下延伸 1px、用面板底色覆盖面板上边框，与面板融为一体；未激活标签仍完整显示面板上边框 */
 .erp-tabbed-panel-tabs { border-bottom: 0; margin-bottom: 0; padding-left: calc(var(--tblr-border-radius) * 2); }
-.erp-tabbed-panel-tabs .nav-link { padding: 5px 14px; font-size: var(--erp-font-md); border-bottom: 0; border-radius: var(--tblr-border-radius-lg) var(--tblr-border-radius-lg) 0 0; margin-bottom: -1px; }
+.erp-tabbed-panel-tabs .nav-link { padding: 5px 14px; font-size: var(--erp-font-sm); border-bottom: 0; border-radius: var(--tblr-border-radius-lg) var(--tblr-border-radius-lg) 0 0; margin-bottom: -1px; }
 .erp-tabbed-panel-tabs .nav-link.active { background-color: var(--tblr-bg-surface); border-bottom: 1px solid var(--tblr-bg-surface); position: relative; z-index: 1; }
 /* 相邻标签重叠 1px：相邻的右/左边框共享同一像素列。Tabler 默认非激活标签边框为
    1px 透明占位、hover/激活仅切换颜色，任何状态切换都不改变边框宽度，
@@ -1598,7 +1636,7 @@ button.erp-catalog-group-title:hover { background: var(--tblr-primary-lt); }
 .erp-mobile-menu-trigger { position: fixed; top: 8px; left: 8px; z-index: 1035; }
 /* 命令栏：允许换行。元素多的命令栏（配置面：标题 + 搜索框 + 复选框 + 按钮）在窄视口下
    折到第二行，而不是把按钮挤出卡片；放得下时恒为一行 */
-.erp-list-command-bar { display: flex; min-height: 48px; align-items: center; gap: 5px; padding: 6px 8px; border-bottom: 1px solid var(--tblr-border-color); background: var(--tblr-bg-surface); border-radius: var(--tblr-border-radius) var(--tblr-border-radius) 0 0; flex-wrap: wrap; }
+.erp-list-command-bar { display: flex; min-height: 48px; align-items: center; gap: 8px; padding: 8px 12px; border-bottom: 1px solid var(--tblr-border-color); background: var(--tblr-bg-surface); border-radius: var(--tblr-border-radius) var(--tblr-border-radius) 0 0; flex-wrap: wrap; }
 .erp-list-command-bar .btn { flex: 0 0 auto; white-space: nowrap; }
 /* 卡片标题行（卡内工具条）：命令栏下方那一行的"标题 + 状态徽标 + 行内动作"，
    以及内嵌卡片自己的头部。原先各处手拼 `card-header py-2 d-flex align-items-center gap-2`
@@ -1606,12 +1644,12 @@ button.erp-catalog-group-title:hover { background: var(--tblr-primary-lt); }
    内边距、元素间距与是否折行就此一处定义，页面只写语义类 */
 /* 选择器带上 .card-header：Tabler 的卡头自身带 padding 变量，靠同级选择器会被它的
    `padding: var(--tblr-card-cap-*)` 与卡头内建的间距口径盖掉，导致"改了类但间距没变" */
-.card-header.erp-card-toolbar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 8px 16px; }
+.card-header.erp-card-toolbar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 8px 12px; }
 /* 列表上方的统计/说明行（"共 N 个…"）：卡头之下、表格之上的一行提示文字。
    样式（字号 / 次要色 / 内边距）就此一处定义 */
-.erp-list-header { padding: 8px 16px 0; font-size: var(--erp-font-sm); color: var(--tblr-secondary); }
+.erp-list-header { padding: 8px 12px 0; font-size: var(--erp-font-sm); color: var(--tblr-secondary); }
 /* 列表页脚的统计/汇总行：与分页脚分开，不占表头与命令栏 */
-.erp-list-footer { padding: 8px 16px; border-top: 1px solid var(--tblr-border-color); font-size: var(--erp-font-sm); color: var(--tblr-secondary); }
+.erp-list-footer { padding: 8px 12px; border-top: 1px solid var(--tblr-border-color); background: var(--erp-surface-muted); font-size: var(--erp-font-sm); color: var(--tblr-secondary); }
 /* 查询中心：命令栏左侧的「查询范围」（模块 / 数据表 / 关键字）排成一行，窄视口换行而不是被裁 */
 .erp-search-scope { display: flex; align-items: center; gap: 8px; flex: 1 1 auto; min-width: 0; flex-wrap: wrap; }
 .erp-search-scope-select { flex: 0 0 auto; width: auto; max-width: 220px; }
@@ -1627,17 +1665,26 @@ button.erp-catalog-group-title:hover { background: var(--tblr-primary-lt); }
 .erp-command-badge { position: absolute; top: -4px; right: -4px; min-width: 13px; height: 13px; padding: 0 3px; border-radius: var(--erp-radius-pill); background: var(--tblr-primary); color: var(--tblr-white); font-size: 9px; font-weight: 600; line-height: 13px; text-align: center; pointer-events: none; }
 .erp-active-group-filter { display: flex; align-items: center; gap: 8px; padding: 6px 12px; border-bottom: 1px solid var(--tblr-border-color); background: var(--tblr-primary-lt); color: var(--tblr-primary); font-size: var(--erp-font-sm); }
 .erp-active-group-filter button { border: 0; background: transparent; color: inherit; font-size: var(--erp-font-sm); text-decoration: underline; cursor: pointer; margin-left: auto; }
-.erp-list-global-search { height: 34px; flex: 0 1 360px; min-width: 180px; max-width: 360px; padding-block: 4px; }
+.erp-list-global-search { flex: 0 1 360px; min-width: 180px; max-width: 360px; }
 /* 命令栏右侧按钮区：允许换行——按钮多的页（权限矩阵、版式设计器）在窄视口下
    不横向溢出，放得下时仍是一行，视觉与单行时一致 */
-.erp-list-actions { display: flex; align-items: center; justify-content: flex-end; gap: 5px; margin-left: auto; flex-wrap: wrap; }
+.erp-list-actions { display: flex; align-items: center; justify-content: flex-end; gap: 6px; margin-left: auto; flex-wrap: wrap; }
 .erp-list-global-search input { min-width: 0; }
 .erp-list-global-search kbd { flex: 0 0 auto; }
 .erp-list-card { overflow: visible; }
-.erp-search { display: flex; flex: 1 1 220px; align-items: center; min-width: 180px; max-width: 360px; gap: .65rem; padding: .5rem .7rem; color: var(--tblr-secondary); background: var(--tblr-bg-surface-secondary); border: 1px solid transparent; border-radius: .6rem; }
-.erp-search:focus-within { border-color: var(--tblr-primary); box-shadow: 0 0 0 3px rgba(32, 107, 196, .1); }
-.erp-search input { width: 100%; border: 0; outline: 0; background: transparent; color: var(--tblr-body-color); }
-.erp-search kbd { white-space: nowrap; color: var(--tblr-secondary); background: var(--tblr-bg-surface); border: 1px solid var(--tblr-border-color); box-shadow: none; }
+/* 全局搜索框：与命令栏按钮同高（30px）的白底描边输入框；聚焦时主色描边 + 统一焦点环。
+   旧写法是灰底无边框，和旁边白底描边按钮不是一套控件语言。 */
+.erp-search { display: flex; flex: 1 1 220px; align-items: center; min-width: 180px; max-width: 360px; gap: 7px; height: 30px; padding: 0 8px 0 10px; color: var(--tblr-secondary); background: var(--tblr-bg-surface); border: 1px solid var(--tblr-border-color); border-radius: var(--erp-radius-md); transition: border-color var(--erp-motion-fast) var(--erp-ease), box-shadow var(--erp-motion-fast) var(--erp-ease); }
+.erp-search > svg { flex: 0 0 auto; width: 16px; height: 16px; }
+.erp-search:hover { border-color: color-mix(in srgb, var(--tblr-body-color) 22%, var(--tblr-border-color)); }
+.erp-search:focus-within { border-color: var(--tblr-primary); box-shadow: var(--erp-focus-ring); }
+.erp-search input { width: 100%; min-width: 0; border: 0; outline: 0; background: transparent; color: var(--tblr-body-color); font-size: var(--erp-font-sm); }
+.erp-search input::placeholder { color: var(--tblr-secondary); }
+/* 原生 search 控件的清除叉由组件自己的按钮承担，避免与 kbd 提示并排出现两个叉 */
+.erp-search input::-webkit-search-cancel-button { display: none; }
+.erp-search kbd { padding: 1px 5px; white-space: nowrap; color: var(--tblr-secondary); background: var(--tblr-bg-surface-secondary); border: 1px solid var(--tblr-border-color); border-radius: var(--erp-radius-xs); box-shadow: none; font-family: inherit; font-size: var(--erp-font-2xs); line-height: 1.4; }
+/* 搜索框内的清除按钮比命令栏按钮小一档：放进 30px 的输入框里不顶边 */
+.erp-search .btn.erp-btn { --erp-btn-height: 24px; --erp-btn-icon-size: 14px; }
 .erp-user { display: flex; gap: .65rem; align-items: center; padding: .3rem .4rem; border: 0; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
 .erp-user:hover { background: var(--tblr-bg-surface-secondary); }
 .erp-user-menu { position: relative; }
@@ -1699,7 +1746,7 @@ button.erp-catalog-group-title:hover { background: var(--tblr-primary-lt); }
 .erp-sidebar-footer { position: relative; display: flex; flex: 0 0 auto; flex-direction: column; gap: 8px; padding: 10px; border-top: 1px solid var(--tblr-border-color); }
 .erp-sidebar-footer .erp-user-row { display: flex; min-width: 0; align-items: center; gap: 4px; }
 .erp-sidebar-footer .erp-user-menu { flex: 1 1 auto; width: 100%; min-width: 0; }
-.erp-sidebar-footer .erp-user { display: flex; width: 100%; min-width: 0; align-items: center; gap: 10px; padding: 5px 8px; border: 0; border-radius: var(--erp-radius-md); background: transparent; box-shadow: none; text-align: left; }
+.erp-sidebar-footer .erp-user { display: flex; width: 100%; min-width: 0; align-items: center; gap: 10px; padding: 5px 8px; border: 0; border-radius: var(--erp-radius-md); background: transparent; box-shadow: none; text-align: left; transition: background-color var(--erp-motion-fast) var(--erp-ease); }
 .erp-sidebar-footer .erp-user:hover,
 .erp-sidebar-footer .erp-user-menu.is-open .erp-user { background: var(--tblr-bg-surface-secondary); }
 /* 头像：定尺寸圆形容器 + 内层圆头像，外圈留 2px 背景色间隙作为描边。
@@ -1803,8 +1850,8 @@ button.erp-catalog-group-title:hover { background: var(--tblr-primary-lt); }
 .erp-workspace-tabs .erp-tab-label { flex: 1 1 auto; min-width: 0; }
 .erp-tab-label { overflow: hidden; text-overflow: ellipsis; }
 .erp-tab-dirty { flex: 0 0 auto; width: 6px; height: 6px; border-radius: 50%; background: var(--tblr-primary); }
-.erp-tab-close { display: grid; flex: 0 0 auto; place-items: center; width: 18px; height: 18px; margin-left: auto; padding: 0; color: inherit; background: transparent; border: 0; border-radius: var(--erp-radius-xs); opacity: .6; }
-.erp-tab-close:hover { opacity: 1; background: var(--tblr-border-color); }
+.erp-tab-close { display: grid; flex: 0 0 auto; place-items: center; width: 18px; height: 18px; margin-left: auto; padding: 0; color: inherit; background: transparent; border: 0; border-radius: var(--erp-radius-xs); opacity: .55; transition: opacity var(--erp-motion-fast) var(--erp-ease), background-color var(--erp-motion-fast) var(--erp-ease); }
+.erp-tab-close:hover { opacity: 1; background: color-mix(in srgb, var(--tblr-body-color) 10%, transparent); }
 /* 窄屏：标签栏左端给移动端菜单按钮（固定定位在左上角）留位 */
 @media (max-width: 991.98px) { .erp-tabbar { padding-left: 46px; } }
 
@@ -1957,11 +2004,15 @@ button.erp-catalog-group-title:hover { background: var(--tblr-primary-lt); }
 .erp-pagination-footer .btn-sm { min-height: 26px; padding-top: 2px; padding-bottom: 2px; }
 .erp-pagination-footer .erp-page-jump { width: 64px; min-height: 26px; padding-top: 2px; padding-bottom: 2px; }
 .erp-page-size { width: auto; }
-.erp-state { min-height: 18rem; padding: 2rem; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .75rem; text-align: center; }
+.erp-state { min-height: 18rem; padding: 2rem; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .65rem; text-align: center; }
 /* 弹窗与卡片内嵌用矮档：选择器弹窗 640px 高，18rem 的状态块会占掉近一半 */
-.erp-state.is-compact { min-height: 7.5rem; padding: 1rem; gap: .5rem; }
-.erp-state-icon { display: grid; place-items: center; width: 3.5rem; height: 3.5rem; border-radius: .8rem; color: var(--tblr-primary); background: var(--tblr-primary-lt); }
-.erp-state-icon-error { color: var(--tblr-danger); background: var(--tblr-danger-lt); }
+.erp-state.is-compact { min-height: 7.5rem; padding: 1rem; gap: .4rem; }
+.erp-state strong { color: var(--tblr-body-color); font-size: var(--erp-font-sm); font-weight: 600; }
+.erp-state > .text-secondary { max-width: 420px; font-size: var(--erp-font-sm); line-height: 1.55; }
+.erp-state > .spinner-border { width: 28px; height: 28px; border-width: 2.5px; }
+.erp-state-icon { display: grid; place-items: center; width: 48px; height: 48px; border-radius: var(--erp-radius-lg); color: var(--tblr-primary); background: color-mix(in srgb, var(--tblr-primary) 10%, transparent); }
+.erp-state-icon svg { width: 24px; height: 24px; }
+.erp-state-icon-error { color: var(--tblr-danger); background: color-mix(in srgb, var(--tblr-danger) 10%, transparent); }
 /* ==========================================================================
    标准列表表格（erp-data-table）
    来源：DocumentWorkbench 主表列表表格（单元格内边距、字号、表头样式）。
@@ -1972,7 +2023,7 @@ button.erp-catalog-group-title:hover { background: var(--tblr-primary-lt); }
 /* 数字一律等宽：金额/数量列右对齐后，数位才真正成列。
    比例数字下 1 与 8 的宽度差近一倍，只靠右对齐救不回来。 */
 .erp-data-table { font-size: var(--erp-font-sm); font-variant-numeric: tabular-nums; }
-.erp-data-table th { position: relative; white-space: nowrap; font-size: var(--erp-font-sm); font-weight: 600; }
+.erp-data-table th { position: relative; white-space: nowrap; font-size: var(--erp-font-sm); font-weight: 600; color: var(--erp-table-header-fg); }
 .erp-data-table thead th {
   border-top: 0;
   border-bottom: 0;
@@ -1982,6 +2033,8 @@ button.erp-catalog-group-title:hover { background: var(--tblr-primary-lt); }
   background: var(--erp-table-header-bg);
   /* 表头列间 1px 竖线：直观标出各列宽度边界，只在表头底色上抬高一级、隐约可见，不加上下边框 */
   border-right: 1px solid #fff;
+  /* 表头下缘一条细线：数据行从下方滚过时，表头与内容之间有一条明确的分界（inset 投影不参与 border-collapse） */
+  box-shadow: inset 0 -1px 0 var(--erp-border-subtle);
 }
 .erp-data-table thead th:last-child { border-right: 0; }
 /* 深色主题下纯白竖线会成为整表最亮的一道线，改为低透明度白，保持与浅色一致的分隔强度 */
@@ -2036,9 +2089,9 @@ button.erp-catalog-group-title:hover { background: var(--tblr-primary-lt); }
   scrollbar-color: color-mix(in srgb, var(--tblr-border-color) 70%, var(--tblr-secondary)) transparent;
 }
 .erp-data-table .erp-row-focus td { box-shadow: inset 2px 0 0 var(--tblr-primary); }
-.erp-data-table tbody tr:not(.erp-row-active):hover td { background: var(--tblr-bg-surface-secondary); }
+.erp-data-table tbody tr:not(.erp-row-active):hover td { background: var(--erp-row-hover-bg); }
 .erp-data-table tbody tr:not(.erp-row-active):hover .erp-frozen-left,
-.erp-data-table tbody tr:not(.erp-row-active):hover .erp-frozen-right { background: var(--tblr-bg-surface-secondary) !important; }
+.erp-data-table tbody tr:not(.erp-row-active):hover .erp-frozen-right { background: var(--erp-row-hover-bg) !important; }
 /* 电子表格隔行底色：只给奇数显示行（第 2/4/6… 行），颜色由 --erp-table-stripe-bg
    在浅色/深色各给一档。与悬停、选中（table-active / erp-row-active）、区域选择互斥，
    避免底色互相覆盖；冻结列单独补同色，否则横向滚动时左侧勾选/右侧操作列会断行。 */
@@ -2218,6 +2271,10 @@ button.erp-catalog-group-title:hover { background: var(--tblr-primary-lt); }
    动效只动 transform/opacity，模糊是静态的一次性光栅化；指针位置由组件写进 CSS 变量，
    rAF 合并后只改合成层，不触发重渲染。前景（表单）保持静止，避免输入时视觉漂移。 */
 .erp-login-page {
+  /* 登录页不受全站「正文 12px」上限约束（营销/展示排版，允许大于 12px）：
+     按钮文字沿用表单正文档 13px，与 14px 的登录输入框保持同一视觉尺度 */
+  --erp-btn-font-sm: var(--erp-font-md);
+  --erp-btn-font-md: var(--erp-font-md);
   --erp-login-grid-line: rgba(24, 36, 51, .07);
   --erp-login-aurora-strength: .62;
   position: relative;
@@ -2337,9 +2394,16 @@ button.erp-catalog-group-title:hover { background: var(--tblr-primary-lt); }
 [data-bs-theme='dark'] .erp-login-card { box-shadow: 0 24px 70px rgba(0, 0, 0, .55); }
 .erp-login-card .card-body { padding: 36px; }
 .erp-login-mobile-brand { display: none; }
-.erp-login-test-accounts { margin-top: 24px; color: var(--tblr-secondary); font-size: 12px; }
-.erp-login-test-accounts summary { width: fit-content; cursor: pointer; }
-.erp-login-test-accounts div { margin-top: 4px; padding-left: 16px; }
+/* 登录表单的密码显隐按钮与输入框同高（40px）：输入框、前缀图标块保持默认 40px，
+   按钮也撑到 40×40 并取与输入框一致的右侧圆角，三者在一条水平线上融为一体。 */
+.erp-login-page .input-group > .btn.erp-login-eye {
+  width: 40px;
+  min-width: 40px;
+  height: 40px;
+  min-height: 40px;
+  padding: 0;
+  border-radius: 0 var(--tblr-border-radius) var(--tblr-border-radius) 0;
+}
 /* 减少动效：装饰性位移与淡入一律去掉（保留最终态）。
    两类例外必须保留：
    ① Toast 的退出靠 animationend 摘节点，已在上面换成更弱的淡入淡出；
@@ -2378,12 +2442,31 @@ button.erp-catalog-group-title:hover { background: var(--tblr-primary-lt); }
   .erp-sidebar-collapsed .erp-sidebar .navbar-brand { justify-content: center !important; padding-inline: 6px !important; }
   .erp-sidebar-collapsed .erp-sidebar .navbar-brand > span:last-child,
   .erp-sidebar-collapsed .erp-sidebar .nav-link-title { display: none; }
-  .erp-sidebar-collapsed .erp-sidebar .nav-link { justify-content: center !important; min-width: 0; margin-inline: 7px; padding-inline: 8px; }
-  /* 折叠态图标居中：导航列常溢出，右侧经典滚动条占位会把内容盒挤向左侧；
-     两侧预留等宽 gutter 后图标相对 72px 居中（overlay/细滚动条下 gutter 为 0，依然居中） */
-  .erp-sidebar-collapsed .erp-sidebar .navbar-nav { scrollbar-gutter: stable both-edges; }
+  /* 折叠态：导航按钮收成 36×36 圆角方块——左右各留 18px，列首上留白同为 18px，
+     于是首页图标的上边距与左右边距相等；悬停/激活底色随之就是正方的圆角矩形。
+     品牌标记、导航按钮与底部用户区都以 72px 侧栏的中线（x=36px）为轴居中。 */
+  .erp-sidebar-collapsed .erp-sidebar .navbar-nav { padding-top: 18px; scrollbar-width: none; scrollbar-gutter: auto; }
+  .erp-sidebar-collapsed .erp-sidebar .navbar-nav::-webkit-scrollbar { width: 0; height: 0; }
+  .erp-sidebar-collapsed .erp-sidebar .nav-link {
+    width: 36px !important;
+    min-width: 0;
+    height: 36px;
+    min-height: 36px;
+    margin: 0 auto 6px !important;
+    padding: 0 !important;
+    justify-content: center !important;
+    border-radius: var(--erp-radius-md);
+  }
+  .erp-sidebar-collapsed .erp-sidebar .erp-nav-group { flex: 0 0 36px; height: 36px; min-height: 36px; max-height: 36px; margin: 0 0 6px; }
+  .erp-sidebar-collapsed .erp-sidebar .erp-nav-group-toggle { width: 36px !important; height: 36px; min-height: 36px; max-height: 36px; margin: 0 auto !important; padding: 0 !important; }
+  /* 折叠态：激活图标只用纯色底——去掉左缘蓝色色条（叶子/根节点的激活块同此口径） */
+  .erp-sidebar-collapsed .erp-sidebar .erp-nav-group-toggle.group-active,
+  .erp-sidebar-collapsed .erp-sidebar .nav-link.active { box-shadow: none; }
+  .erp-sidebar-collapsed .erp-nav-active-highlight { box-shadow: none; }
   .erp-sidebar-collapsed .erp-sidebar .nav-link-icon { margin: 0; }
   .erp-sidebar-collapsed .erp-nav-chevron { display: none; }
+  .erp-sidebar-collapsed .erp-sidebar-footer { align-items: center; padding-inline: 0; }
+  .erp-sidebar-collapsed .erp-sidebar-footer .erp-user { margin: 0 auto; }
 }
 
 @media (max-width: 991.98px) {
@@ -2448,7 +2531,8 @@ button.erp-catalog-group-title:hover { background: var(--tblr-primary-lt); }
   --erp-form-label-min: 64px;
   --erp-form-label-width: 80px;
   --erp-form-control-height: 30px;
-  --erp-form-control-font: 13px;
+  /* 表单正文统一 12px（与表格、弹窗正文同一档）；大于 12px 的字号只留给标题类元素 */
+  --erp-form-control-font: var(--erp-font-sm);
   --erp-form-group-gap: 10px;
   /* 字段之间与组合格内各字段的间距（带选择器的字段其按钮紧贴控件，不占此间距） */
   --erp-form-control-gap: 6px;
@@ -2620,9 +2704,10 @@ button.erp-catalog-group-title:hover { background: var(--tblr-primary-lt); }
 
 .erp-form-field.is-full { grid-column: 1 / -1; }
 
-/* 列表复合格合并列：名称在上（主色）、编号在下（小号次要色） */
+/* 列表复合格合并列：名称在上（正文色、500 字重）、编号在下（小号次要色） */
 .erp-pair-cell { display: flex; flex-direction: column; min-width: 0; line-height: 1.25; }
-.erp-pair-cell-main { color: var(--tblr-primary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* 主值用正文色 + 中等字重、编号用次要色：整表不再被主色刷成一片链接蓝（可点击的浏览链接仍走主色） */
+.erp-pair-cell-main { color: var(--tblr-body-color); font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .erp-pair-cell-sub { color: var(--tblr-secondary); font-size: var(--erp-font-xs); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* 通用区划三级联动 */
@@ -2709,7 +2794,7 @@ button.erp-catalog-group-title:hover { background: var(--tblr-primary-lt); }
 
 /* 页签 */
 .erp-form-tabs { border-bottom: 0; margin-bottom: 0; padding-left: calc(var(--tblr-border-radius) * 2); }
-.erp-form-tabs .nav-link { padding: 5px 14px; font-size: var(--erp-font-md); border-bottom: 0; border-radius: var(--tblr-border-radius-lg) var(--tblr-border-radius-lg) 0 0; margin-bottom: -1px; }
+.erp-form-tabs .nav-link { padding: 5px 14px; font-size: var(--erp-font-sm); border-bottom: 0; border-radius: var(--tblr-border-radius-lg) var(--tblr-border-radius-lg) 0 0; margin-bottom: -1px; }
 .erp-form-tabs .nav-link.active { background-color: var(--tblr-bg-surface); border-bottom: 1px solid var(--tblr-bg-surface); position: relative; z-index: 1; }
 /* 页签错误计数徽标：隐藏页签的错误可见 */
 .erp-tab-error-badge {
@@ -2753,7 +2838,7 @@ button.erp-catalog-group-title:hover { background: var(--tblr-primary-lt); }
   border-bottom: 1px solid var(--tblr-border-color);
 }
 .erp-form-page-full > .erp-form-card .erp-form-tabs {
-  padding: 8px 12px 0;
+  padding: 0 12px;
   border-bottom: 1px solid var(--tblr-border-color);
 }
 .erp-form-page-full > .erp-form-card .erp-form-grid {
@@ -2817,7 +2902,11 @@ button.erp-catalog-group-title:hover { background: var(--tblr-primary-lt); }
   display: inline-flex;
   align-items: center;
   gap: 6px;
+  padding: 0 8px;
+  border-radius: var(--erp-radius-pill);
+  font-size: var(--erp-font-sm);
   font-weight: 600;
+  letter-spacing: .01em;
   white-space: nowrap;
 }
 .erp-doc-status-dot {
@@ -3023,7 +3112,7 @@ button.erp-catalog-group-title:hover { background: var(--tblr-primary-lt); }
   display: block;
   width: 100%;
   padding: 5px 8px;
-  font-size: var(--erp-font-md);
+  font-size: var(--erp-font-sm);
   text-align: left;
   color: var(--tblr-body-color);
   background: transparent;
@@ -3090,7 +3179,7 @@ button.erp-catalog-group-title:hover { background: var(--tblr-primary-lt); }
 .erp-detail-grid { table-layout: fixed; width: 100%; }
 .erp-detail-grid .form-control { width: 100%; min-width: 96px; }
 /* 明细行控件与主表共用同一高度 token（--erp-form-control-height） */
-.erp-detail-grid .form-control, .erp-detail-grid .form-select { height: var(--erp-form-control-height); min-height: var(--erp-form-control-height); padding: 3px 8px; font-size: var(--erp-font-md); }
+.erp-detail-grid .form-control, .erp-detail-grid .form-select { height: var(--erp-form-control-height); min-height: var(--erp-form-control-height); padding: 3px 8px; font-size: var(--erp-form-control-font); }
 .erp-detail-grid .erp-form-control { width: 100%; min-width: 0; }
 .erp-detail-grid .erp-form-control .d-flex { flex-wrap: nowrap; }
 .erp-detail-grid .erp-form-control .d-flex > .form-control,
@@ -3898,7 +3987,7 @@ button.erp-catalog-group-title:hover { background: var(--tblr-primary-lt); }
 
 /* 统一表单多明细页签（detailTables 多张时显示在明细网格上方） */
 .erp-detail-tabs { display: flex; flex-wrap: wrap; gap: 4px; padding: 0 10px; margin-bottom: 4px; }
-.erp-detail-tab { padding: 4px 12px; font-size: var(--erp-font-md); color: var(--tblr-body-color); background: transparent; border: 1px solid var(--tblr-border-color); border-radius: var(--tblr-border-radius); cursor: pointer; }
+.erp-detail-tab { padding: 4px 12px; font-size: var(--erp-font-sm); color: var(--tblr-body-color); background: transparent; border: 1px solid var(--tblr-border-color); border-radius: var(--tblr-border-radius); cursor: pointer; }
 .erp-detail-tab:hover { background: var(--tblr-border-color); }
 .erp-detail-tab.is-active { color: var(--tblr-primary); border-color: var(--tblr-primary); background: var(--tblr-bg-surface); font-weight: 600; }
 
@@ -3908,10 +3997,10 @@ button.erp-catalog-group-title:hover { background: var(--tblr-primary-lt); }
 .erp-detail-tabs-header .erp-detail-tabs::-webkit-scrollbar { display: none; }
 .erp-detail-tabs-header .erp-detail-tabs .nav-item { flex: 0 0 auto; }
 .erp-detail-tabs-header .erp-detail-tabs .nav-item + .nav-item { margin-left: -1px; }
-.erp-detail-tabs-header .erp-detail-tabs .nav-link { display: inline-flex; align-items: center; height: 34px; padding: 0 16px; margin-bottom: 0; font-size: var(--erp-font-sm); font-weight: 500; line-height: 1; white-space: nowrap; color: var(--tblr-secondary); background: transparent; border: 1px solid transparent; border-bottom: 0; border-radius: var(--erp-radius-md) var(--erp-radius-md) 0 0; }
+.erp-detail-tabs-header .erp-detail-tabs .nav-link { display: inline-flex; align-items: center; height: 34px; padding: 0 16px; margin-bottom: 0; font-size: var(--erp-font-sm); font-weight: 500; line-height: 1; white-space: nowrap; color: var(--tblr-secondary); background: transparent; border: 1px solid transparent; border-bottom: 0; border-radius: var(--erp-radius-md) var(--erp-radius-md) 0 0; transition: color var(--erp-motion-fast) var(--erp-ease), background-color var(--erp-motion-fast) var(--erp-ease); }
 .erp-detail-tabs-header .erp-detail-tabs .nav-link:hover { color: var(--tblr-body-color); background: var(--tblr-bg-surface-secondary); }
 .erp-detail-tabs-header .erp-detail-tabs .nav-link:focus-visible { outline: 2px solid var(--tblr-primary); outline-offset: -2px; }
-.erp-detail-tabs-header .erp-detail-tabs .nav-link.active { position: relative; z-index: 1; color: var(--tblr-body-color); font-weight: 600; background: var(--erp-table-header-bg); border-color: var(--tblr-border-color); border-bottom-color: var(--erp-table-header-bg); box-shadow: 0 1px 0 var(--erp-table-header-bg); }
+.erp-detail-tabs-header .erp-detail-tabs .nav-link.active { position: relative; z-index: 1; color: var(--tblr-primary); font-weight: 600; background: var(--erp-table-header-bg); border-color: var(--tblr-border-color); border-bottom-color: var(--erp-table-header-bg); box-shadow: 0 1px 0 var(--erp-table-header-bg); }
 .erp-detail-tabs-lead { display: flex; align-items: center; align-self: center; min-width: 0; }
 .erp-detail-tabs-single { align-self: center; display: inline-flex; align-items: center; height: 34px; padding-left: 2px; font-size: var(--erp-font-sm); font-weight: 600; white-space: nowrap; color: var(--tblr-secondary); }
 .erp-detail-tabs-content { display: flex; align-items: center; gap: 8px; flex: 1 1 auto; min-width: 0; min-height: 44px; }
@@ -4111,7 +4200,7 @@ button.erp-catalog-group-title:hover { background: var(--tblr-primary-lt); }
 .erp-form-toolbar-measure { position: fixed; top: -10000px; left: 0; display: flex; align-items: center; gap: 12px; visibility: hidden; pointer-events: none; white-space: nowrap; }
 .erp-form-toolbar-measure [role="toolbar"] { flex-wrap: nowrap; row-gap: 0; }
 .erp-form-dialog .erp-form-page > .erp-form-card .erp-form-tabs {
-  padding: 8px 12px 0;
+  padding: 0 12px;
   border-bottom: 1px solid var(--tblr-border-color);
 }
 .erp-form-dialog .erp-form-page > .erp-form-card .erp-form-grid {
@@ -4209,7 +4298,7 @@ button.erp-catalog-group-title:hover { background: var(--tblr-primary-lt); }
 .modal-body.erp-modal-body { padding: 10px; }
 .erp-detail-card .erp-detail-empty-hint { padding: 18px 12px; }
 .erp-detail-card .erp-detail-empty-hint .erp-state { min-height: 0; padding: 0; }
-.erp-nav-active-highlight { position: absolute; z-index: 0; pointer-events: none; opacity: 0; border-radius: var(--erp-radius-md); background: color-mix(in srgb, var(--tblr-primary) 9%, transparent); }
+.erp-nav-active-highlight { position: absolute; z-index: 0; pointer-events: none; opacity: 0; border-radius: var(--erp-radius-md); background: var(--erp-active-bg); box-shadow: inset 2px 0 0 var(--erp-active-bar); }
 .erp-nav-active-highlight[data-motion="initial"] { transition: none; }
 .erp-nav-active-highlight[data-motion="slide"] { transition: top 150ms cubic-bezier(.22, .61, .36, 1), left 150ms cubic-bezier(.22, .61, .36, 1), width 150ms cubic-bezier(.22, .61, .36, 1), height 150ms cubic-bezier(.22, .61, .36, 1), opacity 120ms ease; }
 .erp-nav-active-highlight[data-motion="fade"] { transition: opacity 170ms ease; }
@@ -4411,8 +4500,9 @@ button.erp-catalog-group-title:hover { background: var(--tblr-primary-lt); }
   z-index: 0;
   pointer-events: none;
   opacity: 0;
-  border-radius: 6px 6px 0 0;
-  background: var(--tblr-bg-surface-secondary);
+  border-radius: var(--erp-radius-sm) var(--erp-radius-sm) 0 0;
+  /* 激活页签底色与下方工作区同一颜色（--tblr-body-bg），压住标签栏底线后连成一体 */
+  background: var(--tblr-body-bg);
 }
 .erp-tab-active-highlight[data-motion="initial"] { transition: none; }
 .erp-tab-active-highlight[data-motion="slide"] { transition: left 180ms cubic-bezier(.22, .61, .36, 1), width 180ms cubic-bezier(.22, .61, .36, 1), top 180ms cubic-bezier(.22, .61, .36, 1), height 180ms cubic-bezier(.22, .61, .36, 1), opacity 120ms ease; }
@@ -4422,14 +4512,13 @@ button.erp-catalog-group-title:hover { background: var(--tblr-primary-lt); }
 /* 标签项不参与 flex 收缩：数量超过可视宽度时由标签栏横向滚动承载，
    否则窄屏下各标签会被压到 96px 以下互相重叠（文字也会被截成半截）。 */
 .erp-workspace-tabs .nav-item { position: relative; z-index: 1; display: flex; flex: 0 0 auto; min-width: 0; }
-.erp-workspace-tabs .nav-link { position: relative; z-index: 1; display: flex; flex: 0 0 auto; align-items: center; gap: 6px; min-width: 96px; max-width: 200px; padding: 0 10px; line-height: 1; white-space: nowrap; cursor: pointer; user-select: none; }
+.erp-workspace-tabs .nav-link { position: relative; z-index: 1; display: flex; flex: 0 0 auto; align-items: center; gap: 6px; min-width: 96px; max-width: 200px; padding: 0 12px; border-radius: var(--erp-radius-sm) var(--erp-radius-sm) 0 0; color: var(--tblr-secondary); font-size: var(--erp-font-sm); line-height: 1; white-space: nowrap; cursor: pointer; user-select: none; transition: color var(--erp-motion-fast) var(--erp-ease), background-color var(--erp-motion-fast) var(--erp-ease); }
 /* 首页标签没有关闭按钮：别人的最小宽度是为 × 留位，它按内容收窄即可 */
 .erp-workspace-tabs .erp-tab-home { min-width: 64px; }
-.erp-workspace-tabs .nav-link:hover { position: relative; z-index: 1; }
-/* 激活标签：次级底色（白条上"按下"的观感）+ 去掉下边框。
-   底色与工作区底色同色，并盖住标签栏最底部那条线，于是它与下方工作区连成一体，
-   不再需要额外的强调线。下边框只改颜色不改宽度：宽度一变，居中文字会跟着抖动。 */
-.erp-workspace-tabs .nav-link.active { background-color: transparent; border-bottom-color: transparent; }
+.erp-workspace-tabs .nav-link:hover { position: relative; z-index: 1; color: var(--tblr-body-color); background-color: color-mix(in srgb, var(--tblr-body-color) 4%, transparent); }
+/* 激活标签：底色由活动块（.erp-tab-active-highlight）提供，文字用品牌色加粗。
+   下边框只改颜色不改宽度：宽度一变，居中文字会跟着抖动。 */
+.erp-workspace-tabs .nav-link.active { color: var(--tblr-primary); font-weight: 600; background-color: transparent; border-bottom-color: transparent; }
 .erp-workspace-tabs .nav-link:focus-visible { outline: 2px solid var(--tblr-primary); outline-offset: -2px; }
 /* 标签文字吃掉剩余宽度：关闭按钮因此贴右（与右边框留出 padding 的 10px），
    长标题则在此处省略号截断 */
@@ -4441,8 +4530,8 @@ button.erp-catalog-group-title:hover { background: var(--tblr-primary-lt); }
 .erp-tab-sep { flex: 0 0 auto; margin: 0 4px; opacity: .45; }
 .erp-tab-detail { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--tblr-secondary-color); }
 .erp-tab-dirty { flex: 0 0 auto; width: 6px; height: 6px; border-radius: 50%; background: var(--tblr-primary); }
-.erp-tab-close { display: grid; flex: 0 0 auto; place-items: center; width: 18px; height: 18px; margin-left: auto; padding: 0; color: inherit; background: transparent; border: 0; border-radius: var(--erp-radius-xs); opacity: .6; }
-.erp-tab-close:hover { opacity: 1; background: var(--tblr-border-color); }
+.erp-tab-close { display: grid; flex: 0 0 auto; place-items: center; width: 18px; height: 18px; margin-left: auto; padding: 0; color: inherit; background: transparent; border: 0; border-radius: var(--erp-radius-xs); opacity: .55; transition: opacity var(--erp-motion-fast) var(--erp-ease), background-color var(--erp-motion-fast) var(--erp-ease); }
+.erp-tab-close:hover { opacity: 1; background: color-mix(in srgb, var(--tblr-body-color) 10%, transparent); }
 /* 窄屏：标签栏左端给移动端菜单按钮（固定定位在左上角）留位 */
 @media (max-width: 991.98px) { .erp-tabbar { padding-left: 46px; } }
 
@@ -4455,8 +4544,8 @@ button.erp-catalog-group-title:hover { background: var(--tblr-primary-lt); }
 /* 方形容器 + 右上角未读数徽标：数字不占按钮宽度，打开多少个标签都只显示一枚图标 */
 /* 顶部 10px 留白 + 34px 标签栏组成 top 区域：按钮整体上移留白的一半，
    视觉中心落在整条 top 带的中点，而不是只居中在标签栏内部 */
-.erp-tab-switcher { position: relative; top: calc(var(--erp-workspace-gap) / -2); display: grid; place-items: center; width: 26px; height: 26px; padding: 0; border: 1px solid var(--tblr-border-color); border-radius: var(--erp-radius-xs); background: var(--tblr-bg-surface); color: var(--tblr-secondary); font-weight: 600; cursor: pointer; }
-.erp-tab-switcher:hover { background: var(--tblr-bg-surface-secondary); border-color: var(--tblr-primary); color: var(--tblr-primary); }
+.erp-tab-switcher { position: relative; top: calc(var(--erp-workspace-gap) / -2); display: grid; place-items: center; width: 26px; height: 26px; padding: 0; border: 1px solid var(--tblr-border-color); border-radius: var(--erp-radius-sm); background: var(--tblr-bg-surface); color: var(--tblr-secondary); font-weight: 600; cursor: pointer; transition: border-color var(--erp-motion-fast) var(--erp-ease), color var(--erp-motion-fast) var(--erp-ease), background-color var(--erp-motion-fast) var(--erp-ease); }
+.erp-tab-switcher:hover { background: var(--erp-active-bg); border-color: var(--tblr-primary); color: var(--tblr-primary); }
 .erp-tab-switcher:focus-visible { outline: 2px solid var(--tblr-primary); outline-offset: -2px; }
 .erp-tab-switcher-count { position: absolute; top: -5px; right: -5px; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 999px; background: var(--tblr-primary); color: #fff; font-size: var(--erp-font-2xs); font-weight: 700; line-height: 16px; text-align: center; font-variant-numeric: tabular-nums; box-shadow: 0 0 0 2px var(--tblr-bg-surface); }
 /* 拖拽排序：拖动中的标签变淡，落点标签左侧显一条主色指示线 */
@@ -4487,3 +4576,81 @@ button.erp-catalog-group-title:hover { background: var(--tblr-primary-lt); }
 /* 右键菜单里不可用项（首页的关闭、边界上的左移/右移）统一弱化 */
 .erp-menu-context-menu button:disabled { opacity: .45; cursor: default; }
 .erp-menu-context-menu button:disabled:hover { background: transparent; }
+
+/* ==========================================================================
+   统一工作台视觉收口（列表 / 统一表单 / 明细）
+   只做「层级与质感」：字号与字重、描边与投影、焦点环与悬停，不改骨架与几何
+   （骨架在「页面骨架 / 列表卡外壳」段，按钮契约在「按钮系统」段）。
+   取值一律引用 :root 的 --erp-* token，浅色与深色主题各自成立。
+   ========================================================================== */
+
+/* 卡片：描边为主、一层极浅投影为辅——白卡浮在浅灰底上时有厚度，但不靠重阴影 */
+.erp-list-card,
+.erp-detail-card,
+.erp-form-page-full > .erp-form-card.card,
+.erp-form-dialog .erp-form-page > .erp-form-card.card {
+  box-shadow: var(--erp-shadow-xs);
+}
+
+/* 统一表单正文字号统一 12px：继承文本（提示条、空态说明、摘要）与弹窗内表单都不超过 12px；
+   辅助说明（.small）与校验提示收在 11px；弹窗标题（.modal-title）属标题档，不在此列。 */
+.erp-form-page { font-size: var(--erp-font-sm); }
+.erp-form-page .small { font-size: var(--erp-font-xs); }
+.erp-form-page .invalid-feedback { font-size: var(--erp-font-xs); }
+
+/* 整页统一表单：工具栏与列表命令栏同一节奏（48px 行高、12px 左右内边距） */
+.erp-form-page .erp-form-toolbar { gap: 8px; }
+.erp-form-page-full > .erp-form-card .erp-form-toolbar { min-height: 48px; padding: 8px 12px; }
+.erp-form-dialog .erp-form-page > .erp-form-card .erp-form-toolbar { min-height: 44px; gap: 8px; }
+.erp-form-page .erp-form-status-stack { gap: 6px; }
+.erp-form-page .erp-doc-status { gap: 8px; padding-left: 12px; }
+.erp-form-page .erp-doc-status-badge { height: 24px; padding: 0 9px; }
+.erp-form-page .erp-doc-status-dot { width: 6px; height: 6px; box-shadow: 0 0 0 3px color-mix(in srgb, currentColor 16%, transparent); }
+
+/* 表单页签：扁平下划线式（激活项主色 + 底部 2px 指示线）。
+   作用域限定在运行态表单（.erp-form-page）：设计器的 .erp-designer-tabs 仍沿用旧页签样式。 */
+.erp-form-page .erp-form-tabs { display: flex; flex-wrap: wrap; gap: 2px; padding: 0 12px; border-bottom: 1px solid var(--tblr-border-color); }
+.erp-form-page .erp-form-tabs .nav-link { position: relative; padding: 8px 12px; margin-bottom: 0; font-size: var(--erp-font-sm); font-weight: 500; color: var(--tblr-secondary); background: transparent; border: 0; border-radius: 0; transition: color var(--erp-motion-fast) var(--erp-ease); }
+.erp-form-page .erp-form-tabs .nav-link:hover { color: var(--tblr-body-color); }
+.erp-form-page .erp-form-tabs .nav-link:focus-visible { outline: 0; color: var(--tblr-body-color); box-shadow: inset 0 -2px 0 var(--tblr-primary); }
+.erp-form-page .erp-form-tabs .nav-link.active { color: var(--tblr-primary); font-weight: 600; background: transparent; border: 0; }
+.erp-form-page .erp-form-tabs .nav-link.active::after { position: absolute; right: 12px; bottom: -1px; left: 12px; height: 2px; content: ''; border-radius: 2px 2px 0 0; background: var(--tblr-primary); }
+.erp-form-page .erp-form-tabs .nav-item + .nav-item .nav-link { margin-left: 0; }
+
+/* 字段区：标签轻一档（500 字重）、分组标题压暗为弱化面、控件悬停与焦点环统一。
+   不要在这里再设 border-radius：Tabler 的 form-control 默认已是 6px（= --erp-radius-sm），
+   而 `.erp-control-row:has(> .erp-chooser-btn)` 靠同权重的 border-*-radius: 0 做
+   "输入框 + 选择器按钮融为一体"的直角接缝——这里补一条 border-radius 会把右角圆回去、
+   在接缝处露出缺口（统一表单、BOM 等非标表单页都共用这套网格）。 */
+.erp-form-page .erp-form-label { color: var(--tblr-secondary); font-weight: 500; }
+.erp-form-page .erp-form-group-title { min-height: 28px; padding: 4px 10px; font-size: var(--erp-font-xs); font-weight: 600; letter-spacing: .04em; color: var(--tblr-secondary); background: var(--erp-surface-muted); border-bottom: 1px solid var(--erp-border-subtle); }
+.erp-form-page .erp-form-grid .form-control,
+.erp-form-page .erp-form-grid .form-select,
+.erp-form-page .erp-form-cell-controls .form-control,
+.erp-form-page .erp-form-cell-controls .form-select {
+  transition: border-color var(--erp-motion-fast) var(--erp-ease), box-shadow var(--erp-motion-fast) var(--erp-ease), background-color var(--erp-motion-fast) var(--erp-ease);
+}
+/* 悬停描边只改「独立控件」：带选择器按钮的控件保持原描边，接缝两侧始终同色 */
+.erp-form-page .erp-form-grid .form-control:hover:not(:focus):not(:disabled):not([readonly]):not(.erp-control-row:has(> .erp-chooser-btn) > .form-control),
+.erp-form-page .erp-form-grid .form-select:hover:not(:focus):not(:disabled):not(.erp-control-row:has(> .erp-chooser-btn) > .form-select),
+.erp-form-page .erp-form-cell-controls .form-control:hover:not(:focus):not(:disabled):not([readonly]):not(.erp-control-row:has(> .erp-chooser-btn) > .form-control),
+.erp-form-page .erp-form-cell-controls .form-select:hover:not(:focus):not(:disabled):not(.erp-control-row:has(> .erp-chooser-btn) > .form-select) {
+  border-color: color-mix(in srgb, var(--tblr-body-color) 22%, var(--tblr-border-color));
+}
+.erp-form-page .erp-form-grid .form-control:focus,
+.erp-form-page .erp-form-grid .form-select:focus,
+.erp-form-page .erp-form-cell-controls .form-control:focus,
+.erp-form-page .erp-form-cell-controls .form-select:focus {
+  border-color: var(--tblr-primary);
+  box-shadow: var(--erp-focus-ring);
+  outline: 0;
+}
+.erp-form-page .erp-form-control.is-static .erp-form-static { border-color: var(--erp-border-subtle); border-radius: var(--erp-radius-sm); }
+
+/* 浏览态生命周期固定区：与字段区之间用一条细线隔开，底色降一档 */
+.erp-form-page .erp-form-lifecycle { border-top: 1px solid var(--erp-border-subtle); background: var(--erp-surface-muted); }
+.erp-form-page .erp-form-lifecycle-label { letter-spacing: .02em; }
+
+/* 明细卡空态：文案收小一档，不抢明细表的注意力 */
+.erp-detail-card .erp-detail-empty-hint .erp-state strong { font-size: var(--erp-font-sm); }
+.erp-detail-card .erp-detail-empty-hint .erp-state > .text-secondary { font-size: var(--erp-font-xs); }

@@ -93,14 +93,13 @@ export function LoginPage() {
             <div className="input-group">
               <span className="input-group-text"><IconLock size={18} /></span>
               <input id="login-password" name="password" className="form-control" type={showPassword?'text':'password'} value={password} onChange={(event)=>setPassword(event.target.value)} autoComplete="current-password" required />
-              <Button iconOnly variant="secondary" size="md" onClick={()=>setShowPassword(!showPassword)} aria-label={showPassword?'隐藏密码':'显示密码'} icon={showPassword?<IconEyeOff size={18}/>:<IconEye size={18}/>} />
+              <Button iconOnly variant="secondary" size="md" className="erp-login-eye" onClick={()=>setShowPassword(!showPassword)} aria-label={showPassword?'隐藏密码':'显示密码'} icon={showPassword?<IconEyeOff size={18}/>:<IconEye size={18}/>} />
             </div>
           </div>
           <label className="form-check"><input className="form-check-input" type="checkbox" checked={remember} onChange={(event)=>setRemember(event.target.checked)}/><span className="form-check-label">记住用户名</span></label>
           {error && <div className="alert alert-danger py-2 mb-0" role="alert">{error}</div>}
           <Button variant="primary" disabled={submitting} type="submit">{submitting?'正在登录…':'登录'}</Button>
         </form>
-        {import.meta.env.DEV && <details className="erp-login-test-accounts"><summary>开发测试账号</summary><div>admin / purchaser / sales / viewer</div><div>统一密码：erp123</div></details>}
       </div>
     </section>
   </main>
