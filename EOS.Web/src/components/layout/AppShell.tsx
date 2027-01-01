@@ -340,6 +340,22 @@ export function AppShell({ routes = WORKSPACE_ROUTES }: AppShellProps = {}) {
     `${basePath}|${menuQuery}|${sidebarCollapsed}|${sidebarWidth}|${[...expandedIds].sort().join(',')}`,
     { enabled: menuQuery.trim() === '', animate: !sidebarResizing },
   )
+  // 页签切换后把活动菜单项滚进可视区：展开态滚到叶子，折叠态叶子不在树上、滚到根图标的选中反馈处。
+  // 以活动项身份判"变了才滚"：手动展开/收起别的分组不拽走滚动位置；自动展开分支是导航后的
+  // 第二次渲染（活动项此时才上树），靠"找不到不记身份"的重试语义覆盖。搜索态与拖拽改宽期间不滚。
+  const lastActiveNavKeyRef = useRef<string | null>(null)
+  useEffect(() => {
+    if (menuQuery.trim() !== '' || sidebarResizing) return
+    const scroller = navRef.current
+    const active = scroller?.querySelector<HTMLElement>('.nav-link.active, .erp-nav-group-toggle.group-active')
+    if (!scroller || !active) return
+    const key = active.getAttribute('href') ?? active.textContent ?? ''
+    if (lastActiveNavKeyRef.current === key) return
+    lastActiveNavKeyRef.current = key
+    const reduceMotion = typeof window.matchMedia === 'function'
+      && window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    active.scrollIntoView?.({ block: 'nearest', behavior: reduceMotion ? 'auto' : 'smooth' })
+  }, [basePath, expandedIds, menuQuery, sidebarCollapsed, sidebarResizing])
   // 跨模块关联字段浏览（FieldBrowseLink 带入 from）：面包屑/分区按来源工作台呈现，
   // 叶子（来源模块）可点击返回原工作台列表。仅当为合法模块 ID 且不同于当前模块时生效。
   const pathModuleId = workbenchId
@@ -1029,6 +1045,11 @@ export function AppShell({ routes = WORKSPACE_ROUTES }: AppShellProps = {}) {
         const Icon = navigationIcons[item.icon] ?? IconFolder
         const isExpanded = expandedIds.has(item.id)
         const isGroupActive = item.children.some((child) => isSubtreeActive(child, basePath))
+        // 展开态：祖先分组只靠 group-open 的主色标出分支归属，不再整行加选中样式
+        // （否则 23 / 2301 / 230101 三层同时全亮，分不清真正的当前项）；
+        // 折叠态只渲染一级图标，改由根节点的 group-active 提供选中反馈——
+        // 点页签切模块时它跟着切换，用户看得出当前模块挂在谁下面，样式与展开态的叶子选中不同
+        const isGroupSelected = sidebarCollapsed && isGroupActive
         // 自己展开、或子树里还有展开中的分组，都算"当前展开分支"：标出展开菜单的归属
         const isBranchOpen = !sidebarCollapsed && (isExpanded || hasExpandedDescendant(item, expandedIds))
         const groupStyle =
@@ -1041,7 +1062,7 @@ export function AppShell({ routes = WORKSPACE_ROUTES }: AppShellProps = {}) {
               data-menu-group={depth === 1 ? item.id : undefined}
             >
               <button
-                className={`nav-link erp-nav-group-toggle ${isGroupActive ? 'group-active' : ''}${isBranchOpen ? ' group-open' : ''}`}
+                className={`nav-link erp-nav-group-toggle ${isGroupSelected ? 'group-active' : ''}${isBranchOpen ? ' group-open' : ''}`}
                 type="button"
                 aria-expanded={sidebarCollapsed ? navFlyout[0]?.id === item.id : isExpanded}
                 title={menuTip(item)}

@@ -334,9 +334,9 @@ button, input, select { font: inherit; }
 .erp-sidebar .nav-link.active { color: var(--tblr-primary); font-weight: 650; }
 .erp-nav-group { flex: 0 0 38px; width: 100%; height: 38px; min-height: 38px; max-height: 38px; margin: 0; padding: 0; }
 .erp-nav-group-toggle { width: calc(100% - 14px) !important; height: 38px; min-height: 38px; max-height: 38px; margin-block: 0; padding-block: 0 !important; box-sizing: border-box; border: 0; background: transparent; color: inherit; font-size: var(--erp-font-sm); transition: color var(--erp-motion-fast) var(--erp-ease), background-color var(--erp-motion-fast) var(--erp-ease); }
-/* 当前页签所在分支的根节点：与叶子同一套选中语言（底色 + 左缘色条），切页签即跟随 */
+/* 折叠态：当前页签所在分支的根图标选中反馈（展开态祖先不加此样式，避免与叶子同时全亮） */
 .erp-sidebar .erp-nav-group-toggle.group-active { color: var(--tblr-primary); font-weight: 650; background-color: var(--erp-active-bg); box-shadow: inset 2px 0 0 var(--erp-active-bar); }
-/* 展开中的分组（含其祖先）：用主色标出当前展开分支的归属 */
+/* 展开中的分组（含其祖先）与当前页签所在分支的祖先：用主色标出分支归属 */
 .erp-nav-group-toggle.group-open { color: var(--tblr-primary); }
 .erp-nav-group-toggle .nav-link-title { flex: 1 1 auto; min-width: 0; }
 .erp-nav-group-toggle .erp-nav-chevron { margin-left: 0; }

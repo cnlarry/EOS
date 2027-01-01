@@ -257,24 +257,56 @@ describe('AppShell', () => {
     expect(marker().dataset.motion).toBe('slide')
   })
 
-  it('切换页签后左侧根菜单与叶子同步激活', () => {
+  it('展开态只有叶子选中，折叠态根图标反馈当前模块且随页签切换', () => {
     renderShell('/dashboard')
     // 打开分组内的模块页：销售管理 > 销售子组 > 分组模块（/workbench/1209）
     fireEvent.click(screen.getByRole('button', { name: '销售管理' }))
     fireEvent.click(screen.getByRole('button', { name: '销售子组' }))
     fireEvent.click(screen.getByRole('link', { name: '分组模块' }))
-    expect(screen.getByRole('button', { name: '销售管理' }).className).toContain('group-active')
+    // 展开态：祖先分组只标出分支归属（group-open），不再与叶子同时全亮
+    expect(screen.getByRole('button', { name: '销售管理' }).className).not.toContain('group-active')
+    expect(screen.getByRole('button', { name: '销售管理' }).className).toContain('group-open')
     expect(screen.getByRole('link', { name: '分组模块' }).className).toContain('active')
 
-    // 切到首页页签：分组根节点退出激活，顶层直达的首页根节点进入激活
+    // 折叠后只渲染一级图标：根节点用选中样式反馈当前模块挂在谁下面
+    fireEvent.click(screen.getByRole('button', { name: '折叠导航' }))
+    expect(screen.getByRole('button', { name: '销售管理' }).className).toContain('group-active')
+    expect(screen.queryByRole('link', { name: '分组模块' })).not.toBeInTheDocument()
+
+    // 点页签切走：根节点退出选中；切回当前模块所在页签：恢复选中
     fireEvent.click(screen.getByRole('tab', { name: /首页/ }))
     expect(screen.getByRole('button', { name: '销售管理' }).className).not.toContain('group-active')
-    expect(screen.getByRole('link', { name: '首页' }).className).toContain('active')
-
-    // 再切回分组页签：分组根节点与叶子重新激活
     fireEvent.click(screen.getByRole('tab', { name: /分组模块/ }))
     expect(screen.getByRole('button', { name: '销售管理' }).className).toContain('group-active')
-    expect(screen.getByRole('link', { name: '分组模块' }).className).toContain('active')
+  })
+
+  it('当前项变化后活动菜单项滚进侧栏可视区，活动项未变时不拽动滚动', () => {
+    const scrolled: string[] = []
+    // jsdom 没有实现 scrollIntoView：原型上无此方法，只能整体替换后按需还原
+    const hadNative = typeof Element.prototype.scrollIntoView === 'function'
+    const native = Element.prototype.scrollIntoView
+    Element.prototype.scrollIntoView = function mock(this: HTMLElement) { scrolled.push(this.textContent ?? '') }
+    try {
+      renderShell('/dashboard')
+      // 打开分组内的模块页：叶子成为当前项，滚进可视区
+      fireEvent.click(screen.getByRole('button', { name: '销售管理' }))
+      fireEvent.click(screen.getByRole('button', { name: '销售子组' }))
+      fireEvent.click(screen.getByRole('link', { name: '分组模块' }))
+      expect(scrolled.at(-1)).toContain('分组模块')
+      const callsAfterNavigation = scrolled.length
+
+      // 手动收起再展开子组：当前项身份没变，不触发滚动
+      fireEvent.click(screen.getByRole('button', { name: '销售子组' }))
+      fireEvent.click(screen.getByRole('button', { name: '销售子组' }))
+      expect(scrolled.length).toBe(callsAfterNavigation)
+
+      // 折叠侧栏：叶子下树，根图标成为当前项，滚到它
+      fireEvent.click(screen.getByRole('button', { name: '折叠导航' }))
+      expect(scrolled.at(-1)).toContain('销售管理')
+    } finally {
+      if (hadNative && native) Element.prototype.scrollIntoView = native
+      else delete (Element.prototype as { scrollIntoView?: unknown }).scrollIntoView
+    }
   })
 
   it('菜单搜索命中后显示面包屑并可直达', () => {
