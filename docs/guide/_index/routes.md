@@ -1,4 +1,4 @@
-<!-- code-map-fingerprint: 1f14cb715c737c34 -->
+<!-- code-map-fingerprint: 669f7bfa7d75d86c -->
 # 代码地图（路由与页面）
 
 > 本文件由 [`scripts/gen-code-map.ps1`](../../../scripts/gen-code-map.ps1) **生成**，不要手改；
@@ -11,7 +11,7 @@
 
 ## 一、后端路由
 
-- 控制器 44 个、方法级路由属性 314 处、解析出 314 条（两者必须相等，否则 `-Check` 报 FAIL）。
+- 控制器 44 个、方法级路由属性 315 处、解析出 315 条（两者必须相等，否则 `-Check` 报 FAIL）。
 
 | 方法 | 路径 | 处理函数 | 文件 |
 |---|---|---|---|
@@ -36,6 +36,7 @@
 | POST | `api/v1/admin/assistant/providers` | CreateProvider | `AssistantAdminController.cs` |
 | DELETE | `api/v1/admin/assistant/providers/{providerId:int}` | DeleteProvider | `AssistantAdminController.cs` |
 | PUT | `api/v1/admin/assistant/providers/{providerId:int}` | UpdateProvider | `AssistantAdminController.cs` |
+| DELETE | `api/v1/admin/assistant/providers/{providerId:int}/key` | ClearProviderKey | `AssistantAdminController.cs` |
 | PUT | `api/v1/admin/assistant/providers/{providerId:int}/key` | SetProviderKey | `AssistantAdminController.cs` |
 | GET | `api/v1/admin/assistant/quality` | Get | `AssistantQualityController.cs` |
 | GET | `api/v1/admin/assistant/quality/calibration` | Calibration | `AssistantQualityController.cs` |
@@ -332,7 +333,7 @@
 
 ## 二、前端页面路由
 
-- 源文件 `path:` 62 处、解析出 62 条（两者必须相等）。权限模块号来自包住该路由的
+- 源文件 `path:` 67 处、解析出 67 条（两者必须相等）。权限模块号来自包住该路由的
   `RequirePermission permission={moduleReadPermission(N)}`；空表示该页面不需要模块读权限（如登录后即可见的助手页）。
 
 | 路径 | 页面 | 权限模块 |
@@ -397,6 +398,11 @@
 | `/workbench/:moduleId/edit/*` | `FormEditorRoute` | — |
 | `/workbench/:moduleId/new` | `FormEditorRoute` | — |
 | `/workbench/:moduleId/view/*` | `FormEditorRoute` | — |
+| `/workbench/1204` | `Navigate` | — |
+| `/workbench/1204/copy` | `Navigate` | — |
+| `/workbench/1204/edit/:proNo/:edition` | `LegacyBomRecordRoute` | — |
+| `/workbench/1204/new` | `Navigate` | — |
+| `/workbench/1204/view/:proNo/:edition` | `LegacyBomRecordRoute` | — |
 | `/workflow/design` | `FlowDesignPage` | 2101 |
 | `/workflow/monitor` | `FlowMonitorPage` | 2103 |
 
