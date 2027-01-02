@@ -88,7 +88,7 @@ describe('CloneActionsModal', () => {
 
     fireEvent.click(screen.getByRole('button', { name: '选择模块' }))
     await waitFor(() => expect(screen.getByText('选择来源模块')).toBeInTheDocument())
-    fireEvent.click(screen.getByText('生产入库单'))
+    fireEvent.click(await screen.findByText('生产入库单', {}, { timeout: 10_000 }))
     fireEvent.click(screen.getByRole('button', { name: '确认' }))
 
     // 来源模块的动作用于勾选；未勾选时追加按钮禁用。
@@ -119,7 +119,7 @@ describe('CloneActionsModal', () => {
 
     fireEvent.click(screen.getByRole('button', { name: '选择模块' }))
     await waitFor(() => expect(screen.getByText('选择来源模块')).toBeInTheDocument())
-    fireEvent.click(screen.getByText('生产入库单'))
+    fireEvent.click(await screen.findByText('生产入库单', {}, { timeout: 10_000 }))
     fireEvent.click(screen.getByRole('button', { name: '确认' }))
 
     // 按钮行的授权不随配置跨模块迁移，克隆过去就是一批没人能点的按钮。

@@ -11,6 +11,8 @@ import { useToast } from '../../components/ui/toastContext'
 import type { ColumnDef, RowSelectionState, SortingState } from '../../lib/tanstackTable'
 import { describeApiError } from '../../lib/errors'
 import { apiClient } from '../../services/api'
+import { expectPage } from '../../services/api/paged'
+import type { PageResponse } from '../../types/api'
 import { createBomVersion } from './bomApi'
 
 const MODULE_ID = 1204
@@ -26,13 +28,6 @@ interface Definition {
   masterPkOrder: string[]
   /** 能不能新增：与「新增」按钮同一个判据（模块声明的可写能力 + 用户新增权）。 */
   hasAdd?: boolean
-}
-
-interface DataResponse {
-  items: Record<string, unknown>[]
-  total: number
-  /** 当前页号：滚动加载靠它判断还有没有下一页。 */
-  page: number
 }
 
 /**
@@ -68,9 +63,9 @@ export function BomProductListPage() {
       const sortDirections = sorting.length > 0
         ? sorting.map(item => (item.desc ? 'desc' : 'asc')).join(',')
         : undefined
-      return apiClient.get<DataResponse>(`/document-workbench/${MODULE_ID}/records`, {
+      return expectPage(apiClient.get<PageResponse<Record<string, unknown>>>(`/document-workbench/${MODULE_ID}/records`, {
         query: { page: pageParam, pageSize: PAGE_SIZE, keyword: keyword || undefined, sortFields, sortDirections },
-      })
+      }))
     },
     initialPageParam: 1,
     getNextPageParam: last => (last.page < Math.ceil(last.total / PAGE_SIZE) ? last.page + 1 : undefined),

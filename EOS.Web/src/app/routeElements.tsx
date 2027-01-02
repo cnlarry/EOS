@@ -2,6 +2,7 @@ import { lazy, useEffect } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Navigate, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { LoadingState, EmptyState } from '../components/common/AsyncState'
+import { Button } from '../components/ui/Button'
 import { ReportAdminPage } from '../features/admin/ReportAdminPage'
 import { ReportViewerPage } from '../features/reports/ReportViewerPage'
 import { useAuth } from '../features/auth/authContext'
@@ -16,7 +17,18 @@ const FormDesignerPage = lazy(() => import('../features/form-designer/FormDesign
 const FieldAdminPage = lazy(() => import('../features/field-admin/FieldAdminPage').then((module) => ({ default: module.FieldAdminPage })))
 
 export function ForbiddenPage() {
-  return <main className="erp-error-page"><div className="text-center"><div className="display-5 fw-bold">403</div><h1>没有访问权限</h1><p className="text-secondary">当前账号无权访问此页面。</p></div></main>
+  const navigate = useNavigate()
+  return (
+    <main className="erp-error-page">
+      <div className="text-center">
+        <div className="display-5 fw-bold">403</div>
+        <h1>没有访问权限</h1>
+        <p className="text-secondary">当前账号无权访问此页面。</p>
+        <p className="text-secondary small">如需访问，请联系管理员在用户权限中授予对应模块的浏览权限。</p>
+        <Button variant="secondary" onClick={() => navigate('/dashboard')}>返回首页</Button>
+      </div>
+    </main>
+  )
 }
 
 /**
@@ -26,6 +38,7 @@ export function ForbiddenPage() {
  */
 export function UnknownRoutePage() {
   const location = useLocation()
+  const navigate = useNavigate()
   return (
     <main className="erp-error-page">
       <div className="text-center">
@@ -34,6 +47,10 @@ export function UnknownRoutePage() {
         <p className="text-secondary">
           当前标签没有对应的页面：<code>{`${location.pathname}${location.search}`}</code>
         </p>
+        <p className="text-secondary small">
+          如果这是从旧标签页或旧链接打开的，该入口可能已迁移，请从左侧菜单重新进入。
+        </p>
+        <Button variant="secondary" onClick={() => navigate('/dashboard')}>返回首页</Button>
       </div>
     </main>
   )

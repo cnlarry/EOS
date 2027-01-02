@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import type { ColumnDef } from '../../lib/tanstackTable'
+import { EmptyState } from '../../components/common/AsyncState'
 import { ErpListGrid } from '../../components/common/ErpListGrid'
 import { Button } from '../../components/ui/Button'
 import { apiClient } from '../../services/api'
@@ -210,7 +211,7 @@ export function BusinessActionImpact({
                   rows={report.tables}
                   rowKey={(row) => row.table}
                   sorting={{ mode: 'client' }}
-                  empty={<div className="p-3 text-secondary">没有字段级写入。</div>}
+                  empty={<EmptyState size="compact" title="没有字段级写入" description="该动作不会写入任何字段。" />}
                   tableProps={{ copyable: false }}
                 />
               )}

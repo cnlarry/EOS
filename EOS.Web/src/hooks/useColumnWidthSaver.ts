@@ -1,4 +1,6 @@
 import { useCallback, useRef } from 'react'
+import { useToast } from '../components/ui/toastContext'
+import { describeApiError } from '../lib/errors'
 import { apiClient } from '../services/api'
 
 /**
@@ -11,6 +13,7 @@ import { apiClient } from '../services/api'
  * 钳制 [40,300] 与后端 `WorkbenchFieldMetaMapper.FilterColumnWidths` 同源，改需同步。
  */
 export function useColumnWidthSaver(moduleId: number | string | null, onSaved?: () => void) {
+  const toast = useToast()
   const queue = useRef<{ detail: boolean; fieldKey: string; width: number; detailTableId?: string }[]>([])
   const running = useRef(false)
   const onSavedRef = useRef(onSaved)
@@ -32,7 +35,7 @@ export function useColumnWidthSaver(moduleId: number | string | null, onSaved?: 
         try {
           await apiClient.put<void>(`/document-workbench/${currentModuleId}/column-widths`, body)
         } catch (error) {
-          window.alert(error instanceof Error ? `保存列宽失败：${error.message}` : '保存列宽失败。')
+          toast.notify({ variant: 'danger', message: describeApiError(error, '保存列宽失败，请稍后重试。') })
         }
       }
       // 全部写回完成后再刷新一次定义：逐列刷新会把还没保存完的列重置回旧宽度
@@ -44,7 +47,7 @@ export function useColumnWidthSaver(moduleId: number | string | null, onSaved?: 
     } finally {
       running.current = false
     }
-  }, [])
+  }, [toast])
 
   const saveColumnWidth = useCallback((detail: boolean, fieldKey: string, width: number, detailTableId?: string) => {
     if (moduleId == null || moduleId === '') return

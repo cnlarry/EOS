@@ -3,12 +3,13 @@ import { useQuery } from '@tanstack/react-query'
 import type { ColumnDef } from '../../lib/tanstackTable'
 import { useMemo, useState } from 'react'
 import { useOpenTab } from '../../components/layout/WorkspaceNavContext'
+import { EmptyState } from '../../components/common/AsyncState'
 import { ErpListGrid } from '../../components/common/ErpListGrid'
 import { Button } from '../../components/ui/Button'
 import { Modal } from '../../components/ui/Modal'
+import { useToast } from '../../components/ui/toastContext'
 import { apiClient } from '../../services/api'
 import { workbenchList, workbenchView } from '../document-workbench/workbenchPath'
-import { ApiError } from '../../types/api'
 import { describeApiError } from '../../lib/errors'
 
 interface MyTask {
@@ -57,6 +58,7 @@ type ApproveState = 'Y' | 'N'
 /** 我的任务（2102）：真实流程待办（同意/驳回）+ 直接批核模型单据计数 */
 export function MyTasksPage() {
   const openTab = useOpenTab()
+  const toast = useToast()
   const result = useQuery({
     queryKey: ['my-tasks'],
     queryFn: () => apiClient.get<MyTasksResult>('/workflow/my-tasks'),
@@ -75,11 +77,10 @@ export function MyTasksPage() {
         `/workflow/tasks/${myTaskId}/approve`,
         { approveState, message, jumpNo: jump },
       )
-      window.alert(response.message ?? (approveState === 'Y' ? '已同意' : '已驳回'))
+      toast.notify({ variant: 'success', message: response.message ?? (approveState === 'Y' ? '已同意' : '已驳回') })
       void result.refetch()
     } catch (error) {
-      const body = error instanceof ApiError ? error.body : undefined
-      window.alert(body?.message ?? '审批失败，请稍后重试。')
+      toast.notify({ variant: 'danger', message: describeApiError(error, '审批失败，请稍后重试。') })
     }
   }
 
@@ -103,12 +104,11 @@ export function MyTasksPage() {
         moduleId: flow.moduleId,
         key: flow.keyValues.length > 0 ? flow.keyValues : null,
       })
-      window.alert(response.message ?? '流程已撤回')
+      toast.notify({ variant: 'success', message: response.message ?? '流程已撤回' })
       void result.refetch()
       void started.refetch()
     } catch (error) {
-      const body = error instanceof ApiError ? error.body : undefined
-      window.alert(body?.message ?? '撤回失败，请稍后重试。')
+      toast.notify({ variant: 'danger', message: describeApiError(error, '撤回失败，请稍后重试。') })
     }
   }
 
@@ -148,6 +148,8 @@ export function MyTasksPage() {
   const errorMessage = describeApiError(result.error, '发生未知错误，请稍后重试。')
   const totalPending = (result.data?.tasks ?? []).reduce((sum, task) => sum + task.pending, 0)
   const flowTasks = result.data?.flowTasks ?? []
+  const startedRows = started.data?.rows ?? []
+  const startedError = started.isError ? describeApiError(started.error, '加载我发起的流程失败，请稍后重试。') : null
 
   const flowColumns: ColumnDef<FlowTask, unknown>[] = [
     { accessorKey: 'title', header: '单据类型', cell: (info) => <span className="fw-semibold">{String(info.getValue() ?? '—')}</span> },
@@ -243,27 +245,32 @@ export function MyTasksPage() {
                 </div>
         </Modal>
       )}
-      {flowTasks.length > 0 && (
+      {result.isSuccess && (
         <ErpListGrid
           ariaLabel="流程审批待办"
           listId="my-tasks-flow"
           columns={flowColumns}
           rows={flowTasks}
           rowKey={(row) => String(row.myTaskId)}
-          empty={<div className="text-center text-secondary py-4">当前无流程审批待办</div>}
+          empty={<EmptyState size="compact" title="当前无流程审批待办" description="没有需要你在多级审批链中处理的步骤。" />}
           actions={<Button size="sm" icon={<IconRefresh size={16} />} onClick={() => void result.refetch()}>刷新</Button>}
           header={<div className="px-3 pt-2 small text-secondary">流程审批待办 {flowTasks.length} 项（多级审批链）</div>}
         />
       )}
-      {(started.data?.rows ?? []).length > 0 && (
+      {(started.isPending || started.isError || startedRows.length > 0) && (
         <ErpListGrid
           ariaLabel="我发起的"
           listId="my-started"
-          rows={started.data?.rows ?? []}
+          rows={startedRows}
           rowKey={(row) => String(row.wfId)}
-          empty={<div className="text-center text-secondary py-4">当前无我发起的在途流程</div>}
+          loading={started.isPending}
+          loadingLabel="正在加载我发起的流程…"
+          fetching={started.isFetching}
+          error={startedError}
+          onRetry={() => void started.refetch()}
+          empty={<EmptyState size="compact" title="当前无我发起的在途流程" description="你发起的流程都已完成或尚未发起。" />}
           actions={<Button size="sm" icon={<IconRefresh size={16} />} onClick={() => void started.refetch()}>刷新</Button>}
-          header={<div className="px-3 pt-2 small text-secondary">我发起的在途流程 {started.data?.rows.length ?? 0} 项（可撤回后修改重新提交）</div>}
+          header={<div className="px-3 pt-2 small text-secondary">我发起的在途流程 {startedRows.length} 项（可撤回后修改重新提交）</div>}
           columns={[
               { accessorKey: 'title', header: '单据类型', cell: (info) => <span className="fw-semibold">{String(info.getValue() ?? '—')}</span> },
               { accessorKey: 'keyValueDesc', header: '单据', cell: (info) => <span className="text-secondary">{String(info.getValue() ?? '—')}</span> },
@@ -310,7 +317,7 @@ export function MyTasksPage() {
         fetching={result.isFetching}
         error={result.isError ? errorMessage : null}
         onRetry={() => void result.refetch()}
-        empty={<div className="text-center text-secondary py-4">当前无待批核单据</div>}
+        empty={<EmptyState size="compact" title="当前无待批核单据" description="当前没有需要你批核或处理的单据。" />}
         actions={<Button size="sm" icon={<IconRefresh size={16} />} onClick={() => void result.refetch()}>刷新</Button>}
         header={(
           <div className="px-3 pt-2 small text-secondary">

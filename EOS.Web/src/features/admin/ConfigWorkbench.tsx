@@ -5,6 +5,7 @@ import { ErpListCard } from '../../components/common/ErpListCard'
 import { ErpSearchBox } from '../../components/common/ErpSearchBox'
 import { ErpSelectionList } from '../../components/common/ErpSelectionList'
 import { Button } from '../../components/ui/Button'
+import { describeApiError } from '../../lib/errors'
 
 /**
  * 模块 230104「行为动作」的两栏外壳（左栏模块清单 + 右栏配置）。
@@ -144,7 +145,7 @@ export function ConfigWorkbench({
             )}
             loading={loading}
             loadingLabel="正在加载模块清单…"
-            error={error ? <div className="p-2"><ErrorState message="加载模块清单失败。" onRetry={onReload} /></div> : null}
+            error={error ? <div className="p-2"><ErrorState message={describeApiError(error, '加载模块清单失败。')} onRetry={onReload} /></div> : null}
             empty={(
               <div className="erp-selection-list-empty">
                 {keyword.trim() !== '' ? (

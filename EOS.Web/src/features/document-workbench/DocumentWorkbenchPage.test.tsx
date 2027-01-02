@@ -177,6 +177,7 @@ function renderPage(initialEntry = '/workbench/1209') {
     <ToastProvider>
       <MemoryRouter initialEntries={[initialEntry]}>
         <Routes>
+          <Route path="/dashboard" element={<div>DASHBOARD</div>} />
           <Route path="/workbench/:moduleId" element={<DocumentWorkbenchPage />} />
           <Route path="/admin/fields/:tableId/:fieldId" element={<div>FIELD_PAGE</div>} />
           <Route path="/workbench/:moduleId/new" element={<div>NEW_FORM</div>} />
@@ -219,10 +220,20 @@ describe('DocumentWorkbenchPage', () => {
     expect(screen.getByText('正在加载单据定义…')).toBeInTheDocument()
   })
 
-  it('定义加载失败显示错误', async () => {
+  it('定义加载失败显示错误并可重试', async () => {
     apiClientMock.get.mockRejectedValue(new ApiError(500, { code: 'X', message: 'boom' }))
     renderPage()
-    await waitFor(() => expect(screen.getByText('无法加载模块定义。')).toBeInTheDocument())
+    await waitFor(() => expect(screen.getByText('boom')).toBeInTheDocument())
+    expect(screen.getByRole('button', { name: '重新加载' })).toBeInTheDocument()
+  })
+
+  it('旧标签页指向不存在的模块（404）时给出迁移提示与返回首页', async () => {
+    apiClientMock.get.mockRejectedValue(new ApiError(404, { code: 'NOT_FOUND', message: '模块不存在' }))
+    renderPage()
+    expect(await screen.findByText('无法打开该模块')).toBeInTheDocument()
+    expect(screen.getByText(/旧标签页或旧链接/)).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: '返回首页' }))
+    expect(await screen.findByText('DASHBOARD')).toBeInTheDocument()
   })
 
   it('主表数据加载失败显示错误并可重试', async () => {
@@ -309,7 +320,7 @@ describe('DocumentWorkbenchPage', () => {
     renderPage()
     await loaded()
     fireEvent.click(screen.getByText('P1'))
-    await waitFor(() => expect(screen.getByText('明细数据加载失败。')).toBeInTheDocument())
+    await waitFor(() => expect(screen.getByText('明细挂了')).toBeInTheDocument())
     expect(screen.getByRole('button', { name: '重新加载' })).toBeInTheDocument()
   })
 
@@ -740,11 +751,24 @@ describe('DocumentWorkbenchPage', () => {
     )
   })
 
-  it('空数据时渲染空表格而非错误', async () => {
+  it('空数据时渲染空态而非错误', async () => {
     installApiMocks({ records: { items: [], total: 0, page: 1, pageSize: 16 } })
     renderPage()
     await loaded()
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    expect(screen.getByText('暂无数据')).toBeInTheDocument()
+    expect(screen.getByText('还没有产品版次记录，点击工具栏「新增」录入第一条。')).toBeInTheDocument()
+  })
+
+  it('有搜索条件且无结果时显示清除筛选入口', async () => {
+    installApiMocks({ records: { items: [], total: 0, page: 1, pageSize: 16 } })
+    renderPage()
+    await loaded()
+    fireEvent.change(screen.getByLabelText('搜索'), { target: { value: '不存在' } })
+    expect(await screen.findByText('未找到匹配记录')).toBeInTheDocument()
+    expect(screen.getByText('没有找到与“不存在”匹配的产品版次记录，可尝试其它关键词或清除筛选。')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: '清除筛选条件' }))
+    await waitFor(() => expect(screen.getByText('暂无数据')).toBeInTheDocument())
   })
 
   it('无权限浏览链接时按纯文本渲染', async () => {
@@ -802,16 +826,14 @@ describe('DocumentWorkbenchPage', () => {
     await waitFor(() => expect(screen.queryByRole('button', { name: '编辑' })).not.toBeInTheDocument())
   })
 
-  it('导出失败弹出错误提示', async () => {
-    const alertMock = vi.fn()
-    vi.stubGlobal('alert', alertMock)
+  it('导出失败显示错误提示', async () => {
     apiClientMock.postFile.mockRejectedValue(new Error('网络断了'))
     renderPage()
     await loaded()
     fireEvent.click(screen.getAllByLabelText('选择此行')[0])
     await waitFor(() => expect(screen.getByRole('button', { name: /导出所选 \(1\)/ })).toBeInTheDocument())
     fireEvent.click(screen.getByRole('button', { name: /导出所选 \(1\)/ }))
-    await waitFor(() => expect(alertMock).toHaveBeenCalledWith('导出失败：网络断了'))
+    expect(await screen.findByText('导出失败，请稍后重试。')).toBeInTheDocument()
   })
 
   it('刷新按钮触发主表与明细重新查询', async () => {

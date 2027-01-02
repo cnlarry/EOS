@@ -24,6 +24,7 @@ import {
 } from '@tabler/icons-react'
 import { useQueryClient } from '@tanstack/react-query'
 import { ApiError } from '../../types/api'
+import { describeApiError } from '../../lib/errors'
 import { apiClient } from '../../services/api'
 import { usePageBreadcrumb } from '../../components/layout/PageBreadcrumbContext'
 import { useCurrentTabId, useTabDirty } from '../../components/layout/workspaceDirty'
@@ -422,7 +423,7 @@ export default function FormDesignerPage({ moduleId, onExit }: FormDesignerPageP
       setSelected(null)
       setIssues([])
     } catch (error) {
-      setLoadError(error instanceof ApiError ? error.message : '加载版式失败。')
+      setLoadError(describeApiError(error, '加载版式失败。'))
     }
     // history.rebase 是稳定引用；此处只在换模块时重新加载
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -513,7 +514,7 @@ export default function FormDesignerPage({ moduleId, onExit }: FormDesignerPageP
       // 保存失败保留用户编辑内容：不清空、不退出版式，只说明原因（服务端是最终判据）
       notifyStatus(
         error instanceof ApiError && error.status === 409 ? 'warn' : 'error',
-        error instanceof ApiError ? error.message : '保存失败。',
+        describeApiError(error, '保存失败。'),
       )
       return false
     } finally {
@@ -549,7 +550,7 @@ export default function FormDesignerPage({ moduleId, onExit }: FormDesignerPageP
       await queryClient.invalidateQueries({ queryKey: ['workbench', String(moduleId)] })
       notifyStatus('ok', response.message ?? '已重置为默认版式。')
     } catch (error) {
-      notifyStatus('error', error instanceof ApiError ? error.message : '重置失败。')
+      notifyStatus('error', describeApiError(error, '重置失败。'))
     } finally {
       setBusy(false)
     }

@@ -8,7 +8,7 @@ import {
   IconDeviceFloppy,
   IconPlayerPlay,
 } from '@tabler/icons-react'
-import { ErrorState, LoadingState } from '../../components/common/AsyncState'
+import { EmptyState, ErrorState, LoadingState } from '../../components/common/AsyncState'
 import { Button } from '../../components/ui/Button'
 import { useToast } from '../../components/ui/toastContext'
 import { Modal } from '../../components/ui/Modal'
@@ -780,9 +780,10 @@ export function BusinessActionsPanel({
 
   if (!hasTables || moduleId <= 0) {
     return (
-      <div className="p-3 text-secondary">
-        两表皆空的模块不参与行为规则。请先在「基础 / 主表 / 子表」配置操作主表/副表并保存模块后再配置。
-      </div>
+      <EmptyState
+        title="尚未配置操作表"
+        description="两表皆空的模块不参与行为规则。请先在「基础 / 主表 / 子表」配置操作主表/副表并保存模块后再配置。"
+      />
     )
   }
 

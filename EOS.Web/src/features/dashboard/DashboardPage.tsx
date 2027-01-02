@@ -3,6 +3,7 @@ import type { ColumnDef, RowSelectionState } from '../../lib/tanstackTable'
 import { useQuery } from '@tanstack/react-query'
 import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
+import { EmptyState } from '../../components/common/AsyncState'
 import { ErpListCard } from '../../components/common/ErpListCard'
 import { ErpListGrid } from '../../components/common/ErpListGrid'
 import { navigationIcons } from '../../components/layout/navigationIcons'
@@ -252,7 +253,7 @@ export function DashboardPage() {
             header={<div className="px-3 pt-2 small text-secondary">待批核单据 {canSeeTasks ? pendingTasks.length : '—'} 项</div>}
           >
             {!canSeeTasks ? (
-              <div className="text-center text-secondary py-4">无「我的任务」模块浏览权限，无法展示待办明细。</div>
+              <EmptyState size="compact" title="无权限查看待办明细" description="当前账号没有「我的任务」模块浏览权限。" />
             ) : (
               <ErpListGrid
                 plain
@@ -267,7 +268,7 @@ export function DashboardPage() {
                 onRetry={() => void myTasks.refetch()}
                 sorting={{ mode: 'client' }}
                 selection={{ value: pendingSelection, onChange: setPendingSelection }}
-                empty={<div className="text-center text-secondary py-4">当前无待批核单据</div>}
+                empty={<EmptyState size="compact" title="当前无待批核单据" description="当前没有需要你批核或处理的单据。" />}
               />
             )}
           </ErpListCard>
@@ -296,7 +297,7 @@ export function DashboardPage() {
         </div>
       </div>
 
-      {canSeeTasks && startedRows.length > 0 && (
+      {canSeeTasks && (startedRows.length > 0 || myStarted.isError) && (
         <div className="erp-dashboard-started">
           <ErpListCard
             ariaLabel="我发起的在途流程"
@@ -317,7 +318,7 @@ export function DashboardPage() {
               onRetry={() => void myStarted.refetch()}
               sorting={{ mode: 'client' }}
               selection={{ value: startedSelection, onChange: setStartedSelection }}
-              empty={<div className="text-center text-secondary py-4">当前无我发起的在途流程</div>}
+              empty={<EmptyState size="compact" title="当前无我发起的在途流程" description="你发起的流程都已完成或尚未发起。" />}
             />
           </ErpListCard>
         </div>

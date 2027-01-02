@@ -21,7 +21,7 @@ import {
 } from '@tabler/icons-react'
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { ErrorState, LoadingState } from '../../components/common/AsyncState'
+import { EmptyState, ErrorState, LoadingState } from '../../components/common/AsyncState'
 import { ErpCommandBar } from '../../components/common/ErpCommandBar'
 import { ErpListCard } from '../../components/common/ErpListCard'
 import { ErpPickerInput } from '../../components/common/ErpPickerInput'
@@ -38,7 +38,6 @@ import { Button } from '../../components/ui/Button'
 import { useToast } from '../../components/ui/toastContext'
 import { apiClient } from '../../services/api'
 import { notifyMenuChanged } from '../../services/menuEvents'
-import { ApiError } from '../../types/api'
 import { parseFilter } from './menuFilter'
 import { MenuFieldPicker, MenuFilterBuilder } from './MenuFieldPickers'
 import { describeApiError } from '../../lib/errors'
@@ -672,7 +671,7 @@ export function MenuAdminPage() {
       if (!publishingRef.current) toast.notify({ variant: 'success', message: '菜单保存成功。' })
     },
     onError: (error) => {
-      toast.notify({ variant: 'danger', title: '保存失败', message: error instanceof ApiError ? error.body.message : '保存失败。' })
+      toast.notify({ variant: 'danger', title: '保存失败', message: describeApiError(error, '保存失败。') })
     },
   })
 
@@ -713,7 +712,7 @@ export function MenuAdminPage() {
       setDraft((current) => (current && current.M_IDX === id ? { ...current, M_DESC: description } : current))
     },
     onError: (error) => {
-      toast.notify({ variant: 'danger', title: '重命名失败', message: error instanceof ApiError ? error.body.message : '重命名失败。' })
+      toast.notify({ variant: 'danger', title: '重命名失败', message: describeApiError(error, '重命名失败。') })
     },
   })
 
@@ -728,7 +727,7 @@ export function MenuAdminPage() {
       setDraft((current) => (current && current.M_IDX === id ? { ...current, M_TAG: enabled } : current))
     },
     onError: (error) => {
-      toast.notify({ variant: 'danger', title: '启停失败', message: error instanceof ApiError ? error.body.message : '启停失败。' })
+      toast.notify({ variant: 'danger', title: '启停失败', message: describeApiError(error, '启停失败。') })
     },
   })
 
@@ -744,7 +743,7 @@ export function MenuAdminPage() {
       toast.notify({ variant: 'success', message: '删除成功。' })
     },
     onError: (error) => {
-      toast.notify({ variant: 'danger', title: '删除失败', message: error instanceof ApiError ? error.body.message : '删除失败。' })
+      toast.notify({ variant: 'danger', title: '删除失败', message: describeApiError(error, '删除失败。') })
     },
   })
 
@@ -763,7 +762,7 @@ export function MenuAdminPage() {
       }
     },
     onError: (error) => {
-      toast.notify({ variant: 'danger', title: '排序失败', message: error instanceof ApiError ? error.body.message : '排序失败。' })
+      toast.notify({ variant: 'danger', title: '排序失败', message: describeApiError(error, '排序失败。') })
     },
   })
 
@@ -798,7 +797,7 @@ export function MenuAdminPage() {
       }
     },
     onError: (error) => {
-      toast.notify({ variant: 'danger', title: '移动失败', message: error instanceof ApiError ? error.body.message : '移动失败。' })
+      toast.notify({ variant: 'danger', title: '移动失败', message: describeApiError(error, '移动失败。') })
     },
   })
 
@@ -1768,8 +1767,8 @@ export function MenuAdminPage() {
           scrollable
           footer={<div className="d-flex justify-content-end"><Button variant="secondary" onClick={() => setVersionsOpen(false)}>关闭</Button></div>}
         >
-          {versions.isPending ? <LoadingState label="正在加载版本…" /> : versions.isError ? (
-            <ErrorState message={describeApiError(versions.error, '加载版本历史失败。')} onRetry={() => void versions.refetch()} />
+          {versions.isPending ? <LoadingState size="compact" label="正在加载版本…" /> : versions.isError ? (
+            <ErrorState size="compact" message={describeApiError(versions.error, '加载版本历史失败。')} onRetry={() => void versions.refetch()} />
           ) : (
             <ErpListGrid
               plain
@@ -1779,7 +1778,7 @@ export function MenuAdminPage() {
               rowKey={(row) => String(row.version)}
               fetching={versions.isFetching}
               sorting={{ mode: 'client' }}
-              empty={<div className="p-3 text-secondary">该模块尚未发布过定义快照。</div>}
+              empty={<EmptyState size="compact" title="尚无定义快照" description="该模块尚未发布过定义快照。" />}
               tableProps={{ copyable: false }}
             />
           )}

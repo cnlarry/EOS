@@ -8,6 +8,7 @@ import {
   IconPlus,
   IconTrash,
 } from '@tabler/icons-react'
+import { EmptyState } from '../../components/common/AsyncState'
 import { ErpListGrid } from '../../components/common/ErpListGrid'
 import { Button } from '../../components/ui/Button'
 import { BusinessActionSheet } from './BusinessActionSheet'
@@ -194,11 +195,7 @@ export function ActionsView({
         onRowClick={(row) => onSelect(actionKey(row))}
         onRowDoubleClick={canWrite ? () => onEdit() : undefined}
         sorting={{ mode: 'client' }}
-        empty={(
-          <div className="p-3 text-secondary">
-            尚未配置业务动作，点「新增」开始；也可以从其它模块克隆一套。
-          </div>
-        )}
+        empty={<EmptyState size="compact" title="尚未配置业务动作" description="点「新增」开始；也可以从其它模块克隆一套。" />}
         tableProps={{ copyable: false }}
       />
     </section>
@@ -364,7 +361,7 @@ function OpTable({
       activeRowId={selectedOpSeq == null ? undefined : `${selectedOpSeq}`}
       onRowClick={(row) => onSelect(row.opSeq)}
       sorting={{ mode: 'client' }}
-      empty={<div className="p-3 text-secondary">该动作没有字段级步骤（参数型效果在动作的参数里）。</div>}
+      empty={<EmptyState size="compact" title="没有字段级步骤" description="该动作没有字段级步骤（参数型效果在动作的参数里）。" />}
       tableProps={{ copyable: false }}
     />
   )
@@ -452,11 +449,7 @@ export function RulesView({
         onRowClick={(row) => onSelect(ruleKey(row))}
         onRowDoubleClick={canWrite ? () => onEdit() : undefined}
         sorting={{ mode: 'client' }}
-        empty={(
-          <div className="p-3 text-secondary">
-            尚未配置模块校验规则（核心默认校验为代码内建，不在此表），点「新增规则」加一条。
-          </div>
-        )}
+        empty={<EmptyState size="compact" title="尚未配置模块校验规则" description="核心默认校验为代码内建，不在此表；点「新增规则」加一条。" />}
         tableProps={{ copyable: false }}
       />
     </section>
@@ -602,11 +595,7 @@ export function ManualButtonsView({
         activeRowId={selectedKey ?? undefined}
         onRowClick={(row) => onSelect(actionKey(row))}
         sorting={{ mode: 'client' }}
-        empty={(
-          <div className="p-3 text-secondary">
-            尚未配置自定义按钮，点「新增」从操作注册表挑一个按钮键。
-          </div>
-        )}
+        empty={<EmptyState size="compact" title="尚未配置自定义按钮" description="点「新增」从操作注册表挑一个按钮键。" />}
         tableProps={{ copyable: false }}
       />
       {actions.length > 0 ? (

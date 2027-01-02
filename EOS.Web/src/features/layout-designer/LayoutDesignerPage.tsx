@@ -11,10 +11,11 @@ import {
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
-import { LoadingState } from '../../components/common/AsyncState'
+import { ErrorState, LoadingState } from '../../components/common/AsyncState'
 import { ErpCommandBar } from '../../components/common/ErpCommandBar'
 import { ErpListCard } from '../../components/common/ErpListCard'
 import { Button } from '../../components/ui/Button'
+import { useToast } from '../../components/ui/toastContext'
 import { usePageBreadcrumb } from '../../components/layout/PageBreadcrumbContext'
 import { apiClient } from '../../services/api'
 import { ApiError } from '../../types/api'
@@ -197,6 +198,7 @@ export function LayoutDesignerPage() {
   const { moduleId } = useParams<{ moduleId: string }>()
   const navigate = useNavigate()
   const queryClient = useQueryClient()
+  const toast = useToast()
   const { setBreadcrumb } = usePageBreadcrumb()
   const [doc, setDoc] = useState<LayoutDocument | null>(null)
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set())
@@ -226,6 +228,9 @@ export function LayoutDesignerPage() {
   const templateLayoutMutation = useMutation({
     mutationFn: (formatId: string) =>
       apiClient.get<{ layoutJson: string }>(`/layout-designer/templates/${formatId}/layout`),
+    onError: (error) => {
+      toast.notify({ variant: 'danger', message: describeApiError(error, '加载模板版式失败，请稍后重试。') })
+    },
   })
   const canvasRef = useRef<HTMLDivElement | null>(null)
   const pageRef = useRef<HTMLDivElement | null>(null)
@@ -335,7 +340,11 @@ export function LayoutDesignerPage() {
       setSaved(true)
       localStorage.removeItem(`erp-layout-draft:${moduleId}`)
       setDraft(null)
+      toast.notify({ variant: 'success', message: '版式已保存。' })
       void queryClient.invalidateQueries({ queryKey: ['layout-designer', moduleId] })
+    },
+    onError: (error) => {
+      toast.notify({ variant: 'danger', message: describeApiError(error, '保存版式失败，请稍后重试。') })
     },
   })
 
@@ -358,8 +367,7 @@ export function LayoutDesignerPage() {
       setTimeout(() => URL.revokeObjectURL(url), 60000)
     },
     onError: (error) => {
-      const message = describeApiError(error, '预览生成失败，请检查后端服务与模块样例数据。')
-      window.alert(message)
+      toast.notify({ variant: 'danger', message: describeApiError(error, '预览生成失败，请检查后端服务与模块样例数据。') })
     },
   })
 
@@ -410,6 +418,7 @@ export function LayoutDesignerPage() {
           setSelectedIds(new Set())
         } catch {
           // 模板 JSON 解析失败时保持当前画布
+          toast.notify({ variant: 'warning', message: '模板版式内容无法解析，已保持当前画布。' })
         }
       },
     })
@@ -776,7 +785,7 @@ export function LayoutDesignerPage() {
     commit(updateElement(doc, id, { visible: el.visible === false }), '显隐')
   }
 
-  if (definition.isLoading || doc == null || geometry == null) {
+  if (definition.isLoading) {
     return <div className="p-4"><LoadingState label="加载版式定义…" /></div>
   }
   if (definition.isError) {
@@ -784,12 +793,17 @@ export function LayoutDesignerPage() {
       && (definition.error.status === 401 || definition.error.status === 403)
     return (
       <div className="p-4">
-        <div className="alert alert-danger">
-          {forbidden
-            ? '无版式设计权限：需要管理员在权限管理中为当前账号授予 FORM_DESIGN_TAG（版式设计）权限位。'
-            : '加载失败：无权访问或模块无内置版式。'}
-        </div>
+        {forbidden
+          ? <div className="alert alert-danger">无版式设计权限：需要管理员在权限管理中为当前账号授予 FORM_DESIGN_TAG（版式设计）权限位。</div>
+          : <ErrorState message={describeApiError(definition.error, '加载失败：无权访问或模块无内置版式。')} onRetry={() => void definition.refetch()} />}
         <Button variant="secondary" onClick={() => navigate('/report-center')}>返回报表中心</Button>
+      </div>
+    )
+  }
+  if (doc == null || geometry == null) {
+    return (
+      <div className="p-4">
+        <ErrorState message="版式定义解析失败，无法展示画布。" onRetry={() => void definition.refetch()} />
       </div>
     )
   }

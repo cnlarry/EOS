@@ -2,7 +2,7 @@ import { IconSearch, IconTrash, IconUserPlus } from '@tabler/icons-react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useMemo, useState } from 'react'
 import type { ColumnDef } from '../../lib/tanstackTable'
-import { ErrorState, LoadingState } from '../../components/common/AsyncState'
+import { EmptyState, ErrorState, LoadingState } from '../../components/common/AsyncState'
 import { ErpListGrid } from '../../components/common/ErpListGrid'
 import { ErpPickerInput } from '../../components/common/ErpPickerInput'
 import { UnifiedChooser } from '../../components/common/UnifiedChooser'
@@ -308,7 +308,7 @@ export function AssistantScopeOverrides() {
               rows={rows}
               rowKey={row => `${row.scopeType}|${row.scopeKey}|${row.paramKey}`}
               sorting={{ mode: 'client' }}
-              empty={<div className="p-3 text-secondary">没有任何覆盖——所有模块与用户都按全局值运行。</div>}
+              empty={<EmptyState size="compact" title="没有任何覆盖" description="所有模块与用户都按全局值运行。" />}
               tableProps={{ copyable: false }}
             />
           </section>

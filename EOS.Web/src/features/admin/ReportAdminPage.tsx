@@ -488,6 +488,7 @@ function SortEditorModal({ open, mode, row, reportId, moduleId, onClose, onSaved
 }
 
 export function ReportAdminPage() {
+  const toast = useToast()
   const [keyword, setKeyword] = useState('')
   const [reportSelection, setReportSelection] = useState<RowSelectionState>({})
   const [sortSelection, setSortSelection] = useState<RowSelectionState>({})
@@ -553,8 +554,10 @@ export function ReportAdminPage() {
       await apiClient.delete(`/report-admin/reports/${encodeURIComponent(row.reportId)}`)
       if (selectedReport === row.reportId) { setSelectedReport(''); setReportSelection({}); setSortEditor(null) }
       await reports.refetch()
-    } catch { /* 删除失败静默：保持列表现场，错误由下次刷新体现 */ }
-  }, [canWrite, selectedReport, reports])
+    } catch (error) {
+      toast.notify({ variant: 'danger', title: '删除失败', message: describeApiError(error, '删除报表失败，请稍后重试。') })
+    }
+  }, [canWrite, selectedReport, reports, toast])
 
   const deleteSort = useCallback(async (row: SortRow) => {
     if (!canWrite) return
@@ -562,8 +565,10 @@ export function ReportAdminPage() {
     try {
       await apiClient.delete(`/report-admin/sorts/${encodeURIComponent(selectedReport)}/${row.serialNo}`)
       await sorts.refetch()
-    } catch { /* 删除失败静默 */ }
-  }, [canWrite, selectedReport, sorts])
+    } catch (error) {
+      toast.notify({ variant: 'danger', title: '删除失败', message: describeApiError(error, '删除排序方案失败，请稍后重试。') })
+    }
+  }, [canWrite, selectedReport, sorts, toast])
 
   const handleReportSelectionChange = (next: RowSelectionState) => {
     setReportSelection(next)

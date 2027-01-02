@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/react-query'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { ErrorState } from '../../components/common/AsyncState'
+import { describeApiError } from '../../lib/errors'
 import { ErpListCard } from '../../components/common/ErpListCard'
 import { ErpSearchBox } from '../../components/common/ErpSearchBox'
 import { ErpSelectionList } from '../../components/common/ErpSelectionList'
@@ -231,7 +232,7 @@ export function FieldEditorRoute() {
                 loading={fieldsQuery.isPending}
                 loadingLabel="加载字段…"
                 error={fieldsQuery.isError
-                  ? <div className="p-2"><ErrorState message="加载字段失败。" onRetry={() => void fieldsQuery.refetch()} /></div>
+                  ? <div className="p-2"><ErrorState message={describeApiError(fieldsQuery.error, '加载字段失败。')} onRetry={() => void fieldsQuery.refetch()} /></div>
                   : null}
                 empty={(
                   <div className="erp-selection-list-empty">

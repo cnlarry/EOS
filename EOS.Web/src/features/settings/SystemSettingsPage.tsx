@@ -3,6 +3,7 @@ import { useState } from 'react'
 import { useParams } from 'react-router-dom'
 import { ErrorState, LoadingState } from '../../components/common/AsyncState'
 import { useToast } from '../../components/ui/toastContext'
+import { describeApiError } from '../../lib/errors'
 import { apiClient } from '../../services/api'
 import { SystemSettingsPanel } from './SystemSettingsPanel'
 import {
@@ -61,7 +62,7 @@ export function SystemSettingsPage() {
   const change = (key: string, value: string) => setForm((current) => ({ ...current, [key]: value }))
 
   if (settings.isPending) return <LoadingState label="正在加载系统参数…" />
-  if (settings.isError) return <ErrorState message="系统参数加载失败。" onRetry={() => void settings.refetch()} />
+  if (settings.isError) return <ErrorState message={describeApiError(settings.error, '系统参数加载失败。')} onRetry={() => void settings.refetch()} />
 
   const groups = settings.data?.groups ?? []
   return (

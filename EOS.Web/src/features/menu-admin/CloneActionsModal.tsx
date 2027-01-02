@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import type { ColumnDef } from '../../lib/tanstackTable'
 import type { RowSelectionState } from '../../lib/tanstackTable'
-import { ErrorState, LoadingState } from '../../components/common/AsyncState'
+import { EmptyState, ErrorState, LoadingState } from '../../components/common/AsyncState'
 import { ErpListGrid } from '../../components/common/ErpListGrid'
 import { UnifiedChooser } from '../../components/common/UnifiedChooser'
 import { Button } from '../../components/ui/Button'
@@ -171,7 +171,7 @@ export function CloneActionsModal({
             rowKey={(row) => `${row.eventCode}|${row.seq}`}
             sorting={{ mode: 'client' }}
             selection={{ value: selection, onChange: setSelection }}
-            empty={<div className="p-3 text-secondary">该模块没有可复制的业务动作（自定义按钮不参与克隆）。</div>}
+            empty={<EmptyState size="compact" title="没有可复制的业务动作" description="该模块没有可复制的业务动作（自定义按钮不参与克隆）。" />}
             tableProps={{ copyable: false }}
           />
         </>

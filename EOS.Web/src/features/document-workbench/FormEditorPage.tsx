@@ -7,6 +7,7 @@ import { IconPlayerPlay, IconPlus, IconTableImport, IconTrash } from '@tabler/ic
 import { EmptyState, ErrorState, LoadingState } from '../../components/common/AsyncState'
 import { Button } from '../../components/ui/Button'
 import { Modal } from '../../components/ui/Modal'
+import { useToast } from '../../components/ui/toastContext'
 import { ErpCommandBar, type ErpCommandItem } from '../../components/common/ErpCommandBar'
 import { ErpSplitHandle } from '../../components/common/ErpSplitHandle'
 import { ErpBooleanSwitch } from '../../components/common/ErpBooleanSwitch'
@@ -932,6 +933,7 @@ export function FormEditorPage() {
   // 对照窗口（ADR-040 §2.6）：只承载这一张单，不提供沿列表翻动与新增/复制，返回=关闭自己
   const inRecordTab = useTabKind() === 'record'
   const queryClient = useQueryClient()
+  const toast = useToast()
   const { bootstrap } = useAuth()
   /** 主表单 / 明细的高度分配：与工作台同一口径——按租户 + 用户 + 模块存本机，互不覆盖 */
   const split = useVerticalSplit(formSplitKey(
@@ -1479,7 +1481,10 @@ export function FormEditorPage() {
       })
     },
     onSuccess: async (_, { action }) => {
-      window.alert(action === 'approve' ? (form.hasWorkflow ? '已送审，单据进入审批链。' : '批核成功。') : '解批成功。')
+      toast.notify({
+        variant: 'success',
+        message: action === 'approve' ? (form.hasWorkflow ? '已送审，单据进入审批链。' : '批核成功。') : '解批成功。',
+      })
       setApproveOpen(false)
       setSubmitMessage('')
       await recordQuery.refetch()
@@ -1487,7 +1492,7 @@ export function FormEditorPage() {
     onError: cause => {
       const message = describeApiError(cause, '操作失败，请稍后重试。')
       reportSaveRejection(cause, message)
-      window.alert(message)
+      toast.notify({ variant: 'danger', message })
     },
   })
 
@@ -1508,13 +1513,13 @@ export function FormEditorPage() {
       return apiClient.post<RecordSaveResponse>(`/document-workbench/${moduleId}/${action}`, { key: recordKey(), idempotencyKey: newIdempotencyKey() })
     },
     onSuccess: async (_, action) => {
-      window.alert(action === 'endcase' ? '结案成功。' : '取消结案成功。')
+      toast.notify({ variant: 'success', message: action === 'endcase' ? '结案成功。' : '取消结案成功。' })
       await recordQuery.refetch()
     },
     onError: cause => {
       const message = describeApiError(cause, '操作失败，请稍后重试。')
       reportSaveRejection(cause, message)
-      window.alert(message)
+      toast.notify({ variant: 'danger', message })
     },
   })
 
@@ -1524,7 +1529,7 @@ export function FormEditorPage() {
     if (!window.confirm('确定删除该单据吗？删除后不可恢复。')) return
     try {
       await apiClient.delete(`/document-workbench/${moduleId}/record?key=${encodeURIComponent(keyParam)}`, { headers: { 'X-Idempotency-Key': newIdempotencyKey() } })
-      window.alert('删除成功。')
+      toast.notify({ variant: 'success', message: '删除成功。' })
       // 删除后沿进入浏览态时的列表顺序定向：下一条；被删的是最后一条则回到第一条；
       // 无剩余记录或顺序不可用则返回工作台列表。按当前主键值定位，不轻信传入的 navIndex
       //（顺序可能过期；定错会导航回被删记录自身、同 URL 跳转即页面纹丝不动）。
@@ -1555,7 +1560,7 @@ export function FormEditorPage() {
       queryClient.removeQueries({ queryKey: ['workbench', moduleId, 'record', keyParam] })
       void queryClient.invalidateQueries({ queryKey: ['workbench', moduleId] })
     } catch (cause) {
-      window.alert(cause instanceof Error ? `删除失败：${cause.message}` : '删除失败。')
+      toast.notify({ variant: 'danger', message: describeApiError(cause, '删除失败，请稍后重试。') })
     }
   }
 
@@ -1566,12 +1571,12 @@ export function FormEditorPage() {
       return apiClient.post<{ message?: string }>('/workflow/withdraw', { moduleId, key: recordKey() })
     },
     onSuccess: async (response) => {
-      window.alert(response.message ?? '流程已撤回，单据可修改后重新提交。')
+      toast.notify({ variant: 'success', message: response.message ?? '流程已撤回，单据可修改后重新提交。' })
       await recordQuery.refetch()
     },
     onError: cause => {
       const message = describeApiError(cause, '撤回失败，请稍后重试。')
-      window.alert(message)
+      toast.notify({ variant: 'danger', message })
     },
   })
 
@@ -2319,8 +2324,8 @@ export function FormEditorPage() {
   }, [formData, fieldErrors])
 
   if (formQuery.isPending || (isEdit && recordQuery.isPending)) return inFormShell(<LoadingState label="正在加载表单…" />)
-  if (formQuery.isError) return inFormShell(<section className="card"><div className="card-body text-center py-5">{describeError(formQuery.error)}</div></section>)
-  if (isEdit && recordQuery.isError) return inFormShell(<section className="card"><div className="card-body text-center py-5">{describeError(recordQuery.error)}</div></section>)
+  if (formQuery.isError) return inFormShell(<section className="card"><div className="card-body"><ErrorState message={describeError(formQuery.error)} onRetry={() => void formQuery.refetch()} /></div></section>)
+  if (isEdit && recordQuery.isError) return inFormShell(<section className="card"><div className="card-body"><ErrorState message={describeError(recordQuery.error)} onRetry={() => void recordQuery.refetch()} /></div></section>)
   // 浏览态记录加载失败（如记录已被删除）：不渲染陈旧空白表单，给出明确错误与返回入口
   if (isView && recordQuery.isError) {
     return inFormShell(
@@ -2673,7 +2678,7 @@ export function FormEditorPage() {
         >
           {/* 只列当前账号可见的报表：清单来自服务端，前端不猜权限 */}
           {reportOptions.length === 0 ? (
-            <div className="text-center text-secondary py-4">没有可见的报表</div>
+            <EmptyState size="compact" title="没有可见的报表" description="当前模块没有对当前账号可见的报表。" />
           ) : (
             <ul className="list-group list-group-flush">
               {reportOptions.map(option => (
@@ -2703,10 +2708,8 @@ export function FormEditorPage() {
           bodyStyle={{ maxHeight: '60dvh', overflowY: 'auto' }}
           footer={<Button variant="secondary" onClick={() => setHistoryOpen(false)}>关闭</Button>}
         >
-                {historyQuery.isPending ? <LoadingState label="正在加载审批历史…" /> : historyQuery.isError ? (
-                  <ErrorState message="审批历史加载失败" onRetry={() => void historyQuery.refetch()} />
-                ) : (historyQuery.data?.rows ?? []).length === 0 ? (
-                  <div className="text-center text-secondary py-4">暂无审批记录</div>
+                {historyQuery.isPending ? <LoadingState size="compact" label="正在加载审批历史…" /> : historyQuery.isError ? (
+                  <ErrorState size="compact" message={describeApiError(historyQuery.error, '审批历史加载失败。')} onRetry={() => void historyQuery.refetch()} />
                 ) : (
                   <WorkflowTimeline rows={(historyQuery.data?.rows ?? []) as WorkflowTimelineRow[]} emptyText="暂无审批记录" />
                 )}

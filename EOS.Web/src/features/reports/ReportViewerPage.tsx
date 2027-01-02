@@ -20,9 +20,11 @@ import { usePageBreadcrumb } from '../../components/layout/PageBreadcrumbContext
 import { Button } from '../../components/ui/Button'
 import { Modal } from '../../components/ui/Modal'
 import { apiClient } from '../../services/api'
+import { expectPage } from '../../services/api/paged'
 import { alignClass, formatFieldValue } from '../document-workbench/fieldFormat'
 import type { ColumnDef, VisibilityState } from '../../lib/tanstackTable'
 import { describeApiError } from '../../lib/errors'
+import type { PageResponse } from '../../types/api'
 
 interface ReportOption { label: string; value: string }
 interface ReportSelectSource { table: string; idColumn: string; valueColumn: string }
@@ -30,7 +32,6 @@ interface ReportCondition { serialNo: number; field: string | null; desc: string
 interface ReportColumn { key: string; label: string; dataType: string; physicalDataType?: string | null; displayFormat?: string | null }
 interface ReportDefinition { moduleId: number; title: string; masterTable: string; conditions: ReportCondition[]; columns: ReportColumn[]; masterPkOrder: string[]; dataSource: 'table' | 'aggregate'; parameters: ReportParameter[] }
 interface ReportParameter { name: string; dataType: string; maxLength: number; serialNo: number; isTo: boolean; constant: string | null }
-interface ReportQueryResult { items: Record<string, unknown>[]; total: number; page: number; pageSize: number }
 interface ReportPrintOption { reportId: string; reportName: string; headerId: string | null; tailId: string | null; footerText: string | null; isoNo: string | null; isDefault: boolean; companyId?: string | null; companyName?: string | null }
 interface ReportHeaderOption { headerId: string; headerName: string; companyName: string; headerText: string | null; logoUrl: string | null }
 interface ReportTailOption { tailId: string; tailName: string; tailText: string }
@@ -123,11 +124,11 @@ export function ReportViewerPage({
   })
   const result = useQuery({
     queryKey: ['report', moduleId, 'result', page, pageSize, queryKey, reportId],
-    queryFn: () => apiClient.post<ReportQueryResult>(`/reports/${moduleId}/query?page=${page}&pageSize=${pageSize}${reportId ? `&reportId=${encodeURIComponent(reportId)}` : ''}`, { values, valuesTo }),
+    queryFn: () => expectPage(apiClient.post<PageResponse<Record<string, unknown>>>(`/reports/${moduleId}/query?page=${page}&pageSize=${pageSize}${reportId ? `&reportId=${encodeURIComponent(reportId)}` : ''}`, { values, valuesTo })),
     // 新报表的定义还在路上时先不查：否则会先用上一张报表的条件值发一次请求
     enabled: definition.isSuccess && !definition.isPlaceholderData
       && definitionReportId === reportId && queryKey > 0,
-    placeholderData: (previous: ReportQueryResult | undefined) => previous,
+    placeholderData: (previous: PageResponse<Record<string, unknown>> | undefined) => previous,
   })
 
   useEffect(() => {

@@ -3,7 +3,7 @@ import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import type { ColumnDef } from '../../lib/tanstackTable'
 import { IconEye, IconRefresh } from '@tabler/icons-react'
 import { useOpenTab } from '../../components/layout/WorkspaceNavContext'
-import { ErrorState, LoadingState } from '../../components/common/AsyncState'
+import { EmptyState, ErrorState, LoadingState } from '../../components/common/AsyncState'
 import { ErpListGrid } from '../../components/common/ErpListGrid'
 import { Button } from '../../components/ui/Button'
 import { Modal } from '../../components/ui/Modal'
@@ -218,7 +218,7 @@ export function FlowMonitorPage() {
         fetching={list.isFetching}
         error={list.isError ? errorMessage : null}
         onRetry={() => void list.refetch()}
-        empty={<div className="text-center text-secondary py-4">当前无流程实例</div>}
+        empty={<EmptyState size="compact" title="当前无流程实例" description="调整状态或关键字筛选，或等待流程发起。" />}
       />
 
       {selectedWfId != null && (
@@ -229,7 +229,7 @@ export function FlowMonitorPage() {
           ariaLabel="流程明细"
           footer={<Button variant="secondary" onClick={() => setSelectedWfId(null)}>关闭</Button>}
         >
-                {detail.isPending ? <LoadingState label="正在加载流程明细…" /> : selected ? (
+                {detail.isPending ? <LoadingState size="compact" label="正在加载流程明细…" /> : selected ? (
                   <div className="d-grid gap-3">
                     <div className="d-flex flex-wrap gap-2 align-items-center">
                       <span className="fw-semibold">{selected.title}</span>
@@ -258,7 +258,7 @@ export function FlowMonitorPage() {
                         fetching={detail.isFetching}
                         rows={detail.data?.tasks}
                         rowKey={(task) => String(task.myTaskId)}
-                        empty={<div className="text-center text-secondary py-3">无任务</div>}
+                        empty={<EmptyState size="compact" title="无任务" description="该流程实例没有步骤任务。" />}
                         columns={[
                           { accessorKey: 'step', header: '步骤', cell: (info) => <span className="font-monospace">{String(info.getValue() ?? '')}</span> },
                           { accessorKey: 'stepDesc', header: '步骤名称' },
@@ -300,16 +300,12 @@ export function FlowMonitorPage() {
                     <div>
                       <h3 className="small fw-semibold mb-1">审批日志</h3>
                       <div className="border rounded p-2" style={{ maxHeight: 260, overflowY: 'auto' }}>
-                        {(detail.data?.logs ?? []).length === 0 ? (
-                          <div className="text-center text-secondary py-3">暂无日志</div>
-                        ) : (
-                          <WorkflowTimeline rows={(detail.data?.logs ?? []) as WorkflowTimelineRow[]} emptyText="暂无日志" />
-                        )}
+                        <WorkflowTimeline rows={(detail.data?.logs ?? []) as WorkflowTimelineRow[]} emptyText="暂无日志" />
                       </div>
                     </div>
                   </div>
                 ) : (
-                  <ErrorState message="流程明细加载失败" onRetry={() => void detail.refetch()} />
+                  <ErrorState size="compact" message={describeApiError(detail.error, '流程明细加载失败。')} onRetry={() => void detail.refetch()} />
                 )}
         </Modal>
       )}

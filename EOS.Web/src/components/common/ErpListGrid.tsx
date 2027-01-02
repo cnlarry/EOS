@@ -1,6 +1,6 @@
 import { type ReactNode } from 'react'
 import type { ColumnDef, RowData, RowSelectionState, SortingState } from '../../lib/tanstackTable'
-import { ErrorState, LoadingState } from './AsyncState'
+import { EmptyState, ErrorState, LoadingState } from './AsyncState'
 import { ErpListCard } from './ErpListCard'
 import { ErpPagination } from './ErpPagination'
 import { ErpTable, type ErpTableProps } from './ErpTable'
@@ -39,7 +39,7 @@ export interface ErpListGridProps<TData extends RowData> {
   loadingLabel?: string
   error?: string | null
   onRetry?: () => void
-  /** 空数据时渲染的内容（通常是 `<EmptyState …/>`）；不传则渲染空表格 */
+  /** 空数据时渲染的内容（通常是 `<EmptyState …/>`）；不传时用统一空态，传 `null` 保留空表格 */
   empty?: ReactNode
   sorting?: ErpListSorting
   /** 选择态：传 `useListSelection` 的 `selection`，或页面自己的受控值 */
@@ -130,6 +130,10 @@ export function ErpListGrid<TData extends RowData>({
     ? { rowSelection: selection.value, onRowSelectionChange: selection.onChange }
     : {}
 
+  const emptyContent = empty === undefined
+    ? <EmptyState size="compact" title="暂无数据" description="当前条件下没有找到记录。" />
+    : empty
+
   const body = loading
     ? <LoadingState label={loadingLabel} />
     : error
@@ -143,7 +147,7 @@ export function ErpListGrid<TData extends RowData>({
             columns={columns}
             data={rows ?? []}
             getRowId={rowKey}
-            empty={empty}
+            empty={emptyContent}
             {...sortingProps}
             {...selectionProps}
             // 配了选择态就默认"点行即单选"——这是列表页的默认语义；个别页面可经 tableProps 关掉

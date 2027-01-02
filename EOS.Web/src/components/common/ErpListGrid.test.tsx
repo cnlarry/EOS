@@ -96,6 +96,17 @@ describe('ErpListGrid', () => {
     expect(container.querySelectorAll('td.erp-cell-range')).toHaveLength(1)
   })
 
+  it('未传 empty 时渲染统一空态，传 null 保留空表格', () => {
+    const { rerender } = render(
+      <ErpListGrid listId="demo" columns={buildColumns()} rows={[]} rowKey={(row) => row.id} />,
+    )
+    expect(screen.getByText('暂无数据')).toBeInTheDocument()
+    expect(screen.getByText('当前条件下没有找到记录。')).toBeInTheDocument()
+    rerender(<ErpListGrid listId="demo" columns={buildColumns()} rows={[]} rowKey={(row) => row.id} empty={null} />)
+    expect(screen.queryByText('暂无数据')).not.toBeInTheDocument()
+    expect(screen.getByRole('columnheader', { name: '编号' })).toBeInTheDocument()
+  })
+
   it('plain 形态不渲染卡片外壳（弹窗/面板内嵌用）', () => {
     const { container } = render(
       <ErpListGrid plain listId="demo" columns={buildColumns()} rows={rows} rowKey={(row) => row.id} />,

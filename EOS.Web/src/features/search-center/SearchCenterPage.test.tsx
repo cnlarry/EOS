@@ -233,7 +233,7 @@ describe('SearchCenterPage', () => {
       return {}
     })
     renderPage('/search-center/1505')
-    expect(await screen.findByText('检索定义加载失败。')).toBeInTheDocument()
+    expect(await screen.findByText('boom')).toBeInTheDocument()
     expect(screen.queryByText('正在查询…')).not.toBeInTheDocument()
   })
 

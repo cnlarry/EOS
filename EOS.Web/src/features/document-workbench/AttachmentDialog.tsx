@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useRef, useState } from 'react'
 import { IconDownload, IconTrash } from '@tabler/icons-react'
+import { EmptyState, ErrorState, LoadingState } from '../../components/common/AsyncState'
 import { Button, buttonClassName } from '../../components/ui/Button'
 import { Modal } from '../../components/ui/Modal'
 import { apiClient } from '../../services/api'
@@ -147,14 +148,11 @@ export function AttachmentDialog({ moduleId, masterTable, recordKey: key, title,
               </div>
             )}
             {listQuery.isPending ? (
-              <div className="text-center text-secondary py-4">正在加载附件…</div>
+              <LoadingState size="compact" label="正在加载附件…" />
             ) : listQuery.isError ? (
-              <div className="alert alert-danger d-flex justify-content-between align-items-center mb-0">
-                <span>{describeApiError(listQuery.error, '附件加载失败。')}</span>
-                <Button size="sm" variant="danger" onClick={() => void listQuery.refetch()}>重新加载</Button>
-              </div>
+              <ErrorState size="compact" message={describeApiError(listQuery.error, '附件加载失败。')} onRetry={() => void listQuery.refetch()} />
             ) : listQuery.data.length === 0 ? (
-              <div className="text-center text-secondary py-4">暂无附件。</div>
+              <EmptyState size="compact" title="暂无附件。" description="上传文件后会显示在这里。" />
             ) : (
               <ul className="list-group list-group-flush erp-attachment-list">
                 {listQuery.data.map((item) => (

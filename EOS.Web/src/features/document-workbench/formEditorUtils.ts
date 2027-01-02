@@ -1,4 +1,5 @@
 import { ApiError } from '../../types/api'
+import { describeApiError } from '../../lib/errors'
 import { fieldVariant } from './formFieldKind'
 import type { FormDefinition, FormFieldDefinition } from './formDefinition'
 import { createId } from '../../lib/uuid'
@@ -270,8 +271,7 @@ export function parseReturnItems(raw: string | null | undefined): ChooserReturnI
 
 export function describeError(error: unknown): string {
   if (error instanceof ApiError && error.status === 404) return '该模块未启用统一表单编辑（含存盘后业务逻辑的模块暂不开放，或不在白名单内）。'
-  if (error instanceof ApiError) return error.body.message
-  return '无法加载表单定义。'
+  return describeApiError(error, '无法加载表单定义。')
 }
 
 export function summarizeFieldErrors(master: Record<string, string>, details: Record<string, string>[]): string {

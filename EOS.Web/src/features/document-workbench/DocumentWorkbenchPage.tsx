@@ -4,7 +4,7 @@ import type { ColumnDef, RowSelectionState, SortingState } from '../../lib/tanst
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useOpenTab } from '../../components/layout/WorkspaceNavContext'
 import { useParams, useSearchParams } from 'react-router-dom'
-import { EmptyState, LoadingState } from '../../components/common/AsyncState'
+import { EmptyState, ErrorState, LoadingState } from '../../components/common/AsyncState'
 import { ErpListGrid } from '../../components/common/ErpListGrid'
 import { ErpColumnSelector, type ColumnSelectorGroup } from '../../components/common/ErpColumnSelector'
 import { checkboxSelectColumn } from '../../components/common/erpCheckboxSelectColumn'
@@ -20,9 +20,11 @@ import { useToast } from '../../components/ui/toastContext'
 import { useColumnWidthSaver } from '../../hooks/useColumnWidthSaver'
 import { useVerticalSplit } from '../../hooks/useVerticalSplit'
 import { WORKBENCH_SPLIT_KEY } from '../../lib/storageKeys'
+import { describeApiError } from '../../lib/errors'
 import { apiClient } from '../../services/api'
+import { expectPage } from '../../services/api/paged'
 import { moduleReadPermission } from '../auth/modulePermissions'
-import { ApiError } from '../../types/api'
+import { ApiError, type PageResponse } from '../../types/api'
 
 /** 选区摘要的数值格式：最多 4 位小数（数量列常见 4 位），千分位跟随中文习惯 */
 const summaryNumber=new Intl.NumberFormat('zh-CN',{maximumFractionDigits:4})
@@ -42,7 +44,6 @@ interface Field { key:string; label:string; dataType:string; width:number; align
 /** 一张明细表的列表元数据（多明细表模型：MODULE_DETAIL_TABLES） */
 interface DetailTableMeta { tableId:string; title?:string|null; displayTitle?:string; sortNo?:number; fields:Field[] }
 interface Definition { moduleId:number; title:string; masterTable:string; masterFields:Field[]; detailTables?:DetailTableMeta[]; hasAdd:boolean; hasEdit:boolean; masterPkOrder:string[]; hasWorkflow:boolean; ifCopy:boolean; searchMaster:boolean; searchDetail:boolean; buttons:{action:string}[]|null; canDelete?:boolean; /** 统一表单打开方式（本页签/新页签/弹窗）+ 弹窗尺寸，见 formOpenMode.ts */ formOpenMode?:string|null; formDialogWidth?:number|null; formDialogHeight?:number|null }
-interface DataResponse { items:Record<string,unknown>[]; total:number; page:number; pageSize:number }
 interface NavigationGroupDef { groupId:number; description:string; available:boolean }
 interface ColumnSetting { key:string; label:string; isVisible:boolean; order:number }
 interface ColumnSettings { master:ColumnSetting[]; detail:ColumnSetting[]; detailTables?:{ tableId:string; columns:ColumnSetting[] }[] }
@@ -208,7 +209,7 @@ export function DocumentWorkbenchPage({ underlay = false }: { underlay?: boolean
   useEffect(()=>()=>{toast.dismissKey(COLUMN_ORDER_TOAST_KEY)},[toast])
   const records=useInfiniteQuery({
     queryKey:['workbench',moduleId,'records',pageSize,safeConditions,keyword,safeSort,groupId,groupValue],
-    queryFn:({pageParam})=>{const sq=sortQuery(safeSort);const group=groupId!=null&&groupValue!=null?`&groupId=${groupId}&groupValue=${encodeURIComponent(groupValue)}`:'';return safeConditions.length?apiClient.post<DataResponse>(`/document-workbench/${moduleId}/query?page=${pageParam}&pageSize=${pageSize}${keyword?`&keyword=${encodeURIComponent(keyword)}`:''}${sq.sortFields?`&sortFields=${encodeURIComponent(sq.sortFields)}&sortDirections=${encodeURIComponent(sq.sortDirections??'')}`:''}${group}`,{conditions:safeConditions}):apiClient.get<DataResponse>(`/document-workbench/${moduleId}/records`,{query:{page:pageParam,pageSize,keyword:keyword||undefined,...sq,...(groupId!=null&&groupValue!=null?{groupId,groupValue}:{})}})},
+    queryFn:({pageParam})=>{const sq=sortQuery(safeSort);const group=groupId!=null&&groupValue!=null?`&groupId=${groupId}&groupValue=${encodeURIComponent(groupValue)}`:'';return expectPage(safeConditions.length?apiClient.post<PageResponse<Record<string,unknown>>>(`/document-workbench/${moduleId}/query?page=${pageParam}&pageSize=${pageSize}${keyword?`&keyword=${encodeURIComponent(keyword)}`:''}${sq.sortFields?`&sortFields=${encodeURIComponent(sq.sortFields)}&sortDirections=${encodeURIComponent(sq.sortDirections??'')}`:''}${group}`,{conditions:safeConditions}):apiClient.get<PageResponse<Record<string,unknown>>>(`/document-workbench/${moduleId}/records`,{query:{page:pageParam,pageSize,keyword:keyword||undefined,...sq,...(groupId!=null&&groupValue!=null?{groupId,groupValue}:{})}}))},
     initialPageParam:1,
     getNextPageParam:(last)=>last.page<Math.ceil(last.total/pageSize)?last.page+1:undefined,
     enabled:definition.isSuccess,
@@ -382,7 +383,7 @@ export function DocumentWorkbenchPage({ underlay = false }: { underlay?: boolean
     return fallback?formatFieldValue(active[fallback.key],fallback.dataType,fallback.format):''
   },[active,definition.data])
   const keys=useMemo(()=>(definition.data?.masterPkOrder??[]).reduce<Record<string,string>>((result,column)=>{if(active?.[column]!=null)result[column]=String(active[column]);return result},{}),[active,definition.data?.masterPkOrder])
-  const details=useQuery({queryKey:['workbench',moduleId,'details',keys,detailSort,activeDetailId],queryFn:()=>apiClient.get<DataResponse>(`/document-workbench/${moduleId}/details`,{query:{...keys,tableId:activeDetailId??undefined,sortField:detailSort?.field,sortDirection:detailSort?.direction}}),enabled:Boolean(active&&activeDetailId),placeholderData:keepPreviousData})
+  const details=useQuery({queryKey:['workbench',moduleId,'details',keys,detailSort,activeDetailId],queryFn:()=>expectPage(apiClient.get<PageResponse<Record<string,unknown>>>(`/document-workbench/${moduleId}/details`,{query:{...keys,tableId:activeDetailId??undefined,sortField:detailSort?.field,sortDirection:detailSort?.direction}})),enabled:Boolean(active&&activeDetailId),placeholderData:keepPreviousData})
   // 列宽是操作习惯：写个人层（SYS_USER_COLUMN.F_WIDTH，与"选择列"同一批行），有模块浏览权即可；字段元数据里的宽度是所有人的
   // 默认值，只在字段设置面改，不随拖拽变动。
   // 列宽写回走统一队列（与查询中心共用 `useColumnWidthSaver`；多槽串行，自适应列宽一次入队多列也不会丢）
@@ -520,7 +521,35 @@ export function DocumentWorkbenchPage({ underlay = false }: { underlay?: boolean
     persistColumnOrder(currentMaster,nextDetail,{detailTableId,undo:{master:currentMaster,detail:currentDetail,detailTableId}})
   },[definition.data,master,detail,persistColumnOrder,detailTables.length,activeDetailId])
   if(definition.isPending)return <LoadingState label="正在加载单据定义…"/>
-  if(definition.isError)return <section className="card"><div className="card-body text-center py-5">无法加载模块定义。</div></section>
+  if(definition.isError){
+    if(definition.error instanceof ApiError&&definition.error.status===404){
+      return (
+        <div className="erp-base-page erp-page-fill">
+          <EmptyState
+            title="无法打开该模块"
+            description={`${describeApiError(definition.error, '模块不存在或当前账号无权浏览。')} 如果这是旧标签页或旧链接，该入口可能已迁移，请从左侧菜单重新进入。`}
+            action={<Button variant="secondary" onClick={()=>openTab('/dashboard')}>返回首页</Button>}
+          />
+        </div>
+      )
+    }
+    return <div className="erp-base-page erp-page-fill"><ErrorState message={describeApiError(definition.error, '无法加载模块定义。')} onRetry={()=>void definition.refetch()}/></div>
+  }
+
+  const canAdd=Boolean(definition.data.hasAdd)
+  const hasActiveListFilter=keyword.trim().length>0||safeConditions.length>0||groupValue!=null
+  const clearListFilters=()=>{
+    setKeyword('')
+    setConditions([emptyQueryCondition()])
+    setAppliedConditions([])
+    setColumnFilters({})
+    setSearchParams(current=>{
+      const next=new URLSearchParams(current)
+      next.delete('groupId')
+      next.delete('groupValue')
+      return next
+    },{replace:true})
+  }
 
   const detailSorting:SortingState=detailSort?[{id:detailSort.field,desc:detailSort.direction==='desc'}]:[]
   // 排序/筛选/搜索/换模块 = 整批换数据：列表要回到顶部，否则停在旧偏移上看到的是"另一批数据的中段"
@@ -569,17 +598,17 @@ export function DocumentWorkbenchPage({ underlay = false }: { underlay?: boolean
       await apiClient.put<void>(`/document-workbench/${moduleId}/column-widths`,payload)
       await queryClient.invalidateQueries({queryKey:['workbench',moduleId,'definition']})
     }catch(error){
-      window.alert(error instanceof Error?`保存列宽失败：${error.message}`:'保存列宽失败。')
+      toast.notify({ variant: 'danger', message: describeApiError(error, '保存列宽失败，请稍后重试。') })
     }finally{
       setFitting(false)
     }
   }
-  const handleExport=async(format:'csv'|'xls')=>{if(!definition.data)return;setExporting(true);try{const selectedIds=Object.keys(rowSelection).filter(id=>rowSelection[id]);const exportColumns=master.map(field=>field.key).join(',');const commonQuery={format,columns:exportColumns};const blob=selectedIds.length>0?await apiClient.postFile(`/document-workbench/${moduleId}/export-selected`,{keys:selectedIds.map(id=>{const row=selected[id];return definition.data!.masterPkOrder.map(column=>String(row?.[column]??''))})},{query:{...groupQuery,...commonQuery}}):await apiClient.postFile(`/document-workbench/${moduleId}/export`,{conditions:safeConditions},{query:{keyword:keyword||undefined,...sortQuery(safeSort),...groupQuery,...commonQuery}});const url=URL.createObjectURL(blob);const anchor=document.createElement('a');anchor.href=url;anchor.download=`${definition.data.title}.${format==='xls'?'xls':'csv'}`;document.body.appendChild(anchor);anchor.click();anchor.remove();URL.revokeObjectURL(url)}catch(error){window.alert(error instanceof Error?`导出失败：${error.message}`:'导出失败。')}finally{setExporting(false)}}
+  const handleExport=async(format:'csv'|'xls')=>{if(!definition.data)return;setExporting(true);try{const selectedIds=Object.keys(rowSelection).filter(id=>rowSelection[id]);const exportColumns=master.map(field=>field.key).join(',');const commonQuery={format,columns:exportColumns};const blob=selectedIds.length>0?await apiClient.postFile(`/document-workbench/${moduleId}/export-selected`,{keys:selectedIds.map(id=>{const row=selected[id];return definition.data!.masterPkOrder.map(column=>String(row?.[column]??''))})},{query:{...groupQuery,...commonQuery}}):await apiClient.postFile(`/document-workbench/${moduleId}/export`,{conditions:safeConditions},{query:{keyword:keyword||undefined,...sortQuery(safeSort),...groupQuery,...commonQuery}});const url=URL.createObjectURL(blob);const anchor=document.createElement('a');anchor.href=url;anchor.download=`${definition.data.title}.${format==='xls'?'xls':'csv'}`;document.body.appendChild(anchor);anchor.click();anchor.remove();URL.revokeObjectURL(url)}catch(error){toast.notify({ variant: 'danger', message: describeApiError(error, '导出失败，请稍后重试。') })}finally{setExporting(false)}}
   const exportLabel=Object.keys(rowSelection).filter(id=>rowSelection[id]).length
   const exportDisabled=!definition.data
   const exportText=exportLabel?`导出所选 (${exportLabel})`:'导出当前查询'
   const exportButton=<Button size="sm" icon={<IconFileExport size={16}/>} loading={exporting} disabled={exportDisabled} title={exportText} aria-label={exportText} onClick={()=>void handleExport('csv')}>{exportText}</Button>
-  const recordsError=records.error instanceof ApiError?records.error.body.message:'发生未知错误，请稍后重试。'
+  const recordsError=describeApiError(records.error,'发生未知错误，请稍后重试。')
 
   return <div className={`erp-base-page erp-page-fill erp-workbench-page${detailTables.length>0?'':' erp-workbench-single'}`}>
     <ErpListGrid
@@ -599,7 +628,18 @@ export function DocumentWorkbenchPage({ underlay = false }: { underlay?: boolean
       activeRowId={activeKey??undefined}
       onRowClick={handleRowClick}
       onRowDoubleClick={openViewFromRow}
-      empty={keyword?<EmptyState title="未找到匹配记录" description={`没有找到与“${keyword}”匹配的${definition.data.title}记录，可尝试其它关键词或清除搜索。`}/>:null}
+      empty={hasActiveListFilter
+        ?<EmptyState
+          size="compact"
+          title="未找到匹配记录"
+          description={keyword.trim()?`没有找到与“${keyword.trim()}”匹配的${definition.data.title}记录，可尝试其它关键词或清除筛选。`:'当前筛选条件下没有找到记录，可清除筛选后重试。'}
+          action={<Button size="sm" variant="secondary" onClick={clearListFilters}>清除筛选条件</Button>}
+        />
+        :<EmptyState
+          size="compact"
+          title="暂无数据"
+          description={canAdd?`还没有${definition.data.title}记录，点击工具栏「新增」录入第一条。`:`还没有${definition.data.title}记录。`}
+        />}
       search={<ErpSearchBox value={keyword} onChange={changeKeyword} debounceMs={400} placeholder="搜索单据、供应商或商品" ariaLabel="搜索" />}
       actions={<>
         <ErpCommandBar items={[
@@ -705,22 +745,25 @@ export function DocumentWorkbenchPage({ underlay = false }: { underlay?: boolean
         {active&&masterDescribe?(<div className="small text-truncate" title={masterDescribe}>{masterDescribe}</div>):(<span className="small text-secondary text-nowrap">选择主表行查看明细</span>)}
         {details.isFetching&&<span className="small text-secondary ms-auto text-nowrap">正在加载明细…</span>}
       </ErpDetailTabsHeader>
-      {details.isError?<div className="alert alert-danger d-flex align-items-center justify-content-between m-2 mb-0"><span>明细数据加载失败。</span><Button variant="danger" size="sm" onClick={()=>void details.refetch()}>重新加载</Button></div>:<ErpListGrid
-        plain
-        listId={`workbench-${moduleId}-detail`}
-        columns={detailColumns}
-        rows={active?details.data?.items:[]}
-        sorting={{mode:'server',value:detailSorting,onChange:changeDetailSort}}
-        empty={null}
-        tableProps={{
-          className:'table-sm',
-          fitRef:detailFitRef,
-          persistResize:false,
-          onColumnResize:saveDetailWidth,
-          // 子表列顺序同样是个人列配置：拖列头即改「选择列」里子表字段的上下顺序
-          onColumnsReorder:handleDetailColumnsReorder,
-        }}
-      />}</section>
+      {details.isError?<div className="p-2"><ErrorState size="compact" message={describeApiError(details.error, '明细数据加载失败。')} onRetry={()=>void details.refetch()}/></div>
+        :active&&details.isPending?<LoadingState size="compact" label="正在加载明细…"/>
+        :active&&(details.data?.items.length??0)===0?<EmptyState size="compact" title="该单据暂无明细" description="当前明细表没有记录。"/>
+        :<ErpListGrid
+          plain
+          listId={`workbench-${moduleId}-detail`}
+          columns={detailColumns}
+          rows={active?details.data?.items:[]}
+          sorting={{mode:'server',value:detailSorting,onChange:changeDetailSort}}
+          empty={null}
+          tableProps={{
+            className:'table-sm',
+            fitRef:detailFitRef,
+            persistResize:false,
+            onColumnResize:saveDetailWidth,
+            // 子表列顺序同样是个人列配置：拖列头即改「选择列」里子表字段的上下顺序
+            onColumnsReorder:handleDetailColumnsReorder,
+          }}
+        />}</section>
     </>}
     {columnsOpen&&<ErpColumnSelector
       open

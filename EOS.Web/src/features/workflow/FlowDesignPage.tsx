@@ -10,10 +10,11 @@ import {
   IconUsers,
 } from '@tabler/icons-react'
 import type { ColumnDef } from '../../lib/tanstackTable'
+import { EmptyState } from '../../components/common/AsyncState'
 import { ErpListGrid } from '../../components/common/ErpListGrid'
 import { Button } from '../../components/ui/Button'
+import { useToast } from '../../components/ui/toastContext'
 import { apiClient } from '../../services/api'
-import { ApiError } from '../../types/api'
 import { describeApiError } from '../../lib/errors'
 
 interface FlowSummary {
@@ -304,6 +305,7 @@ function StepCard({
 /** 流程设计器（2101 表单流程设计）：维护各单据模块的审批流程定义。 */
 export function FlowDesignPage() {
   const queryClient = useQueryClient()
+  const toast = useToast()
   const list = useQuery({
     queryKey: ['flow-definitions'],
     queryFn: () => apiClient.get<{ flows: FlowSummary[]; eligible: EligibleModule[] }>('/workflow/definitions'),
@@ -341,13 +343,12 @@ export function FlowDesignPage() {
       })
     },
     onSuccess: async () => {
-      window.alert('流程定义已保存。')
+      toast.notify({ variant: 'success', message: '流程定义已保存。' })
       await queryClient.invalidateQueries({ queryKey: ['flow-definitions'] })
       await queryClient.invalidateQueries({ queryKey: ['flow-definition', selectedModuleId] })
     },
     onError: (cause) => {
-      const body = cause instanceof ApiError ? cause.body : undefined
-      window.alert(body?.message ?? '保存失败，请稍后重试。')
+      toast.notify({ variant: 'danger', message: describeApiError(cause, '保存失败，请稍后重试。') })
     },
   })
 
@@ -357,14 +358,13 @@ export function FlowDesignPage() {
       return apiClient.delete(`/workflow/definitions/${selectedModuleId}`)
     },
     onSuccess: async () => {
-      window.alert('流程定义已删除。')
+      toast.notify({ variant: 'success', message: '流程定义已删除。' })
       setSelectedModuleId(null)
       setForm({ flowName: '', remark: '', steps: [] })
       await queryClient.invalidateQueries({ queryKey: ['flow-definitions'] })
     },
     onError: (cause) => {
-      const body = cause instanceof ApiError ? cause.body : undefined
-      window.alert(body?.message ?? '删除失败，请稍后重试。')
+      toast.notify({ variant: 'danger', message: describeApiError(cause, '删除失败，请稍后重试。') })
     },
   })
 
@@ -453,14 +453,18 @@ export function FlowDesignPage() {
               error={list.isError ? errorMessage : null}
               onRetry={() => void list.refetch()}
               sorting={{ mode: 'client' }}
-              empty={<div className="text-center text-secondary py-4">无具备批核能力的模块</div>}
+              empty={keyword.trim()
+                ? <EmptyState size="compact" title="未找到匹配模块" description={`没有找到与“${keyword.trim()}”匹配的模块。`} />
+                : <EmptyState size="compact" title="无具备批核能力的模块" description="当前没有开启批核能力的模块可配置流程。" />}
               onRowClick={(row) => setSelectedModuleId(Number(row.moduleId))}
             />
           </div>
         </div>
         <div className="card d-flex flex-column flex-grow-1" style={{ minWidth: 0 }}>
           {selectedModuleId == null ? (
-            <div className="d-flex align-items-center justify-content-center text-secondary flex-grow-1">← 从左侧选择模块配置审批流程</div>
+            <div className="d-flex align-items-center justify-content-center flex-grow-1">
+              <EmptyState title="选择模块配置流程" description="从左侧选择一个具备批核能力的模块，开始维护审批步骤。" />
+            </div>
           ) : (
             <>
               <div className="card-header erp-card-toolbar">
@@ -489,7 +493,9 @@ export function FlowDesignPage() {
                   审批步骤按序号升序执行；保存将整体替换当前流程定义。执行条件/审批人条件需与主表字段匹配，保存前会做安全校验。
                 </div>
                 {form.steps.length === 0 ? (
-                  <div className="text-center text-secondary py-4 border rounded">尚未添加审批步骤</div>
+                  <div className="border rounded">
+                    <EmptyState size="compact" title="尚未添加审批步骤" description="点击「添加步骤」开始配置审批链。" />
+                  </div>
                 ) : (
                   form.steps.map((step, index) => (
                     <StepCard

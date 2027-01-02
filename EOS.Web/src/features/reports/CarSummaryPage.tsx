@@ -2,6 +2,7 @@ import { IconRefresh } from '@tabler/icons-react'
 import { useQuery } from '@tanstack/react-query'
 import type { ColumnDef } from '../../lib/tanstackTable'
 import { useMemo, useState } from 'react'
+import { EmptyState } from '../../components/common/AsyncState'
 import { ErpListCard } from '../../components/common/ErpListCard'
 import { ErpListGrid } from '../../components/common/ErpListGrid'
 import { Button } from '../../components/ui/Button'
@@ -77,7 +78,7 @@ export function CarSummaryPage() {
           </div>
         )}
       >
-        {queryKey === 0 ? <div className="text-center text-secondary py-4">设置车牌与月份范围后点击「查询汇总」。</div> : (
+        {queryKey === 0 ? <EmptyState title="设置查询范围" description="设置车牌与月份范围后点击「查询汇总」。" /> : (
           <ErpListGrid
             plain
             listId="car-summary"
@@ -89,7 +90,7 @@ export function CarSummaryPage() {
             fetching={result.isFetching}
             error={result.isError ? errorMessage : null}
             onRetry={runQuery}
-            empty={<div className="text-center text-secondary py-4">该范围内无车辆汇总数据</div>}
+            empty={<EmptyState size="compact" title="该范围内无车辆汇总数据" description="请调整车牌或月份范围后重新查询。" />}
           />
         )}
       </ErpListCard>

@@ -5,7 +5,7 @@ import { useSearchParams } from 'react-router-dom'
 import { ErpCommandBar } from '../../components/common/ErpCommandBar'
 import { useOpenTab } from '../../components/layout/WorkspaceNavContext'
 import { ErpListCard } from '../../components/common/ErpListCard'
-import { ErrorState, LoadingState } from '../../components/common/AsyncState'
+import { EmptyState, ErrorState, LoadingState } from '../../components/common/AsyncState'
 import { ErpListGrid } from '../../components/common/ErpListGrid'
 import { TabbedPanel, type TabbedPanelTab } from '../../components/common/TabbedPanel'
 import { Button } from '../../components/ui/Button'
@@ -446,12 +446,10 @@ export function BusinessFlowPage() {
         rows={linkDetailRows}
         rowKey={(row) => row.id}
         sorting={{ mode: 'client' }}
-        empty={<div className="erp-state"><span className="text-secondary">这两个业务域之间没有关系。</span></div>}
+        empty={<EmptyState size="compact" title="没有关系" description="这两个业务域之间没有关系。" />}
       />
     ) : graph.nodes.length === 0 ? (
-      <div className="erp-state">
-        <span className="text-secondary">这两个业务域之间没有符合当前过滤条件的关系。</span>
-      </div>
+      <EmptyState size="compact" title="没有符合条件的关系" description="这两个业务域之间没有符合当前过滤条件的关系。" />
     ) : (
       // React Flow 要确定高度：这一层由 flex 吃掉面板剩余高度（见 business-flow.css）
       <div className="erp-flow-link-canvas">
@@ -459,13 +457,12 @@ export function BusinessFlowPage() {
       </div>
     )
   ) : graph.nodes.length === 0 ? (
-    <div className="erp-state">
-      <span className="text-secondary">
-        {inDomain
-          ? '该业务域在当前视角下没有可展示的关系。试试打开「跨域引用」或「上游视角」，或关掉「只看登记关系」。'
-          : '库里还没有配置表间关系，因此没有可展示的图。'}
-      </span>
-    </div>
+    <EmptyState
+      title={inDomain ? '没有可展示的关系' : '尚未配置表间关系'}
+      description={inDomain
+        ? '该业务域在当前视角下没有可展示的关系。试试打开「跨域引用」或「上游视角」，或关掉「只看登记关系」。'
+        : '库里还没有配置表间关系，因此没有可展示的图。'}
+    />
   ) : (
     <div className="erp-flow-body">
       <BusinessFlowCanvas

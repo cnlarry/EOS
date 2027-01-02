@@ -2,6 +2,7 @@ import { renderWithProviders } from '../../test/renderWithProviders'
 import { apiClientMock } from '../../test/apiMock'
 import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { ApiError } from '../../types/api'
 import { ReportAdminPage } from './ReportAdminPage'
 import { serializeReportFilter } from './reportFilter'
 
@@ -164,6 +165,17 @@ describe('ReportAdminPage', () => {
     expect(screen.queryByText('只读')).toBeNull()
     expect(screen.getByRole('button', { name: '新增报表' })).toBeEnabled()
     expect(within(rowOf('RPT_A')).getByRole('button', { name: '编辑' })).toBeEnabled()
+  })
+
+  it('删除报表失败时用 Toast 提示原因与报障编号', async () => {
+    apiClientMock.delete.mockRejectedValue(new ApiError(409, { code: 'IN_USE', message: '报表被引用', correlationId: 'corr-9' }))
+    const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(true)
+    renderPage()
+    await loaded()
+    fireEvent.click(within(rowOf('RPT_A')).getByRole('button', { name: '删除' }))
+    expect(await screen.findByText('删除失败')).toBeInTheDocument()
+    expect(screen.getByText('报表被引用（报障编号：corr-9）')).toBeInTheDocument()
+    confirmSpy.mockRestore()
   })
 
   it('点击行内选中该报表并清除其它行（rowClickSingleSelect 单选语义），排序区随之切换', async () => {

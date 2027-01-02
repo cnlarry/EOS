@@ -3,6 +3,7 @@ import { apiClientMock } from '../../test/apiMock'
 import { fireEvent, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { ApiError } from '../../types/api'
 import { LayoutDesignerPage } from './LayoutDesignerPage'
 
 
@@ -98,6 +99,22 @@ describe('LayoutDesignerPage', () => {
       expect.objectContaining({ clientId: null }),
     ))
     await waitFor(() => expect(screen.getByRole('button', { name: '已保存' })).toBeInTheDocument())
+  })
+
+  it('加载版式定义失败时显示错误与重试，不停留在加载态', async () => {
+    apiClientMock.get.mockRejectedValue(new ApiError(500, { code: 'X', message: '版式定义挂了' }))
+    renderPage()
+    expect(await screen.findByText('版式定义挂了')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '重新加载' })).toBeInTheDocument()
+    expect(screen.queryByText('加载版式定义…')).not.toBeInTheDocument()
+  })
+
+  it('保存版式失败时用 Toast 提示原因', async () => {
+    apiClientMock.post.mockRejectedValue(new ApiError(500, { code: 'X', message: '保存接口故障' }))
+    renderPage()
+    await waitFor(() => expect(screen.getByRole('button', { name: '保存' })).toBeInTheDocument())
+    fireEvent.click(screen.getByRole('button', { name: '保存' }))
+    expect(await screen.findByText('保存接口故障')).toBeInTheDocument()
   })
 
   it('预览调用 preview 接口', async () => {

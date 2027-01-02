@@ -11,13 +11,16 @@ import { ErpListGrid } from '../../components/common/ErpListGrid'
 import { ErpQueryBuilder } from '../../components/common/ErpQueryBuilder'
 import { ErpSearchBox } from '../../components/common/ErpSearchBox'
 import { emptyQueryCondition, type QueryCondition } from '../../components/common/queryCondition'
+import { useToast } from '../../components/ui/toastContext'
 import { describeApiError } from '../../lib/errors'
 import { useListSelection } from '../../hooks/useListSelection'
 import { useColumnWidthSaver } from '../../hooks/useColumnWidthSaver'
 import type { ColumnDef, SortingState } from '../../lib/tanstackTable'
 import { apiClient } from '../../services/api'
+import { expectPage } from '../../services/api/paged'
 import { alignClass, formatFieldValue } from '../document-workbench/fieldFormat'
 import { workbenchView } from '../document-workbench/workbenchPath'
+import type { PageResponse } from '../../types/api'
 import {
   pushRecentSearch,
   readRecentSearches,
@@ -29,7 +32,6 @@ import { isBooleanFieldType } from '../../lib/fieldTypes'
 
 interface SearchField { key: string; label: string; dataType: string; physicalDataType?: string | null; width?: number; align?: string | null; headerAlign?: string | null; displayFormat?: string | null }
 interface SearchDefinition { moduleId: number; title: string; table: string; fields: SearchField[]; columns: SearchField[]; pkOrder: string[]; masterPkOrder: string[] }
-interface SearchResult { items: Record<string, unknown>[]; total: number; page: number; pageSize: number }
 /** 统一工作台的列配置（个人 current / 系统 defaults）：查询中心的列顺序与显隐沿用同一份。 */
 interface ColumnSetting { key: string; label: string; isVisible: boolean }
 interface ColumnSettings { master: ColumnSetting[]; detail: ColumnSetting[] }
@@ -61,6 +63,7 @@ function conditionsFromFind(raw: string | null): QueryCondition[] {
 export function SearchCenterPage() {
   const { moduleId = '' } = useParams()
   const openTab = useOpenTab()
+  const toast = useToast()
   const [searchParams, setSearchParams] = useSearchParams()
   const findParam = searchParams.get('find')
   // 模块来源：查询串 `?module=`（页面内切换）优先，其次路径段（兼容 `?find=` 那类直达深链）。
@@ -116,7 +119,7 @@ export function SearchCenterPage() {
 
   const result = useQuery({
     queryKey: ['search-center', activeModule?.moduleId, table, 'query', keyword, effectiveConditions, sort, page, pageSize],
-    queryFn: () => apiClient.post<SearchResult>(
+    queryFn: () => expectPage(apiClient.post<PageResponse<Record<string, unknown>>>(
       `/search-center/${activeModule?.moduleId}/query?page=${page}&pageSize=${pageSize}`,
       {
         table: table === 'detail' ? activeModule?.detailTable : activeModule?.masterTable,
@@ -133,7 +136,7 @@ export function SearchCenterPage() {
         sortFields: sort.length > 0 ? sort.map(item => item.id).join(',') : null,
         sortDirections: sort.length > 0 ? sort.map(item => (item.desc ? 'desc' : 'asc')).join(',') : null,
       },
-    ),
+    )),
     // 选中模块即查一次：这是列表页，进来就该看到数据，而不是"请先点查询"。
     enabled: activeModule != null && definition.isSuccess,
     placeholderData: keepPreviousData,
@@ -302,14 +305,14 @@ export function SearchCenterPage() {
       anchor.remove()
       URL.revokeObjectURL(url)
     } catch (error) {
-      window.alert(error instanceof Error ? `导出失败：${error.message}` : '导出失败。')
+      toast.notify({ variant: 'danger', message: describeApiError(error, '导出失败，请稍后重试。') })
     } finally {
       setExporting(false)
     }
   }
 
   if (modules.isPending) return <LoadingState label="正在加载查询中心…" />
-  if (modules.isError) return <ErrorState message="查询中心加载失败。" onRetry={() => void modules.refetch()} />
+  if (modules.isError) return <ErrorState message={describeApiError(modules.error, '查询中心加载失败。')} onRetry={() => void modules.refetch()} />
 
   const tables = activeModule
     ? [
@@ -374,7 +377,7 @@ export function SearchCenterPage() {
         loading={activeModule != null && (definition.isPending || (definition.isSuccess && result.isPending))}
         loadingLabel="正在查询…"
         fetching={result.isFetching}
-        error={result.isError ? describeApiError(result.error, '查询失败。') : definition.isError ? '检索定义加载失败。' : null}
+        error={result.isError ? describeApiError(result.error, '查询失败。') : definition.isError ? describeApiError(definition.error, '检索定义加载失败。') : null}
         onRetry={() => { void result.refetch(); if (definition.isError) void definition.refetch() }}
         onRowDoubleClick={canOpenRecord ? openRecord : undefined}
         empty={!activeModule

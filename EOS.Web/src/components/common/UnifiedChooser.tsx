@@ -4,6 +4,7 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNod
 import { formatFieldValue } from '../../features/document-workbench/fieldFormat'
 import { Button } from '../ui/Button'
 import { Modal } from '../ui/Modal'
+import { EmptyState } from './AsyncState'
 import { ErpColumnSelector } from './ErpColumnSelector'
 import { ErpListGrid } from './ErpListGrid'
 import { ErpQueryBuilder } from './ErpQueryBuilder'
@@ -441,7 +442,7 @@ export function UnifiedChooser<T extends UnifiedChooserRow = UnifiedChooserRow>(
           loadingLabel="正在加载…"
           error={error}
           onRetry={retry}
-          empty={<div className="text-secondary py-4 text-center">{emptyText}</div>}
+          empty={<EmptyState size="compact" title={emptyText} description="" />}
           selection={{ value: selected, onChange: commitSelection }}
           onRowClick={row => toggleRowSelection(rowIdFor(row))}
           onRowDoubleClick={row => {

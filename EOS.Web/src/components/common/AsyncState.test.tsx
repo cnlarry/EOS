@@ -18,6 +18,13 @@ describe('AsyncState', () => {
     expect(screen.getByText('描述')).toBeInTheDocument()
   })
 
+  it('EmptyState 支持隐藏描述并提供操作入口', () => {
+    render(<EmptyState title="空" description="" action={<button type="button">清除筛选</button>} />)
+    expect(screen.getByText('空')).toBeInTheDocument()
+    expect(screen.queryByText('当前条件下没有找到记录。')).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '清除筛选' })).toBeInTheDocument()
+  })
+
   it('ErrorState 渲染消息并触发重试', () => {
     const onRetry = vi.fn()
     render(<ErrorState message="出错了" onRetry={onRetry} />)

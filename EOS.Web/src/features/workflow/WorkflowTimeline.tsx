@@ -8,6 +8,8 @@ const WORKFLOW_STATE_LABEL: Record<string, string> = {
   '': '待批',
 }
 
+import { EmptyState } from '../../components/common/AsyncState'
+
 export interface WorkflowTimelineRow {
   step: string | null
   stepDesc: string | null
@@ -25,7 +27,7 @@ export interface WorkflowTimelineRow {
  * （step badge + 审批人 + 状态徽标 + 意见 + 时间），统一到本组件。
  */
 export function WorkflowTimeline({ rows, emptyText = '暂无记录' }: { rows: WorkflowTimelineRow[]; emptyText?: string }) {
-  if (rows.length === 0) return <div className="text-center text-secondary py-4">{emptyText}</div>
+  if (rows.length === 0) return <EmptyState size="compact" title={emptyText} description="" />
   return (
     <ul className="list-unstyled mb-0">
       {rows.map((row, index) => {
