@@ -53,6 +53,18 @@ describe('WORKSPACE_ROUTES', () => {
     }
   })
 
+  it('旧 1204 统一工作台地址重定向到产品 BOM 定制页', () => {
+    const list = matchRoutes(WORKSPACE_ROUTES, '/workbench/1204')
+    expect(list?.at(-1)?.route.path).toBe('workbench/1204')
+    expect((list?.at(-1)?.route.element as { props?: { to?: string } })?.props?.to).toBe('/bom/product')
+
+    const view = matchRoutes(WORKSPACE_ROUTES, '/workbench/1204/view/BOM-1/01')
+    expect(view?.at(-1)?.route.path).toBe('workbench/1204/view/:proNo/:edition')
+
+    const edit = matchRoutes(WORKSPACE_ROUTES, '/workbench/1204/edit/BOM-1/01')
+    expect(edit?.at(-1)?.route.path).toBe('workbench/1204/edit/:proNo/:edition')
+  })
+
   it('未定义地址落到末位兜底路由（渲染 404 面板，不是空白面板）', () => {
     const matched = matchRoutes(WORKSPACE_ROUTES, '/不存在的页面')
     expect(matched).not.toBeNull()

@@ -1,6 +1,6 @@
 import { lazy, useEffect } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
+import { Navigate, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { LoadingState, EmptyState } from '../components/common/AsyncState'
 import { ReportAdminPage } from '../features/admin/ReportAdminPage'
 import { ReportViewerPage } from '../features/reports/ReportViewerPage'
@@ -46,6 +46,12 @@ export function UnknownRoutePage() {
 export function WorkbenchRoute() {
   const { moduleId = '' } = useParams()
   return <DocumentWorkbenchPage key={moduleId} />
+}
+
+/** 旧 `/workbench/1204/view|edit/...` 地址转到产品 BOM 定制页对应视图。 */
+export function LegacyBomRecordRoute({ action }: { action: 'tree' | 'edit' }) {
+  const { proNo = '', edition = '' } = useParams()
+  return <Navigate to={`/bom/product/${encodeURIComponent(proNo)}/${encodeURIComponent(edition)}/${action}`} replace />
 }
 
 /** 数据表切换（tableId 变化）时同样重置字段维护页的搜索/分页状态 */

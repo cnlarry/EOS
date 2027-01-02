@@ -29,7 +29,7 @@ interface Definition {
 }
 
 interface DataResponse {
-  rows: Record<string, unknown>[]
+  items: Record<string, unknown>[]
   total: number
   /** 当前页号：滚动加载靠它判断还有没有下一页。 */
   page: number
@@ -76,7 +76,7 @@ export function BomProductListPage() {
     getNextPageParam: last => (last.page < Math.ceil(last.total / PAGE_SIZE) ? last.page + 1 : undefined),
     placeholderData: keepPreviousData,
   })
-  const rows = useMemo(() => records.data?.pages.flatMap(page => page.rows ?? []) ?? [], [records.data])
+  const rows = useMemo(() => records.data?.pages.flatMap(page => page.items ?? []) ?? [], [records.data])
 
   const pkOrder = useMemo(
     () => (definition.data?.masterPkOrder?.length ? definition.data.masterPkOrder : FALLBACK_PK),
@@ -143,7 +143,7 @@ export function BomProductListPage() {
     try {
       const result = await createBomVersion(cellText(row, 'PRO_NO'), cellText(row, 'EDITION'))
       toast.notify({ message: `已新建版次 ${result.edition}`, variant: 'success' })
-      navigate(`/bom/product/${encodeURIComponent(result.proNo)}/${encodeURIComponent(result.edition)}`)
+      navigate(`/bom/product/${encodeURIComponent(result.proNo)}/${encodeURIComponent(result.edition)}/tree`)
     } catch (error) {
       toast.notify({ message: describeApiError(error, '操作失败。'), variant: 'danger' })
     } finally {

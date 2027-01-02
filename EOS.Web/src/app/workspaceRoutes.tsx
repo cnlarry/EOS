@@ -52,7 +52,7 @@ import {
   BomTreePage,
   BomWhereUsedPage,
 } from './lazyRoutes'
-import { FieldAdminRoute, FormEditorRoute, ReportAdminRoute, ReportIdentityRoute, ReportViewerRoute, UnknownRoutePage, WorkbenchRoute } from './routeElements'
+import { FieldAdminRoute, FormEditorRoute, LegacyBomRecordRoute, ReportAdminRoute, ReportIdentityRoute, ReportViewerRoute, UnknownRoutePage, WorkbenchRoute } from './routeElements'
 import { AssistantPage } from '../features/assistant/AssistantPage'
 import { MyUsagePage } from '../features/assistant/MyUsagePage'
 import { SessionAdminPage } from '../features/assistant/SessionAdminPage'
@@ -122,8 +122,7 @@ export const WORKSPACE_ROUTES: RouteObject[] = [
   ] },
   { path: 'admin/report-setup', element: withSuspense(<ReportAdminRoute />) },
   // 产品 BOM（模块 1204）：定制承载面（ADR-039 D1/D10）。
-  // 三个视图共用 1204 的读权限；单层维护仍走 `/workbench/1204/view/...`，
-  // 复用统一表单与写入管线——权限、审计、效果链都不在这里重写。
+  // 三个视图共用 1204 的读权限；单层维护的写路径仍复用工作台管线，界面由定制页承担。
   // 路径用静态段而不是 query：深链可分享、前进后退语义一致、`RequirePermission` 可按路径配。
   { element: <RequirePermission permission={moduleReadPermission(1204)} />, children: [
     { path: 'bom/product', element: withSuspense(<BomProductListPage />) },
@@ -136,6 +135,13 @@ export const WORKSPACE_ROUTES: RouteObject[] = [
     { path: 'bom/product/:proNo/:edition/edit', element: withSuspense(<BomProductEditorPage />) },
     { path: 'bom/product/:proNo/:edition/compare/:otherEdition', element: withSuspense(<BomComparePage />) },
   ] },
+  // 1204 在 2026-10-18 之前是统一工作台模块；旧书签与浏览器持久化的标签仍可能指向
+  // `/workbench/1204`，不重定向会直接渲染过时的通用列表/表单（ADR-039 D1）。
+  { path: 'workbench/1204', element: <Navigate to="/bom/product" replace /> },
+  { path: 'workbench/1204/new', element: <Navigate to="/bom/product/new" replace /> },
+  { path: 'workbench/1204/copy', element: <Navigate to="/bom/product/new" replace /> },
+  { path: 'workbench/1204/view/:proNo/:edition', element: <LegacyBomRecordRoute action="tree" /> },
+  { path: 'workbench/1204/edit/:proNo/:edition', element: <LegacyBomRecordRoute action="edit" /> },
   { path: 'workbench/:moduleId', element: withSuspense(<WorkbenchRoute />) },
   { path: 'workbench/:moduleId/new', element: withSuspense(<FormEditorRoute />) },
   { path: 'workbench/:moduleId/edit/*', element: withSuspense(<FormEditorRoute />) },
