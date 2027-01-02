@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using EOS.API.Data;
 using Xunit;
 
@@ -43,27 +44,65 @@ public class ModuleRouteValidatorTests
     }
 
     /// <summary>
-    /// 定制页的路由必须同时满足两件事：① 后端把它当"精确路径"原样下发（否则菜单会退化成
-    /// `/fallback/modules/{id}` 兜底页——这是实测踩到的：新增定制页只登记了模块与前端路由、
-    /// 漏登记后端的 `ExactRoutes`，菜单点进去是回落页）；② 前端的 `workspaceRoutes.tsx`
-    /// 里确有同名路由。两边任一缺失都会表现为"菜单点不开"，而编译与单测都不会报。
+    /// 定制页的全部承载路径都必须能被前端 `workspaceRoutes.tsx` 匹配到：后端白名单与前端路由表
+    /// 任一漏登记都会表现为"菜单点不开"（退回占位页或 404），而编译与单测都不会报。
+    /// 参数化承载页（/workbench、/reports）同时校验其带模块号的样例路径。
     /// </summary>
-    [Theory]
-    [InlineData("/admin/logs", 2313)]
-    [InlineData("/admin/field-audit", 2303)]
-    [InlineData("/admin/depot-stock-policy", 110310)]
-    [InlineData("/admin/business-flow", 2314)]
-    [InlineData("/jobs/mrp-recalc", 230901)]
-    [InlineData("/jobs/card-batch", 180218)]
-    [InlineData("/jobs/attendance-simulate", 180654)]
-    [InlineData("/jobs/attendance-extract", 180659)]
-    [InlineData("/jobs/attendance-adjust-wage", 180505)]
-    public void 定制页路由_后端精确路径与前端路由表一致(string url, int moduleId)
+    [Fact]
+    public void 全部承载页路径_前端路由表可匹配()
     {
-        Assert.Equal(url, ModuleRouteValidator.Resolve(url, moduleId));
+        var frontendSource = ReadWorkspaceRoutesSource();
+        var frontendPatterns = Regex.Matches(frontendSource, @"path:\s*'([^']+)'")
+            .Select(match => match.Groups[1].Value)
+            .Where(path => path != "*")
+            .ToList();
+
+        foreach (var route in ModuleRouteValidator.ExactRoutes)
+        {
+            Assert.Equal(route, ModuleRouteValidator.Resolve(route, 1));
+            Assert.Contains(frontendPatterns, pattern => RouteMatches(pattern, route));
+        }
+        foreach (var basePath in ModuleRouteValidator.ParameterizedBases)
+        {
+            var sample = basePath.TrimEnd('/') + "/1";
+            Assert.Contains(frontendPatterns, pattern => RouteMatches(pattern, sample));
+        }
+    }
+
+    private static string ReadWorkspaceRoutesSource()
+    {
         var frontendRoute = Path.Combine(FindRepoRoot(), "EOS.Web", "src", "app", "workspaceRoutes.tsx");
         Assert.True(File.Exists(frontendRoute), $"找不到前端路由表：{frontendRoute}");
-        Assert.Contains($"path: '{url.TrimStart('/')}'", File.ReadAllText(frontendRoute), StringComparison.Ordinal);
+        return File.ReadAllText(frontendRoute);
+    }
+
+    /// <summary>按 React Router 的静态/动态段语义，判断前端路由 pattern 能否匹配给定静态路径。</summary>
+    private static bool RouteMatches(string pattern, string path)
+    {
+        var patternSegments = pattern.Trim('/').Split('/', StringSplitOptions.RemoveEmptyEntries);
+        var pathSegments = path.Trim('/').Split('/', StringSplitOptions.RemoveEmptyEntries);
+        var pathIndex = 0;
+        foreach (var segment in patternSegments)
+        {
+            if (segment == "*") return true;
+            if (segment.StartsWith(':'))
+            {
+                if (pathIndex >= pathSegments.Length)
+                {
+                    if (segment.EndsWith('?')) continue;
+                    return false;
+                }
+                pathIndex++;
+                continue;
+            }
+            if (pathIndex >= pathSegments.Length
+                || !segment.Equals(pathSegments[pathIndex], StringComparison.OrdinalIgnoreCase))
+            {
+                return false;
+            }
+            pathIndex++;
+        }
+        return pathIndex == pathSegments.Length;
     }
 
     /// <summary>仓库根优先取构建期注入的 <c>RepoRoot</c> 元数据（与运行输出目录无关），失败再向上找。</summary>

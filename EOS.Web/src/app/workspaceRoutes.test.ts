@@ -1,6 +1,12 @@
+import { readFileSync } from 'node:fs'
+import { dirname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { matchRoutes } from 'react-router-dom'
 import { describe, expect, it } from 'vitest'
+import { PAGE_META } from './routeMeta'
 import { WORKSPACE_ROUTES } from './workspaceRoutes'
+
+const appDirectory = dirname(fileURLToPath(import.meta.url))
 
 describe('WORKSPACE_ROUTES', () => {
   it('工作区各地址都能匹配到路由', () => {
@@ -50,6 +56,36 @@ describe('WORKSPACE_ROUTES', () => {
     ]
     for (const path of paths) {
       expect(matchRoutes(WORKSPACE_ROUTES, path), `${path} 未匹配到路由`).not.toBeNull()
+    }
+  })
+
+  it('PAGE_META 的每个静态路径都命中实际路由，而不是落到兜底页', () => {
+    for (const path of Object.keys(PAGE_META)) {
+      const matched = matchRoutes(WORKSPACE_ROUTES, path)
+      expect(matched, `${path} 未匹配到路由`).not.toBeNull()
+      expect(matched?.at(-1)?.route.path, `${path} 落到了兜底路由`).not.toBe('*')
+    }
+  })
+
+  it('lazyRoutes 的导出都被工作区路由引用，且路由表只引用真实导出', () => {
+    const lazySource = readFileSync(join(appDirectory, 'lazyRoutes.tsx'), 'utf8')
+    const workspaceSource = readFileSync(join(appDirectory, 'workspaceRoutes.tsx'), 'utf8')
+    const routerSource = readFileSync(join(appDirectory, 'router.tsx'), 'utf8')
+    const exported = [...lazySource.matchAll(/export const (\w+) = lazy/g)].map((match) => match[1])
+    expect(exported.length).toBeGreaterThan(0)
+    for (const name of exported) {
+      const usedInWorkspace = new RegExp(`\\b${name}\\b`).test(workspaceSource)
+      const usedInRouter = new RegExp(`\\b${name}\\b`).test(routerSource)
+      expect(usedInWorkspace || usedInRouter, `${name} 已从 lazyRoutes 导出但未被路由引用`).toBe(true)
+    }
+    const importedBlock = workspaceSource.match(/import\s*\{([^}]*)\}\s*from\s*'\.\/lazyRoutes'/)
+    expect(importedBlock).not.toBeNull()
+    const imported = (importedBlock?.[1] ?? '')
+      .split(',')
+      .map((name) => name.trim())
+      .filter(Boolean)
+    for (const name of imported) {
+      expect(exported, `${name} 从 lazyRoutes 导入但未实际导出`).toContain(name)
     }
   })
 
