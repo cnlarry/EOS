@@ -424,7 +424,7 @@ function Get-EosRowsetSnapshot {
                     -Body @{ values = @{}; valuesTo = @{} } -Session $Session -ApiUrl $ApiUrl
                 $queryStatus = $query.Status
                 if ($query.Status -eq 200 -and $query.Content) {
-                    $rows = @($query.Content.rows)
+                    $rows = @($query.Content.items)
                     $rowCount = $rows.Count
                     $total = [int]$query.Content.total
                     $hash = Get-EosRowsetSignature -Columns $columns -Rows $rows
