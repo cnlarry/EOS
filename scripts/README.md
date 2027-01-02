@@ -16,7 +16,7 @@
 | 按决策反查（哪篇 ADR 管这件事、它现在是草案还是已收口、跟哪些 ADR 相关） | 打开 [`docs/guide/_index/adrs.md`](../docs/guide/_index/adrs.md)，或 `pwsh scripts/gen-adr-index.ps1 -Json` |
 | 校验这三张索引是否健康（CI 跑这三条） | `pwsh scripts/script-inventory.ps1 -Check`、`pwsh scripts/gen-code-map.ps1 -Check`、`pwsh scripts/gen-adr-index.ps1 -Check` |
 
-聚合入口另有两条：`regression.ps1`（本地全量回归：单测 + 前端 + E2E + UI 冒烟，需服务与库在线）、
+聚合入口另有两条：`regression.ps1`（本地全量回归：单测 + 质量门禁 + 前端 + E2E + UI 冒烟，需服务与库在线）、
 `release.ps1`（发布：跑门禁 → 版本一致性 → CHANGELOG → 清单）。长驻服务的启动与停止由人操作
 （`dev-services.ps1` 是给人的工具，不是给 Agent 的）。
 

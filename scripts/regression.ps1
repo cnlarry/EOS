@@ -1,20 +1,23 @@
 #Requires -Version 7.0
 <#
 .SYNOPSIS
-EOS 一键回归护栏：单测 + 前端 lint/build/test + E2E 四链 + UI 冒烟。
+EOS 一键回归护栏：单测 + 质量门禁 + 前端 lint/build/test + E2E 四链 + UI 冒烟。
 .DESCRIPTION
 作为阶段护栏：任何阶段收尾必须全绿，不以"与本阶段无关"为由跳过某一子项。
 输出统一 JSON/Markdown 摘要到 logs/goal/regression/，任一子项失败即非零退出。
-依赖：EOS.API 运行于 ApiUrl、EOS.Web dev server 运行于 WebUrl（-StartServices 可自动拉起 API）。
+依赖：EOS.API 运行于 ApiUrl、EOS.Web dev server 运行于 WebUrl（-StartServices 可自动拉起 API）；
+质量门禁中的连库脚本需要 MSSQL_ERP_CONN / 本机 SQL Server 可用。
 .EXAMPLE
 .\scripts\regression.ps1
 .\scripts\regression.ps1 -SkipE2E -SkipUi
+.\scripts\regression.ps1 -SkipGates
 .\scripts\regression.ps1 -StartServices
 #>
 param(
     [string]$ApiUrl = 'http://localhost:5261',
     [string]$WebUrl = 'http://localhost:5173',
     [switch]$SkipUnit,
+    [switch]$SkipGates,
     [switch]$SkipFrontend,
     [switch]$SkipE2E,
     [switch]$SkipUi,
@@ -120,6 +123,32 @@ if (-not $SkipUnit) {
         # 早先写的是 Category!=Live——那个 trait 不存在，等于把 Tool 也跑了进来。
         dotnet test (Join-Path $root 'EOS.API.Tests\EOS.API.Tests.csproj') --nologo -v minimal --filter 'Category!=Tool' --artifacts-path $artifacts
     })
+}
+
+# ---- 1b. 质量门禁（静态 + 连库 + API 在线）----
+if (-not $SkipGates) {
+    $gates = @(
+        @{ Key = 'di';          Name = 'DI 注册';       Script = 'scripts/check-di-registrations.ps1';      NeedsApi = $false },
+        @{ Key = 'mig-number';  Name = '迁移编号';      Script = 'scripts/check-migration-numbers.ps1';     NeedsApi = $false },
+        @{ Key = 'mig-journal'; Name = '迁移台账';      Script = 'scripts/check-migration-journal.ps1';     NeedsApi = $false },
+        @{ Key = 'lifecycle';   Name = '生命周期列';    Script = 'scripts/check-lifecycle-columns.ps1';     NeedsApi = $false },
+        @{ Key = 'field-label'; Name = '字段标签';      Script = 'scripts/check-field-labels.ps1';          NeedsApi = $false },
+        @{ Key = 'required';    Name = '必填口径';      Script = 'scripts/check-required-columns.ps1';      NeedsApi = $false },
+        @{ Key = 'form-layout'; Name = '表单版式';      Script = 'scripts/check-form-layout.ps1';           NeedsApi = $false },
+        @{ Key = 'node-kind';   Name = '模块节点形态';  Script = 'scripts/check-module-node-kind.ps1';      NeedsApi = $false },
+        @{ Key = 'filter-col';  Name = '模块过滤列';    Script = 'scripts/check-module-filter-columns.ps1'; NeedsApi = $false },
+        @{ Key = 'snapshot';    Name = '定义快照新鲜度'; Script = 'scripts/check-snapshot-staleness.ps1';    NeedsApi = $true }
+    )
+    foreach ($gate in $gates) {
+        if ($gate.NeedsApi -and -not $apiOk) {
+            Write-Host "[跳过] 质量门禁 $($gate.Name)：EOS.API 未运行" -ForegroundColor Yellow
+            continue
+        }
+        $gateLog = Join-Path $OutDir ("step-gate-" + $gate.Key + ".log")
+        [void](Invoke-NativeStep -Name ("质量门禁 · " + $gate.Name) -StepLog $gateLog -Body {
+            & pwsh -NoProfile -File (Join-Path $root $gate.Script)
+        })
+    }
 }
 
 # ---- 2. 前端 lint / build / test ----
