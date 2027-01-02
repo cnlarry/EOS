@@ -744,7 +744,8 @@ public sealed class MenuAdminRepository(
                 // 按钮授权行按模块清理：模块没了，它的按钮名单也不能留在库里（与模块/报表权限同处清理）。
                 "DELETE FROM dbo.MODULE_DETAIL_TABLES WHERE M_IDX=@Id;"
                 + " DELETE FROM dbo.SYS_USER_MODULE_PERMISSION WHERE M_IDX=@Id; DELETE FROM dbo.SYS_GROUP_MODULE_PERMISSION WHERE M_IDX=@Id;"
-                + " DELETE FROM dbo.SYS_USER_BUTTON_PERMISSION WHERE M_IDX=@Id; DELETE FROM dbo.SYS_GROUP_BUTTON_PERMISSION WHERE M_IDX=@Id;",
+                + " DELETE FROM dbo.SYS_USER_BUTTON_PERMISSION WHERE M_IDX=@Id; DELETE FROM dbo.SYS_GROUP_BUTTON_PERMISSION WHERE M_IDX=@Id;"
+                + " DELETE FROM dbo.WORKBENCH_MODULE_DIRTY WHERE M_IDX=@Id; DELETE FROM dbo.WORKBENCH_DEFINITION_SNAPSHOT WHERE M_IDX=@Id;",
                 connection, transaction))
             {
                 rights.Parameters.Add("@Id", SqlDbType.Int).Value = id;

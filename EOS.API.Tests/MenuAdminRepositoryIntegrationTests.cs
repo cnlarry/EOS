@@ -314,7 +314,9 @@ public sealed class MenuAdminRepositoryIntegrationTests : IDisposable
             // 清理临时根（Dispose 不再重复删除）
             _createdIds.RemoveAll(id => id == a || id == b || id == c);
             await using var delete = new SqlCommand(
-                $"DELETE FROM dbo.MODULES WHERE M_IDX IN ({a},{b},{c});", connection, transaction);
+                $"DELETE FROM dbo.WORKBENCH_MODULE_DIRTY WHERE M_IDX IN ({a},{b},{c});"
+                + $" DELETE FROM dbo.WORKBENCH_DEFINITION_SNAPSHOT WHERE M_IDX IN ({a},{b},{c});"
+                + $" DELETE FROM dbo.MODULES WHERE M_IDX IN ({a},{b},{c});", connection, transaction);
             await delete.ExecuteNonQueryAsync();
             await transaction.CommitAsync();
         }
@@ -457,10 +459,13 @@ public sealed class MenuAdminRepositoryIntegrationTests : IDisposable
         await using (var seed = new SqlConnection(ConnectionString.Value))
         {
             await seed.OpenAsync();
-            await using var command = new SqlCommand(
-                "INSERT INTO dbo.SYS_USER_MODULE_PERMISSION (USER_ID, M_IDX) VALUES ('MENU_IT', @Id);", seed);
-            command.Parameters.Add("@Id", SqlDbType.Int).Value = id;
-            await command.ExecuteNonQueryAsync();
+            await using (var command = new SqlCommand(
+                "INSERT INTO dbo.SYS_USER_MODULE_PERMISSION (USER_ID, M_IDX) VALUES ('MENU_IT', @Id);"
+                + " INSERT INTO dbo.WORKBENCH_MODULE_DIRTY (M_IDX, DIRTY_TAG, MODIFIED_BY, MODIFIED_TIME) VALUES (@Id, 1, 'MENU_IT', SYSDATETIME());", seed))
+            {
+                command.Parameters.Add("@Id", SqlDbType.Int).Value = id;
+                await command.ExecuteNonQueryAsync();
+            }
         }
 
         try
@@ -478,6 +483,10 @@ public sealed class MenuAdminRepositoryIntegrationTests : IDisposable
                 "SELECT COUNT(*) FROM dbo.SYS_USER_MODULE_PERMISSION WHERE USER_ID='MENU_IT' AND M_IDX=@Id;", check);
             rightCommand.Parameters.Add("@Id", SqlDbType.Int).Value = id;
             Assert.Equal(0, (int)(await rightCommand.ExecuteScalarAsync() ?? 0));
+            await using var dirtyCommand = new SqlCommand(
+                "SELECT COUNT(*) FROM dbo.WORKBENCH_MODULE_DIRTY WHERE M_IDX=@Id;", check);
+            dirtyCommand.Parameters.Add("@Id", SqlDbType.Int).Value = id;
+            Assert.Equal(0, (int)(await dirtyCommand.ExecuteScalarAsync() ?? 0));
         }
         finally
         {
@@ -485,7 +494,9 @@ public sealed class MenuAdminRepositoryIntegrationTests : IDisposable
             await using var cleanup = new SqlConnection(ConnectionString.Value);
             await cleanup.OpenAsync();
             await using var command = new SqlCommand(
-                "DELETE FROM dbo.SYS_USER_MODULE_PERMISSION WHERE USER_ID='MENU_IT'; DELETE FROM dbo.MODULES WHERE M_IDX=@Id;", cleanup);
+                "DELETE FROM dbo.SYS_USER_MODULE_PERMISSION WHERE USER_ID='MENU_IT';"
+                + " DELETE FROM dbo.WORKBENCH_MODULE_DIRTY WHERE M_IDX=@Id; DELETE FROM dbo.WORKBENCH_DEFINITION_SNAPSHOT WHERE M_IDX=@Id;"
+                + " DELETE FROM dbo.MODULES WHERE M_IDX=@Id;", cleanup);
             command.Parameters.Add("@Id", SqlDbType.Int).Value = id;
             await command.ExecuteNonQueryAsync();
         }
@@ -589,6 +600,8 @@ public sealed class MenuAdminRepositoryIntegrationTests : IDisposable
             var ids = string.Join(",", _createdIds);
             command.CommandText =
                 $"DELETE FROM dbo.MODULE_DETAIL_TABLES WHERE M_IDX IN ({ids});"
+                + $" DELETE FROM dbo.WORKBENCH_MODULE_DIRTY WHERE M_IDX IN ({ids});"
+                + $" DELETE FROM dbo.WORKBENCH_DEFINITION_SNAPSHOT WHERE M_IDX IN ({ids});"
                 + $" DELETE FROM dbo.MODULES WHERE M_IDX IN ({ids});";
             command.ExecuteNonQuery();
         }

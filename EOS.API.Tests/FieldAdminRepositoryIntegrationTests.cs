@@ -23,6 +23,7 @@ public sealed class FieldAdminRepositoryIntegrationTests : IDisposable
     private readonly List<(string Table, string Field)> _createdFields = [];
     private readonly List<string> _createdTables = [];
     private readonly List<string> _createdPhysicalTables = [];
+    private readonly HashSet<int> _dirtyBefore = [];
 
     public FieldAdminRepositoryIntegrationTests()
     {
@@ -32,6 +33,14 @@ public sealed class FieldAdminRepositoryIntegrationTests : IDisposable
                 ["ConnectionStrings:ErpDatabase"] = ConnectionString.Value,
             })
             .Build();
+        if (ConnectionString.Value is not null)
+        {
+            using var connection = new SqlConnection(ConnectionString.Value);
+            connection.Open();
+            using var command = new SqlCommand("SELECT M_IDX FROM dbo.WORKBENCH_MODULE_DIRTY WITH (NOLOCK);", connection);
+            using var reader = command.ExecuteReader();
+            while (reader.Read()) _dirtyBefore.Add(reader.GetInt32(0));
+        }
         _repository = new FieldAdminRepository(new DbConnectionFactory(config), new WorkbenchDirtyMarker(new DbConnectionFactory(config)),
             new WorkbenchAuditWriter(new DbConnectionFactory(config), new Microsoft.AspNetCore.Http.HttpContextAccessor(),
                 new WorkbenchDefinitionProvider(new DbConnectionFactory(config), NullLogger<WorkbenchDefinitionProvider>.Instance),
@@ -601,6 +610,7 @@ public sealed class FieldAdminRepositoryIntegrationTests : IDisposable
             CleanupCreatedFieldsAsync().GetAwaiter().GetResult();
             CleanupCreatedTablesAsync().GetAwaiter().GetResult();
             CleanupPhysicalTablesAsync().GetAwaiter().GetResult();
+            CleanupCompanyDirtyMarkersAsync().GetAwaiter().GetResult();
         }
         catch
         {
@@ -701,6 +711,32 @@ public sealed class FieldAdminRepositoryIntegrationTests : IDisposable
             await delete.ExecuteNonQueryAsync();
         }
         _createdTables.Clear();
+    }
+
+    private async Task CleanupCompanyDirtyMarkersAsync()
+    {
+        await using var connection = new SqlConnection(ConnectionString.Value);
+        await connection.OpenAsync();
+        await using var query = new SqlCommand(
+            """
+            SELECT m.M_IDX
+            FROM dbo.MODULES m
+            WHERE LTRIM(RTRIM(ISNULL(m.MASTER_TABLE,''))) = N'COMPANY'
+               OR EXISTS (SELECT 1 FROM dbo.MODULE_DETAIL_TABLES d
+                          WHERE d.M_IDX = m.M_IDX AND LTRIM(RTRIM(ISNULL(d.T_ID,''))) = N'COMPANY');
+            """, connection);
+        var touched = new List<int>();
+        await using (var reader = await query.ExecuteReaderAsync())
+        {
+            while (await reader.ReadAsync()) touched.Add(reader.GetInt32(0));
+        }
+        foreach (var moduleId in touched.Where(id => !_dirtyBefore.Contains(id)))
+        {
+            await using var delete = new SqlCommand(
+                "DELETE FROM dbo.WORKBENCH_MODULE_DIRTY WHERE M_IDX=@Id AND MODIFIED_BY='IT';", connection);
+            delete.Parameters.Add("@Id", SqlDbType.Int).Value = moduleId;
+            await delete.ExecuteNonQueryAsync();
+        }
     }
 
     private static string? ResolveConnectionString()
