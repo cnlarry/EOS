@@ -18,14 +18,14 @@ public sealed class AssistantEmbeddingResolverTests
 {
     private static AssistantProviderRow Provider(
         string code = "dashscope",
-        string? apiKeyEnvVar = "EOS_ASSISTANT_KEY_DASHSCOPE",
+        bool apiKeyRequired = true,
         int timeoutSeconds = 300,
         string displayName = "阿里云百炼（通义千问）") => new(
             ProviderId: 1,
             Code: code,
             DisplayName: displayName,
             BaseUrl: "https://dashscope.aliyuncs.com/compatible-mode/v1",
-            ApiKeyEnvVar: apiKeyEnvVar,
+            ApiKeyRequired: apiKeyRequired,
             TimeoutSeconds: timeoutSeconds,
             Enabled: true,
             SortIdx: 0,
@@ -122,28 +122,41 @@ public sealed class AssistantEmbeddingResolverTests
     }
 
     [Fact]
-    public void Missing_Key_Names_The_Environment_Variable()
+    public void Missing_Key_Points_At_The_Model_Admin_Page()
     {
         var error = Assert.Throws<EmbeddingNotConfiguredException>(() =>
             AssistantEmbeddingResolver.Compose(Active(), apiKey: null));
 
-        // 变量名必须在话里：不然管理员只能去猜是哪一个环境变量没生效
-        Assert.Contains("EOS_ASSISTANT_KEY_DASHSCOPE", error.Message, StringComparison.Ordinal);
+        // 去哪儿补必须说清：密钥在「模型与用量」的供应商上录入（加密保存、只写不读）
+        Assert.Contains("模型与用量", error.Message, StringComparison.Ordinal);
         Assert.Contains("密钥", error.Message, StringComparison.Ordinal);
+        Assert.Contains("加密", error.Message, StringComparison.Ordinal);
     }
 
     [Fact]
-    public void Provider_Without_Key_Variable_Is_Treated_As_No_Credential()
+    public void Unreadable_Key_Says_Reenter_Instead_Of_First_Time_Entry()
     {
-        var provider = Provider(code: "custom", apiKeyEnvVar: null, displayName: "本机嵌入服务");
+        var error = AssistantEmbeddingResolver.UnreadableSecret("通义 text-embedding-v4", "阿里云百炼（通义千问）");
 
-        // 变量名留空 = 这个端点不需要凭据（迁移 307 放宽的那一格）：
+        // 密文解不开的处置是"重新录入"，与"没配"（第一次录入）分开说
+        Assert.Contains("无法解密", error.Message, StringComparison.Ordinal);
+        Assert.Contains("重新录入", error.Message, StringComparison.Ordinal);
+        Assert.Contains("模型与用量", error.Message, StringComparison.Ordinal);
+        Assert.Contains("阿里云百炼（通义千问）", error.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Provider_Without_Key_Requirement_Is_Treated_As_No_Credential()
+    {
+        var provider = Provider(code: "custom", apiKeyRequired: false, displayName: "本机嵌入服务");
+
+        // 「需要密钥」关掉 = 这个端点不需要凭据（自建服务）：
         // 把它当成"密钥没配"，无凭据端点就永远用不起来
         Assert.False(AssistantEmbeddingResolver.RequiresKey(provider));
         var config = AssistantEmbeddingResolver.Compose(Active(provider: provider), apiKey: null);
         Assert.Null(config.ApiKey);
 
-        // 反过来：有变量名的供应商就该要密钥（否则"没配"会被静默放行，第一次调用才 401）
+        // 反过来：需要密钥的供应商就该有密钥（否则"没配"会被静默放行，第一次调用才 401）
         Assert.True(AssistantEmbeddingResolver.RequiresKey(Provider()));
     }
 }

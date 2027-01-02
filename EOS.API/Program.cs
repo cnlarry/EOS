@@ -308,11 +308,13 @@ builder.Services.AddHttpClient("AssistantModel");
 // 助手配置**一律来自数据库**（ADR-030 §8）：模型与供应商读 dbo.ASSISTANT_MODEL / ASSISTANT_PROVIDER
 // （菜单组 31 / 3102），全局策略读 dbo.SYS_PARAMETER 的 OWNER_MODULE = 3105（3105 助手设置）。
 // appsettings 里**没有** Assistant 段——它是运行期要能改的业务配置，不是部署参数，
-// 混在配置清单里会让"改个模型名要改文件加重启"。密钥仍只走环境变量，库里存的是变量名（§3）。
+// 混在配置清单里会让"改个模型名要改文件加重启"。密钥由 IAssistantSecretStore 加密后落库
+// （dbo.ASSISTANT_PROVIDER_SECRET，ADR-050），明文只在服务端内存与出站请求头里出现。
 // 参数目录（AssistantParameterCatalog）是代码里的唯一真源，解析器读库产出策略对象；
 // 目录 / 密钥存取 / 参数解析 / 运行期快照都是单例；真正被消费的 IChatModel 是 **Scoped**：
 // 一次请求内配置固定（一条回答不会跨两个模型），跨请求读得到新快照（改配置与切模型都不必重启）。
 builder.Services.AddSingleton<EOS.API.Data.Assistant.IAssistantModelCatalog, EOS.API.Data.Assistant.AssistantModelCatalog>();
+builder.Services.AddSingleton<EOS.API.Data.Assistant.IAssistantSecretRepository, EOS.API.Data.Assistant.AssistantSecretRepository>();
 // 型号拉取：向厂商要可用模型清单（型号不硬编码，ADR-030 §12.3），密钥只从既有密钥存储读
 builder.Services.AddScoped<EOS.API.Features.Assistant.ModelAccess.IAssistantModelDiscovery,
     EOS.API.Features.Assistant.ModelAccess.AssistantModelDiscovery>();
@@ -322,7 +324,7 @@ builder.Services.AddScoped<EOS.API.Features.Assistant.Parameters.AssistantParame
 builder.Services.AddScoped<EOS.API.Features.Assistant.Parameters.IAssistantEffectiveParameters,
     EOS.API.Features.Assistant.Parameters.AssistantEffectiveParameters>();
 builder.Services.AddSingleton<EOS.API.Features.Assistant.ModelAccess.IAssistantSecretStore,
-    EOS.API.Features.Assistant.ModelAccess.EnvironmentSecretStore>();
+    EOS.API.Features.Assistant.ModelAccess.DataProtectedSecretStore>();
 builder.Services.AddSingleton<EOS.API.Features.Assistant.ModelAccess.AssistantRuntimeRegistry>();
 builder.Services.AddSingleton<EOS.API.Features.Assistant.ModelAccess.IAssistantRuntimeConfig>(sp =>
     sp.GetRequiredService<EOS.API.Features.Assistant.ModelAccess.AssistantRuntimeRegistry>());

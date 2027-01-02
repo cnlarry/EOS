@@ -4,17 +4,17 @@ using Microsoft.Data.SqlClient;
 namespace EOS.API.Data.Assistant;
 
 /// <summary>
-/// <c>dbo.ASSISTANT_PROVIDER</c> 的一行：一个接入点（端点 + 密钥环境变量名 + 默认超时）。
+/// <c>dbo.ASSISTANT_PROVIDER</c> 的一行：一个接入点（端点 + 是否需要密钥 + 默认超时）。
 ///
 /// <para>
-/// **密钥挂在这一级**——一个供应商一个端点、一把密钥，通吃它下面的所有模型。这正是现实的样子：
-/// DeepSeek 的 Flash 与 Pro 共用同一个端点与同一把密钥，没有理由在模型行上重复填两遍。
+/// **密钥挂在供应商这一级**——一个供应商一个端点、一把密钥，通吃它下面的所有模型。
+/// 密钥本体不在这一行（也不在本仓储的读写范围内）：它由 <c>IAssistantSecretStore</c>
+/// 加密后存进 <c>dbo.ASSISTANT_PROVIDER_SECRET</c>（ADR-050）。
 /// </para>
 ///
 /// <para>
-/// <see cref="ApiKeyEnvVar"/> 存的是环境变量**名**，不是密钥（ADR-030 §3）。
-/// **可以为 null**：那表示这个端点不需要凭据（自建嵌入服务），而不是"还没配"——
-/// 迁移 307 放宽了这一列，正是为了让"换回本地"只改数据、不再改 schema（ADR-031 §5）。
+/// <see cref="ApiKeyRequired"/> 为 <c>false</c> 表示这个端点**不需要凭据**（自建嵌入服务）——
+/// 迁移 493 之前用"环境变量名为空"表达同一件事，迁移时按旧列 NULL 回填为 <c>false</c>。
 /// </para>
 /// </summary>
 public sealed record AssistantProviderRow(
@@ -22,7 +22,7 @@ public sealed record AssistantProviderRow(
     string Code,
     string DisplayName,
     string BaseUrl,
-    string? ApiKeyEnvVar,
+    bool ApiKeyRequired,
     int TimeoutSeconds,
     bool Enabled,
     int SortIdx,
@@ -35,7 +35,7 @@ public sealed record AssistantProviderWrite(
     string Code,
     string DisplayName,
     string BaseUrl,
-    string? ApiKeyEnvVar,
+    bool ApiKeyRequired,
     int TimeoutSeconds,
     bool Enabled,
     int SortIdx,
@@ -97,8 +97,8 @@ public sealed record AssistantActiveModel(AssistantModelRow Model, AssistantProv
 /// 助手模型配置的读写（菜单组 31 / 模块 3102，见 ADR-030 §3）。
 ///
 /// <para>
-/// 两级：**供应商**（端点 + 密钥变量名 + 默认超时）与**模型**（模型标识 + 窗口 + 单价 + 能力）。
-/// 这里**不碰密钥**，只读写"用哪个环境变量"——把密钥与配置分开存，才能做到"数据库里没有密钥"。
+/// 两级：**供应商**（端点 + 是否需要密钥 + 默认超时）与**模型**（模型标识 + 窗口 + 单价 + 能力）。
+/// 这里**不碰密钥**——密文由密钥存取实现独占读写（<c>dbo.ASSISTANT_PROVIDER_SECRET</c>，ADR-050）。
 /// </para>
 /// </summary>
 public interface IAssistantModelCatalog
@@ -168,7 +168,7 @@ public interface IAssistantModelCatalog
 public sealed class AssistantModelCatalog(DbConnectionFactory connections) : IAssistantModelCatalog
 {
     private const string ProviderColumns = """
-        PROVIDER_ID, CODE, DISPLAY_NAME, BASE_URL, API_KEY_ENV_VAR, TIMEOUT_SECONDS,
+        PROVIDER_ID, CODE, DISPLAY_NAME, BASE_URL, API_KEY_REQUIRED, TIMEOUT_SECONDS,
         ENABLED, SORT_IDX, REMARK, CREATED_TIME, MODIFIED_TIME
         """;
 
@@ -193,7 +193,7 @@ public sealed class AssistantModelCatalog(DbConnectionFactory connections) : IAs
     private const int ModelColumnCount = 19;
 
     private const string ActiveProviderColumns = """
-        p.PROVIDER_ID, p.CODE, p.DISPLAY_NAME, p.BASE_URL, p.API_KEY_ENV_VAR, p.TIMEOUT_SECONDS,
+        p.PROVIDER_ID, p.CODE, p.DISPLAY_NAME, p.BASE_URL, p.API_KEY_REQUIRED, p.TIMEOUT_SECONDS,
         p.ENABLED, p.SORT_IDX, p.REMARK, p.CREATED_TIME, p.MODIFIED_TIME
         """;
 
@@ -235,10 +235,10 @@ public sealed class AssistantModelCatalog(DbConnectionFactory connections) : IAs
     {
         const string sql = """
             INSERT INTO dbo.ASSISTANT_PROVIDER
-                (CODE, DISPLAY_NAME, BASE_URL, API_KEY_ENV_VAR, TIMEOUT_SECONDS, ENABLED, SORT_IDX, REMARK, CREATED_BY, MODIFIED_BY)
+                (CODE, DISPLAY_NAME, BASE_URL, API_KEY_REQUIRED, TIMEOUT_SECONDS, ENABLED, SORT_IDX, REMARK, CREATED_BY, MODIFIED_BY)
             OUTPUT INSERTED.PROVIDER_ID
             VALUES
-                (@Code, @DisplayName, @BaseUrl, @EnvVar, @Timeout, @Enabled, @SortIdx, @Remark, @Actor, @Actor);
+                (@Code, @DisplayName, @BaseUrl, @ApiKeyRequired, @Timeout, @Enabled, @SortIdx, @Remark, @Actor, @Actor);
             """;
         await using var conn = connections.Create();
         await conn.OpenAsync(token);
@@ -253,7 +253,7 @@ public sealed class AssistantModelCatalog(DbConnectionFactory connections) : IAs
     {
         const string sql = """
             UPDATE dbo.ASSISTANT_PROVIDER
-            SET CODE = @Code, DISPLAY_NAME = @DisplayName, BASE_URL = @BaseUrl, API_KEY_ENV_VAR = @EnvVar,
+            SET CODE = @Code, DISPLAY_NAME = @DisplayName, BASE_URL = @BaseUrl, API_KEY_REQUIRED = @ApiKeyRequired,
                 TIMEOUT_SECONDS = @Timeout, ENABLED = @Enabled, SORT_IDX = @SortIdx, REMARK = @Remark,
                 MODIFIED_TIME = SYSUTCDATETIME(), MODIFIED_BY = @Actor
             WHERE PROVIDER_ID = @Id;
@@ -512,7 +512,7 @@ public sealed class AssistantModelCatalog(DbConnectionFactory connections) : IAs
         cmd.Parameters.AddWithValue("@Code", write.Code);
         cmd.Parameters.AddWithValue("@DisplayName", write.DisplayName);
         cmd.Parameters.AddWithValue("@BaseUrl", write.BaseUrl);
-        cmd.Parameters.AddWithValue("@EnvVar", write.ApiKeyEnvVar);
+        cmd.Parameters.AddWithValue("@ApiKeyRequired", write.ApiKeyRequired ? 1 : 0);
         cmd.Parameters.AddWithValue("@Timeout", write.TimeoutSeconds);
         cmd.Parameters.AddWithValue("@Enabled", write.Enabled ? 1 : 0);
         cmd.Parameters.AddWithValue("@SortIdx", write.SortIdx);
@@ -571,9 +571,8 @@ public sealed class AssistantModelCatalog(DbConnectionFactory connections) : IAs
         reader.GetString(offset + 1),
         reader.GetString(offset + 2),
         reader.GetString(offset + 3),
-        // 变量名可空（迁移 307 放宽）：null 表示这个端点不需要凭据，不是"配漏了"。
-        // 这里原本是 GetString，遇到无凭据端点会抛 SqlNullValueException——而那一行本该是合法的
-        reader.IsDBNull(offset + 4) ? null : reader.GetString(offset + 4),
+        // 是否需要凭据（迁移 493 以 API_KEY_REQUIRED 承接旧环境变量名列的语义）
+        reader.GetBoolean(offset + 4),
         reader.GetInt32(offset + 5),
         reader.GetBoolean(offset + 6),
         reader.GetInt32(offset + 7),

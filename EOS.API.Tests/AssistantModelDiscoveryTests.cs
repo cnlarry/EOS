@@ -21,7 +21,7 @@ public sealed class AssistantModelDiscoveryTests
         Code: code,
         DisplayName: "DeepSeek 开放平台",
         BaseUrl: "https://api.deepseek.com",
-        ApiKeyEnvVar: "EOS_ASSISTANT_KEY_DEEPSEEK",
+        ApiKeyRequired: true,
         TimeoutSeconds: 300,
         Enabled: true,
         SortIdx: 0,

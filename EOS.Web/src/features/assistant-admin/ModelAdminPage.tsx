@@ -92,14 +92,14 @@ const QUALITY_DAY_COLUMNS: ColumnDef<AssistantQualityDayRow>[] = [
  * </p>
  *
  * <p>
- * 「模型」页签是**主子表**：上面是**供应商表**（一行一家 = 端点 + 密钥变量名 + 默认超时），
+ * 「模型」页签是**主子表**：上面是**供应商表**（一行一家 = 端点 + 密钥状态 + 默认超时），
  * 下面是**该供应商的模型表**。选中哪一家决定下面看什么，所以"这台机器上到底配了什么"
  * 一眼能对上号；此前的写法是每家供应商一张卡片，供应商一多就得来回滚。
  * </p>
  *
  * <p>
- * **密钥不入库**（ADR-030 §3）：列表里只显示环境变量名与掩码末四位。**未配置**（没有"当前模型"
- * 或那把密钥没填）时助手不可用，页面顶部直说这件事并给出去哪儿配。
+ * **密钥加密后落库、只写不读**（ADR-050）：列表只显示密钥状态与掩码末四位。**未配置**（没有"当前模型"
+ * 或那把密钥没配）时助手不可用，页面顶部直说这件事并给出去哪儿配。
  * </p>
  */
 export function ModelAdminPage() {
@@ -221,7 +221,7 @@ export function ModelAdminPage() {
   const confirmRemoveProvider = useCallback((provider: AssistantProviderItem) => {
     if (window.confirm(
       `确定删除供应商「${provider.displayName}」吗？\n\n`
-      + `环境变量 ${provider.apiKeyEnvVar} 里的密钥不会被清除，如需清理请自行处理。`)) {
+      + '它的密钥密文会一并删除；名下的模型需先删完才能删供应商。')) {
       removeProvider.mutate(provider.providerId)
     }
   }, [removeProvider])
@@ -258,21 +258,22 @@ export function ModelAdminPage() {
       header: '密钥',
       enableSorting: false,
       meta: { className: 'text-nowrap', minWidth: 200 },
-      // 密钥只显示"变量名 + 是否已配置 + 掩码末四位"：库里本来就没有密钥可显示。
-      // 变量名为空是**合法**的（无凭据端点，如本机嵌入服务），那种情况不该显示成"未配置"
+      // 密钥只显示"状态 + 掩码末四位"：库里只有密文，明文永不下发。
+      // 不需要密钥是**合法**的（无凭据端点，如本机嵌入服务），那种情况不该显示成"未配置"；
+      // 密文解不开（密钥环缺失/更换）必须单独说清，处置是重新录入而不是第一次录入
       cell: ({ row }) => {
         const provider = row.original
-        if (!provider.apiKeyEnvVar) {
+        if (!provider.apiKeyRequired) {
           return <span className="text-secondary small">无需凭据</span>
         }
 
         return (
           <span className="small">
-            <span className="font-monospace">{provider.apiKeyEnvVar}</span>
-            {' '}
-            {provider.apiKeyConfigured
+            {provider.apiKeyState === 'CONFIGURED'
               ? <span className="text-secondary">已配置 {provider.apiKeyMaskedTail}</span>
-              : <span className="text-danger">未配置</span>}
+              : provider.apiKeyState === 'UNREADABLE'
+                ? <span className="text-danger">密钥无法解密（请重新录入）</span>
+                : <span className="text-danger">未配置</span>}
           </span>
         )
       },
@@ -305,7 +306,10 @@ export function ModelAdminPage() {
           // 输入框撞车（"密钥"那条按钮会让 find 到两个"密钥"，把页签/弹窗的定位查询弄歧义）
           <div className="d-flex gap-1 justify-content-end">
             <Button size="sm" variant="ghost" icon={<IconKey size={14} />}
-              title="设置密钥（写入环境变量，不入库、不回显）"
+              title={provider.apiKeyRequired
+                ? '设置密钥（加密后保存，不回显）'
+                : '该供应商不需要凭据（可在「编辑」里打开「需要密钥」）'}
+              disabled={!provider.apiKeyRequired}
               onClick={() => setKeyProvider(provider)}>密钥</Button>
             <Button size="sm" variant="ghost" icon={<IconEdit size={14} />}
               title="编辑供应商" onClick={() => setEditProvider(provider)}>编辑</Button>

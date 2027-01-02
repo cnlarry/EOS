@@ -4,8 +4,8 @@ using EOS.API.Data.Assistant;
 namespace EOS.API.Features.Assistant.ModelAccess;
 
 /// <summary>
-/// 一次嵌入调用要用的全部配置：端点在**供应商**、型号与维度在**模型**、密钥在环境变量
-/// （库里只有变量名）、认证头样式与单请求条数在**预设目录**。
+/// 一次嵌入调用要用的全部配置：端点在**供应商**、型号与维度在**模型**、密钥由供应商的密文解密得到
+/// （<c>ASSISTANT_PROVIDER_SECRET</c>，ADR-050）、认证头样式与单请求条数在**预设目录**。
 ///
 /// <para>
 /// 这些字段**刻意不塞进 <c>AssistantSettings</c>**：那份配置是"对话"的（提示词 / 温度 / 工具能力），
@@ -63,9 +63,20 @@ public sealed class AssistantEmbeddingResolver(
 
         var active = await catalog.GetActiveAsync(AssistantModelKind.Embedding, token)
             ?? throw NotConfigured();
-        // 无凭据端点（本机/内网自建，供应商行上没填变量名）：没有密钥可配，
-        // 也不该被判成"没配好"——否则批 A 才放开的这类端点在这里又被挡回去
-        var apiKey = RequiresKey(active.Provider) ? secrets.Read(active.Provider.ApiKeyEnvVar) : null;
+        // 无凭据端点（供应商上关掉了"需要密钥"）：没有密钥可配，
+        // 也不该被判成"没配好"——否则这类端点在这里又被挡回去
+        string? apiKey = null;
+        if (RequiresKey(active.Provider))
+        {
+            var secret = await secrets.ReadAsync(active.Provider.ProviderId, token);
+            if (secret.State == AssistantSecretState.Unreadable)
+            {
+                throw UnreadableSecret(active.Model.DisplayName, active.Provider.DisplayName);
+            }
+
+            apiKey = secret.Value;
+        }
+
         var config = Compose(active, apiKey);
 
         _logger.LogInformation("嵌入模型已就绪 model={Model} provider={Provider} dimension={Dimension} batchMax={Batch}",
@@ -83,19 +94,27 @@ public sealed class AssistantEmbeddingResolver(
         + "（填好维度），把它设为当前，并确认该供应商的密钥已配置。");
 
     /// <summary>
-    /// 这家供应商到底要不要密钥。判定同时看**认证样式**与**变量名是否留空**：
-    /// 留空表示"这个端点不需要凭据"（迁移 307 放宽的那一格），把这种情况也当成"没配好"，
-    /// 无凭据端点就永远用不起来。
+    /// 密钥密文解不开时的拒答。与"没配"分开说：处置是**重新录入**，而不是第一次录入。
+    /// </summary>
+    internal static EmbeddingNotConfiguredException UnreadableSecret(
+        string modelDisplayName, string providerDisplayName) => new(
+        $"嵌入模型「{modelDisplayName}」的密钥无法解密（供应商「{providerDisplayName}」"
+        + "的密钥环缺失或已更换），知识库的检索与入库都不可用。"
+        + "请管理员在「工作助手管理 → 模型与用量」里对该供应商重新录入一次密钥。");
+
+    /// <summary>
+    /// 这家供应商到底要不要密钥：供应商上标了"需要密钥"且认证样式不是无认证。
+    /// 不需要凭据的端点（本机/内网自建）把"需要密钥"关掉，不能当它"没配好"。
     /// </summary>
     internal static bool RequiresKey(AssistantProviderRow provider) =>
-        AssistantProviderCatalog.AuthStyleOf(provider.Code) != AssistantAuthStyle.None
-        && !string.IsNullOrWhiteSpace(provider.ApiKeyEnvVar);
+        provider.ApiKeyRequired
+        && AssistantProviderCatalog.AuthStyleOf(provider.Code) != AssistantAuthStyle.None;
 
     /// <summary>
     /// 把"当前嵌入模型行 + 密钥"合成一次调用要用的配置。三种"没配好"都**在这里拒答**，
     /// 而且各说各的话：没配模型、模型没维度、密钥没配——处置完全不同（配模型 / 补维度 / 填密钥）。
     ///
-    /// <para>纯函数：不读库、不读环境变量，所以三种拒答都能离线断言。</para>
+    /// <para>纯函数：不读库、不读密钥存储，所以三种拒答都能离线断言。</para>
     /// </summary>
     internal static AssistantEmbeddingConfig Compose(AssistantActiveModel active, string? apiKey)
     {
@@ -113,8 +132,8 @@ public sealed class AssistantEmbeddingResolver(
         {
             throw new EmbeddingNotConfiguredException(
                 $"嵌入模型「{model.DisplayName}」的密钥还没配：供应商「{active.Provider.DisplayName}」"
-                + $"的环境变量 {active.Provider.ApiKeyEnvVar} 是空的。请管理员在「工作助手管理 → 模型与用量」"
-                + "里对该供应商点「密钥」填一次（密钥只写不读、不进数据库）。");
+                + "还没有录入密钥。请管理员在「工作助手管理 → 模型与用量」里对该供应商点「密钥」录入一次"
+                + "（密钥加密后保存、只写不读，不回显）。");
         }
 
         return new AssistantEmbeddingConfig(

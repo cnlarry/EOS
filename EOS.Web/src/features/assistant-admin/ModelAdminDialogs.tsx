@@ -7,7 +7,8 @@ import { Modal } from '../../components/ui/Modal'
 import { useToast } from '../../components/ui/toastContext'
 import { describeApiError } from '../../lib/errors'
 import {
-  createModel, createProvider, discoverModels, listPresets, setProviderKey, updateModel, updateProvider,
+  clearProviderKey, createModel, createProvider, discoverModels, listPresets, setProviderKey, updateModel,
+  updateProvider,
 } from './api'
 import type {
   AssistantModelItem, AssistantModelKind, AssistantModelPreset,
@@ -98,7 +99,7 @@ export function PresetPickerDialog({ usedCodes, onClose, onSaved }: {
   )
 
   const [form, setForm] = useState<AssistantProviderWriteInput>({
-    code: '', displayName: '', baseUrl: '', apiKeyEnvVar: '', timeoutSeconds: 300,
+    code: '', displayName: '', baseUrl: '', apiKeyRequired: true, timeoutSeconds: 300,
     enabled: true, sortIdx: 0, remark: null,
   })
   const [selected, setSelected] = useState<string[]>([])
@@ -111,7 +112,7 @@ export function PresetPickerDialog({ usedCodes, onClose, onSaved }: {
       code: preset.code,
       displayName: preset.displayName,
       baseUrl: preset.baseUrl,
-      apiKeyEnvVar: preset.suggestedApiKeyEnvVar,
+      apiKeyRequired: preset.authStyle !== 'None',
       timeoutSeconds: preset.timeoutSeconds,
       enabled: true,
       sortIdx: 0,
@@ -142,8 +143,6 @@ export function PresetPickerDialog({ usedCodes, onClose, onSaved }: {
   })
 
   const custom = preset?.code === 'custom'
-  // 密钥环境变量名**可以为空**（无凭据端点，如本机嵌入服务）：库里那一列在迁移 307 放宽了，
-  // 界面还要求必填的话就永远配不出这类端点
   const canSave = form.displayName.trim().length > 0 && form.baseUrl.trim().length > 0
 
   return (
@@ -159,7 +158,7 @@ export function PresetPickerDialog({ usedCodes, onClose, onSaved }: {
         <ErrorState message={describeApiError(presets.error, '加载预设目录失败。')} onRetry={() => void presets.refetch()} />
       ) : (
         <>
-          <Field label="供应商" hint="选一家就会带出它的端点、建议的环境变量名与可用模型（都可以改）。">
+          <Field label="供应商" hint="选一家就会带出它的端点、默认参数与可用模型（都可以改）。">
             <select className="form-select" value={preset?.code ?? ''} aria-label="预设供应商"
               onChange={(event) => setCode(event.target.value)}>
               {available.map(item => (
@@ -199,20 +198,24 @@ export function PresetPickerDialog({ usedCodes, onClose, onSaved }: {
 
           <div className="row">
             <div className="col-md-6">
-              <Field label="密钥环境变量名"
-                hint={custom
-                  ? '库里只存这个变量名；密钥稍后由「设置密钥」写入。留空表示这个端点不需要凭据（本机/内网服务）。'
-                  : '库里只存这个变量名；密钥稍后由「设置密钥」写入，之后不再回显。留空 = 该端点不需要凭据。'}>
-                <input className="form-control font-monospace" value={form.apiKeyEnvVar} aria-label="密钥环境变量名"
-                  onChange={(event) => setForm({ ...form, apiKeyEnvVar: event.target.value })} />
-              </Field>
-            </div>
-            <div className="col-md-6">
               <Field label="默认超时（秒）">
                 <input type="number" className="form-control" value={form.timeoutSeconds} aria-label="默认超时"
                   onChange={(event) => setForm({ ...form, timeoutSeconds: Number(event.target.value) })} />
               </Field>
             </div>
+            <div className="col-md-6 d-flex align-items-end pb-2">
+              <label className="form-check">
+                <input type="checkbox" className="form-check-input" checked={form.apiKeyRequired}
+                  aria-label="需要密钥"
+                  onChange={(event) => setForm({ ...form, apiKeyRequired: event.target.checked })} />
+                <span className="form-check-label">需要密钥</span>
+              </label>
+            </div>
+          </div>
+          <div className="form-hint mb-2">
+            {custom
+              ? '需要密钥的供应商在添加后由「密钥」录入一次（加密保存、不回显）；关掉表示这个端点不需要凭据（本机/内网服务）。'
+              : '需要密钥的供应商在添加后由「密钥」录入一次（加密保存、不回显）；关掉表示这个端点不需要凭据。'}
           </div>
 
           {!custom && (
@@ -277,7 +280,7 @@ function toPresetModelWrite(preset: AssistantModelPreset): AssistantModelWriteIn
   }
 }
 
-/** 供应商编辑：端点 / 密钥变量名 / 默认超时 / 启用 / 排序。CODE 只能从目录里选。 */
+/** 供应商编辑：端点 / 是否需要密钥 / 默认超时 / 启用 / 排序。CODE 只能从目录里选。 */
 export function ProviderEditorDialog({ provider, usedCodes, onClose, onSaved }: {
   provider: AssistantProviderItem
   usedCodes: string[]
@@ -290,7 +293,7 @@ export function ProviderEditorDialog({ provider, usedCodes, onClose, onSaved }: 
     code: provider.code,
     displayName: provider.displayName,
     baseUrl: provider.baseUrl,
-    apiKeyEnvVar: provider.apiKeyEnvVar,
+    apiKeyRequired: provider.apiKeyRequired,
     timeoutSeconds: provider.timeoutSeconds,
     enabled: provider.enabled,
     sortIdx: provider.sortIdx,
@@ -341,11 +344,13 @@ export function ProviderEditorDialog({ provider, usedCodes, onClose, onSaved }: 
               onChange={(event) => setForm({ ...form, baseUrl: event.target.value })} />
           </Field>
         </div>
-        <div className="col-md-6">
-          <Field label="密钥环境变量名" hint="改这个只是换一个变量名，值要用「设置密钥」重新写一次。">
-            <input className="form-control font-monospace" value={form.apiKeyEnvVar} aria-label="密钥环境变量名"
-              onChange={(event) => setForm({ ...form, apiKeyEnvVar: event.target.value })} />
-          </Field>
+        <div className="col-md-6 d-flex align-items-end pb-2">
+          <label className="form-check">
+            <input type="checkbox" className="form-check-input" checked={form.apiKeyRequired}
+              aria-label="需要密钥"
+              onChange={(event) => setForm({ ...form, apiKeyRequired: event.target.checked })} />
+            <span className="form-check-label">需要密钥（关掉 = 不发凭据）</span>
+          </label>
         </div>
       </div>
       <div className="row">
@@ -391,38 +396,58 @@ export function ProviderKeyDialog({ provider, onClose, onSaved }: {
   const save = useMutation({
     mutationFn: () => setProviderKey(provider.providerId, apiKey.trim()),
     onSuccess: (result) => {
-      // persisted 为假说明只有本次进程生效：不能只说"成功"，否则重启后助手会突然不可用
       toast.notify({
-        message: result.persisted
-          ? `密钥已写入环境变量 ${result.envVar}（${result.maskedTail}），当前进程已生效。`
-          : `密钥已写入环境变量 ${result.envVar}（${result.maskedTail}），但只对当前进程生效——`
-            + '该环境不允许写用户级变量，重启后需要重新设置。',
-        variant: result.persisted ? 'success' : 'warning',
+        message: `密钥已加密保存（${result.maskedTail}），立即生效。`,
+        variant: 'success',
       })
       onSaved()
     },
     onError: (error) => toast.notify({ message: describeApiError(error, '写入密钥失败。'), variant: 'danger' }),
   })
 
+  const clear = useMutation({
+    mutationFn: () => clearProviderKey(provider.providerId),
+    onSuccess: () => {
+      toast.notify({ message: '密钥已清除：该供应商在重新录入前不能调用。', variant: 'success' })
+      onSaved()
+    },
+    onError: (error) => toast.notify({ message: describeApiError(error, '清除密钥失败。'), variant: 'danger' }),
+  })
+
+  const confirmClear = () => {
+    if (window.confirm(
+      `确定清除供应商「${provider.displayName}」的密钥吗？\n\n清除后需重新录入才能恢复调用。`)) {
+      clear.mutate()
+    }
+  }
+
   return (
     <Modal title={`设置密钥：${provider.displayName}`} ariaLabel="设置密钥" onClose={onClose}
       footer={<>
+        {provider.apiKeyState !== 'MISSING' && (
+          <Button variant="ghost" loading={clear.isPending} onClick={confirmClear}>清除密钥</Button>
+        )}
         <Button variant="secondary" onClick={onClose}>取消</Button>
         <Button variant="primary" loading={save.isPending} disabled={apiKey.trim().length === 0}
           onClick={() => save.mutate()}>写入</Button>
       </>}>
       <div className="alert alert-warning py-2">
-        <div className="fw-semibold">密钥不入库、也不会再显示出来</div>
+        <div className="fw-semibold">密钥加密后保存，不会再显示出来</div>
         <div className="small">
-          它会被写进环境变量 <code>{provider.apiKeyEnvVar}</code>（当前进程立即生效，并尽量持久化到当前用户），
-          数据库里只保留这个变量名。这一把密钥由该供应商名下所有模型共用。提交后无法回看，只能重新设置。
+          提交后会经服务端加密存入数据库，界面上只保留末四位；这一把密钥由该供应商名下所有模型共用。
+          提交后无法回看，只能重新设置。
         </div>
       </div>
+      {provider.apiKeyState === 'UNREADABLE' && (
+        <div className="alert alert-danger py-2">
+          <div className="small">当前保存的密钥无法解密（密钥环缺失或已更换），请重新录入一把。</div>
+        </div>
+      )}
       <label className="form-label mb-1">密钥</label>
       <input type="password" className="form-control font-monospace" value={apiKey} autoFocus
         aria-label="密钥" autoComplete="new-password"
         onChange={(event) => setApiKey(event.target.value)} />
-      {provider.apiKeyConfigured && (
+      {provider.apiKeyState === 'CONFIGURED' && (
         <div className="form-hint">当前已配置 {provider.apiKeyMaskedTail}，写入会覆盖它。</div>
       )}
     </Modal>

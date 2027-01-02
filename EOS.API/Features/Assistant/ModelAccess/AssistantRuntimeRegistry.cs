@@ -43,7 +43,7 @@ public sealed record AssistantRuntimeSnapshot(ResolvedAssistantModel? Model, Ass
     public AssistantPolicyValues Policy { get; init; } = AssistantPolicyValues.Default;
 
     /// <summary>
-    /// 能不能真正发起模型调用：**有当前模型，且那把密钥已配置**。
+    /// 能不能真正发起模型调用：**有当前模型，且那把密钥已配置（解密成功）**。
     ///
     /// <para>
     /// 注意这里**没有**任何"退回配置文件"的退路（ADR-030 §8）：管理面没配好就是未配置，
@@ -104,8 +104,8 @@ public sealed class AssistantRuntimeRegistry(
     /// 全局同一份——判官不另开一套策略真源。传 null 表示"没有可用模型"，返回的设置按未配置处理。
     /// </para>
     /// </summary>
-    public AssistantSettings ComposeFor(AssistantActiveModel? active) =>
-        active is null ? PolicyOnly(_parameters.Values) : Compose(active, _parameters.Values);
+    public async Task<AssistantSettings> ComposeForAsync(AssistantActiveModel? active, CancellationToken token) =>
+        active is null ? PolicyOnly(_parameters.Values) : await ComposeAsync(active, _parameters.Values, token);
 
     /// <summary>重新读取全局策略与当前模型。启动时一次，管理员改动后各一次。</summary>
     public async Task RefreshAsync(CancellationToken token)
@@ -130,11 +130,11 @@ public sealed class AssistantRuntimeRegistry(
             logger.LogWarning(ex, "读取当前模型失败，沿用上一次生效的模型。");
         }
 
-        Rebuild();
+        await RebuildAsync(token);
     }
 
-    /// <summary>用"当前拿得到的最新值"重组快照。<c>Compose</c> 只读内存与环境变量，不会抛。</summary>
-    private void Rebuild()
+    /// <summary>用"当前拿得到的最新值"重组快照。</summary>
+    private async Task RebuildAsync(CancellationToken token)
     {
         if (_active is null)
         {
@@ -147,7 +147,7 @@ public sealed class AssistantRuntimeRegistry(
             return;
         }
 
-        var settings = Compose(_active, _parameters.Values);
+        var settings = await ComposeAsync(_active, _parameters.Values, token);
         _current = new AssistantRuntimeSnapshot(
             new ResolvedAssistantModel(
                 _active.Model.ModelId,
@@ -172,7 +172,7 @@ public sealed class AssistantRuntimeRegistry(
     };
 
     /// <summary>
-    /// 把"模型行 + 供应商行 + 全局策略"合成为一次调用要用的配置。
+    /// 把"模型行 + 供应商行 + 全局策略 + 该供应商的密钥"合成为一次调用要用的配置。
     ///
     /// <para>
     /// 传输层字段来自表行（端点 / 模型标识 / 超时 / 温度 / 最大输出 / 窗口 / 工具能力 / 单价）；
@@ -180,16 +180,37 @@ public sealed class AssistantRuntimeRegistry(
     /// 单价留空时由策略里的兜底价接手——这条退路在 <c>AssistantCost.Calculate</c> 里。
     /// </para>
     /// </summary>
-    private AssistantSettings Compose(AssistantActiveModel active, AssistantPolicyValues policy)
+    private async Task<AssistantSettings> ComposeAsync(
+        AssistantActiveModel active, AssistantPolicyValues policy, CancellationToken token)
     {
         var model = active.Model;
+        string apiKey;
+        try
+        {
+            // 密钥来自供应商的密文行（ADR-050）：读取时解密；解不开或读库失败一律按未配置处理，
+            // 绝不因为一次刷新失败的异常把整份设置丢掉，也绝不把密文/明文写进日志
+            var read = await secrets.ReadAsync(active.Provider.ProviderId, token);
+            if (read.State == AssistantSecretState.Unreadable)
+            {
+                logger.LogWarning(
+                    "供应商 {ProviderCode} 的密钥无法解密（密钥环缺失或已更换），本次快照按未配置处理。",
+                    active.Provider.Code);
+            }
+
+            apiKey = read.Value ?? string.Empty;
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "读取供应商 {ProviderCode} 的密钥失败，本次快照按未配置处理。", active.Provider.Code);
+            apiKey = string.Empty;
+        }
+
         return new AssistantSettings
         {
-            // 端点与密钥来自**供应商**：一个供应商一个端点、一把密钥，通吃它下面所有模型
+            // 端点来自**供应商**：一个供应商一个端点、一把密钥，通吃它下面所有模型
             BaseUrl = active.Provider.BaseUrl,
             Model = model.ModelCode,
-            // 密钥此刻从环境变量读；库里存的那一位只是变量名
-            ApiKey = secrets.Read(active.Provider.ApiKeyEnvVar) ?? string.Empty,
+            ApiKey = apiKey,
             // 模型行可以覆盖供应商的默认超时（推理模型首次响应慢，往往要单独调大）
             TimeoutSeconds = model.TimeoutSeconds ?? active.Provider.TimeoutSeconds,
             Temperature = model.DefaultTemperature,

@@ -118,8 +118,9 @@ public sealed class AssistantAdminController(
         },
         new
         {
-            title = "密钥不入库",
-            detail = "模型密钥只以环境变量名入库，密钥本身不落库、不下发前端、不进诊断包（ADR-030 §3）。",
+            title = "密钥加密存储、只写不读",
+            detail = "供应商密钥由数据保护加密后落库（dbo.ASSISTANT_PROVIDER_SECRET），"
+                + "明文只用于对厂商的请求头：不回显前端、不进日志与诊断包（ADR-050）。",
         },
     ];
 
@@ -130,13 +131,12 @@ public sealed class AssistantAdminController(
     /// 新增 / 修改模型的入参。
     ///
     /// <para>
-    /// **这里刻意没有密钥字段**：密钥只能走单独那条 <c>PUT models/{id}/key</c>，而那条路不进库。
-    /// 把密钥混进"新增模型"的 body 里，早晚会有人顺手把它存下来——ADR-030 §3 的"密钥不入库"
-    /// 就会从一条规则退化成一个愿望。
+    /// **这里刻意没有密钥字段**：密钥挂在供应商上，只能走单独那条 <c>PUT providers/{id}/key</c>。
+    /// 把密钥混进"新增模型"的 body 里，早晚会有人顺手把它写进别的字段或日志。
     /// </para>
     /// </summary>
     /// <summary>
-    /// 新增 / 修改**供应商**（端点 + 密钥环境变量名 + 默认超时）。
+    /// 新增 / 修改**供应商**（端点 + 是否需要密钥 + 默认超时）。
     ///
     /// <para>
     /// <c>Models</c> 是可选的"顺带添加"：界面上"选供应商 → 勾选可用模型"是**一次**提交，走这一个
@@ -152,7 +152,7 @@ public sealed class AssistantAdminController(
         string? Code,
         string? DisplayName,
         string? BaseUrl,
-        string? ApiKeyEnvVar,
+        bool? ApiKeyRequired,
         int? TimeoutSeconds,
         bool? Enabled,
         int? SortIdx,
@@ -163,9 +163,8 @@ public sealed class AssistantAdminController(
     /// 新增 / 修改**模型**。
     ///
     /// <para>
-    /// **这里刻意没有密钥字段**：密钥挂在供应商上，且只能走单独那条 <c>PUT providers/{id}/key</c>，
-    /// 而那条路不进库。把密钥混进"新增模型"的 body 里，早晚会有人顺手把它存下来——ADR-030 §3 的
-    /// "密钥不入库"就会从一条规则退化成一个愿望。
+    /// **这里刻意没有密钥字段**：密钥挂在供应商上，且只能走单独那条 <c>PUT providers/{id}/key</c>。
+    /// 把密钥混进"新增模型"的 body 里，早晚会有人顺手把它存下来——密钥与配置不该走同一条写路径。
     /// </para>
     /// </summary>
     public sealed record AssistantModelRequest(
@@ -360,9 +359,10 @@ public sealed class AssistantAdminController(
     }
 
     // ==================================================================
-    // 3102 模型与用量（见 ADR-030 §3）：两级 —— **供应商**（端点 + 密钥变量名 + 默认超时）
+    // 3102 模型与用量（见 ADR-030 §3、ADR-050）：两级 —— **供应商**（端点 + 是否需要密钥 + 默认超时）
     // 与**模型**（模型标识 + 上下文窗口 + 单价 + 工具能力）。
-    // 密钥只在 PUT providers/{id}/key 那一条路上出现过，且**只写不读**。
+    // 密钥只在 PUT providers/{id}/key 与 DELETE providers/{id}/key 上出现，且**只写不读**：
+    // 密文由 IAssistantSecretStore 加密后存入 dbo.ASSISTANT_PROVIDER_SECRET，明文永不回显。
     // ==================================================================
 
     /// <summary>
@@ -382,7 +382,6 @@ public sealed class AssistantAdminController(
             code = provider.Code,
             displayName = provider.DisplayName,
             baseUrl = provider.BaseUrl,
-            suggestedApiKeyEnvVar = provider.SuggestedApiKeyEnvVar,
             timeoutSeconds = provider.TimeoutSeconds,
             remark = provider.Remark,
             // 端点、协议、认证头是"能不能发出去"的三件套：前两件是数据（用户可改），
@@ -466,9 +465,10 @@ public sealed class AssistantAdminController(
     /// 供应商 + 其下模型（一次给全，界面两级渲染，避免展开一行就发一次请求）。
     ///
     /// <para>
-    /// **不含任何密钥本体**，只给"环境变量名 + 是否已配置 + 掩码末四位"。另外给出"现在到底在用哪个"
-    /// ——<c>current</c> 为 <c>null</c> 就是**尚未配置**：界面上必须能一眼看出这件事，
-    /// 而不是等用户打完字发送才报错。
+    /// **不含任何密钥明文或密文**，只给"是否需要密钥 + 密钥状态 + 掩码末四位"：
+    /// 状态三态为 <c>MISSING</c>（未配置）/ <c>CONFIGURED</c>（已配置）/ <c>UNREADABLE</c>（密文解不开）。
+    /// 另外给出"现在到底在用哪个"——<c>current</c> 为 <c>null</c> 就是**尚未配置**：
+    /// 界面上必须能一眼看出这件事，而不是等用户打完字发送才报错。
     /// </para>
     /// </summary>
     [HttpGet("providers")]
@@ -477,8 +477,16 @@ public sealed class AssistantAdminController(
         if (!await Can(PermissionModules.AssistantAdmin.ModelUsage, PermissionAction.Browse, token)) return Forbid();
         var providers = await modelCatalog.ListProvidersAsync(token);
         var models = await modelCatalog.ListModelsAsync(token);
+        var secretStatuses = await modelSecrets.ListStatusesAsync(token);
         var snapshot = registry.Current;
         var active = snapshot.Model;
+
+        AssistantSecretStatus StatusOf(int providerId) =>
+            secretStatuses.TryGetValue(providerId, out var status) ? status : AssistantSecretStatus.Missing;
+
+        // 无凭据端点不需要密钥，对它而言"密钥已就绪"（供 current* 上的 apiKeyConfigured 判定）
+        bool KeyReady(AssistantProviderRow provider) =>
+            !provider.ApiKeyRequired || StatusOf(provider.ProviderId).State == AssistantSecretState.Configured;
 
         // 嵌入侧的"当前"直接从行上取，并沿用与对话侧同一条口径：**供应商被停用 = 名下模型一起下线**。
         // 两条路取法不同是暂时的（对话那份还要带解析后的设置与密钥状态），但判定口径必须一致，
@@ -507,10 +515,11 @@ public sealed class AssistantAdminController(
                 code = provider.Code,
                 displayName = provider.DisplayName,
                 baseUrl = provider.BaseUrl,
-                apiKeyEnvVar = provider.ApiKeyEnvVar,
-                apiKeyConfigured = modelSecrets.IsConfigured(provider.ApiKeyEnvVar),
-                // 只露末四位：够确认"配的是哪一个"，不足以还原密钥
-                apiKeyMaskedTail = modelSecrets.MaskedTail(provider.ApiKeyEnvVar),
+                apiKeyRequired = provider.ApiKeyRequired,
+                // 密钥状态三态（MISSING / CONFIGURED / UNREADABLE）与掩码末四位：
+                // 掩码够确认"配的是哪一个"，不足以还原密钥；明文与密文都不下发
+                apiKeyState = DescribeSecretState(StatusOf(provider.ProviderId).State),
+                apiKeyMaskedTail = StatusOf(provider.ProviderId).MaskedTail,
                 timeoutSeconds = provider.TimeoutSeconds,
                 enabled = provider.Enabled,
                 sortIdx = provider.SortIdx,
@@ -564,7 +573,7 @@ public sealed class AssistantAdminController(
                 providerCode = currentEmbeddingProvider!.Code,
                 providerDisplayName = currentEmbeddingProvider.DisplayName,
                 dimension = currentEmbedding.Dimension,
-                apiKeyConfigured = modelSecrets.IsConfigured(currentEmbeddingProvider.ApiKeyEnvVar),
+                apiKeyConfigured = KeyReady(currentEmbeddingProvider),
             },
             // 判官的"当前"：同样只从行上取。没配就是 null——判分任务会回落到对话当前模型，
             // 并在 verdict 里记 fallback，界面据此显示"未单独配置"。
@@ -576,7 +585,7 @@ public sealed class AssistantAdminController(
                 providerId = currentJudge.ProviderId,
                 providerCode = currentJudgeProvider!.Code,
                 providerDisplayName = currentJudgeProvider.DisplayName,
-                apiKeyConfigured = modelSecrets.IsConfigured(currentJudgeProvider.ApiKeyEnvVar),
+                apiKeyConfigured = KeyReady(currentJudgeProvider),
             },
         });
     }
@@ -686,7 +695,7 @@ public sealed class AssistantAdminController(
         return Ok(new { modelId });
     }
 
-    /// <summary>修改供应商（端点 / 密钥变量名 / 默认超时 / 启用）。改完要让快照跟着变。</summary>
+    /// <summary>修改供应商（端点 / 是否需要密钥 / 默认超时 / 启用）。改完要让快照跟着变。</summary>
     [HttpPut("providers/{providerId:int}")]
     public async Task<IActionResult> UpdateProvider(
         int providerId, [FromBody] AssistantProviderRequest? request, CancellationToken token)
@@ -728,7 +737,8 @@ public sealed class AssistantAdminController(
     }
 
     /// <summary>
-    /// 写入供应商密钥：写进**环境变量**（进程级立即生效 + 用户级持久化），**数据库里只留变量名**。
+    /// 写入供应商密钥：服务端用 Data Protection 加密后落库（<c>dbo.ASSISTANT_PROVIDER_SECRET</c>），
+    /// 读取时解密用于发请求；界面只拿回掩码末四位（ADR-050）。
     /// 成功后返回掩码末四位，供界面确认"配上了"。
     ///
     /// <para>
@@ -746,13 +756,13 @@ public sealed class AssistantAdminController(
             return NotFound(ApiProblem.Create(StatusCodes.Status404NotFound, "NOT_FOUND", "供应商不存在。"));
         }
 
-        // 无凭据端点（变量名为空）：这里没有"密钥"可写，说清而不是写到一个空变量名上
-        if (string.IsNullOrWhiteSpace(provider.ApiKeyEnvVar))
+        // 不需要凭据的端点：这里没有"密钥"可写，说清而不是写一把永远不会被用到的密钥
+        if (!provider.ApiKeyRequired)
         {
             return Conflict(ApiProblem.Create(
                 StatusCodes.Status409Conflict, "PROVIDER_WITHOUT_KEY",
-                $"供应商「{provider.DisplayName}」没有配置密钥环境变量名，说明它是一个**不需要凭据**的端点，"
-                + "无需设置密钥。"));
+                $"供应商「{provider.DisplayName}」标记为不需要凭据，无需设置密钥；"
+                + "如果这个端点其实需要密钥，请先在「编辑」里打开「需要密钥」。"));
         }
 
         if (string.IsNullOrWhiteSpace(request?.ApiKey))
@@ -760,20 +770,45 @@ public sealed class AssistantAdminController(
             return BadRequest(ApiProblem.Create(StatusCodes.Status400BadRequest, "INVALID_ARGUMENT", "密钥不能为空。"));
         }
 
-        var (processUpdated, persisted) = modelSecrets.Write(provider.ApiKeyEnvVar, request.ApiKey.Trim());
+        await modelSecrets.WriteAsync(providerId, request.ApiKey.Trim(), userContext.UserId, token);
         // 换密钥必须重建快照：否则进程内还拿着旧密钥，表现是"界面说配好了，聊天却 401"
         await registry.RefreshAsync(token);
+        var status = await modelSecrets.GetStatusAsync(providerId, token);
         return Ok(new
         {
-            envVar = provider.ApiKeyEnvVar,
-            configured = modelSecrets.IsConfigured(provider.ApiKeyEnvVar),
-            maskedTail = modelSecrets.MaskedTail(provider.ApiKeyEnvVar),
-            processUpdated,
-            // 用户级写入在部分环境会失败（受限账户 / 平台不支持）。那时只有当前进程生效，
-            // 不能假装持久化成功——如实告诉调用方，界面才能提示"重启后需重设"。
-            persisted,
+            providerId,
+            apiKeyState = DescribeSecretState(status.State),
+            configured = status.State == AssistantSecretState.Configured,
+            maskedTail = status.MaskedTail,
         });
     }
+
+    /// <summary>
+    /// 清除供应商密钥：只删密文行（供应商与模型配置不动），需重新录入才能再次调用。
+    /// 权限门与写入同一条（<c>CanSetup</c>）。
+    /// </summary>
+    [HttpDelete("providers/{providerId:int}/key")]
+    public async Task<IActionResult> ClearProviderKey(int providerId, CancellationToken token)
+    {
+        if (!await Can(PermissionModules.AssistantAdmin.ModelUsage, PermissionAction.Setup, token)) return Forbid();
+        var provider = await modelCatalog.GetProviderAsync(providerId, token);
+        if (provider is null)
+        {
+            return NotFound(ApiProblem.Create(StatusCodes.Status404NotFound, "NOT_FOUND", "供应商不存在。"));
+        }
+
+        await modelSecrets.ClearAsync(providerId, token);
+        await registry.RefreshAsync(token);
+        return NoContent();
+    }
+
+    /// <summary>密钥状态编码：与前端同一份全大写字面量（不能用枚举 ToString，那是 MISSING/Unreadable 混写）。</summary>
+    internal static string DescribeSecretState(AssistantSecretState state) => state switch
+    {
+        AssistantSecretState.Configured => "CONFIGURED",
+        AssistantSecretState.Unreadable => "UNREADABLE",
+        _ => "MISSING",
+    };
 
     /// <summary>
     /// 删除供应商。**名下还有模型就删不掉**：级联删会一次带走整家供应商的配置，手滑代价太大。
@@ -901,20 +936,26 @@ public sealed class AssistantAdminController(
                 row.Enabled ? "该模型所属的供应商已停用，请先启用供应商。" : "已停用的模型不能设为当前，请先启用它。"));
         }
 
-        // 有密钥变量名就必须已配置；变量名为空表示**这个端点不需要凭据**（自建嵌入服务，
-        // 迁移 307 放宽的那一格），那种情况没有"还没配"可言——不加这一句会把合法的无密钥端点
-        // 永远挡在"设为当前"之外
-        if (!string.IsNullOrWhiteSpace(provider.ApiKeyEnvVar)
-            && !modelSecrets.IsConfigured(provider.ApiKeyEnvVar))
+        // 需要密钥的供应商必须已解密可用；不需要凭据的端点（ApiKeyRequired=false）
+        // 没有"还没配"可言——不加这一句会把合法的无密钥端点永远挡在"设为当前"之外
+        if (provider.ApiKeyRequired)
         {
-            await AuditModelConfigAsync("MODEL_ACTIVATE_REJECTED", $"{modelId}",
-                $"未设为当前（{DescribeKind(row.Kind)}）：{row.ModelCode} 所用的环境变量"
-                + $" {provider.ApiKeyEnvVar} 还没有值。",
-                0, token);
-            return Conflict(ApiProblem.Create(
-                StatusCodes.Status409Conflict, "MODEL_KEY_NOT_CONFIGURED",
-                $"环境变量 {provider.ApiKeyEnvVar}（供应商「{provider.DisplayName}」的密钥）还没有值。"
-                + "请先用「设置密钥」填一次，再设为当前——否则整个助手的模型调用会立刻失败。"));
+            var secret = await modelSecrets.ReadAsync(row.ProviderId, token);
+            if (secret.State != AssistantSecretState.Configured)
+            {
+                var unreadable = secret.State == AssistantSecretState.Unreadable;
+                await AuditModelConfigAsync("MODEL_ACTIVATE_REJECTED", $"{modelId}",
+                    $"未设为当前（{DescribeKind(row.Kind)}）：{row.ModelCode} 所用的供应商密钥"
+                    + (unreadable ? "无法解密（密钥环缺失或已更换）。" : "尚未录入。"),
+                    0, token);
+                return Conflict(ApiProblem.Create(
+                    StatusCodes.Status409Conflict, "MODEL_KEY_NOT_CONFIGURED",
+                    unreadable
+                        ? $"供应商「{provider.DisplayName}」保存的密钥无法解密（密钥环缺失或已更换）。"
+                            + "请先重新录入密钥，再设为当前——否则整个助手的模型调用会立刻失败。"
+                        : $"供应商「{provider.DisplayName}」的密钥还没有录入。"
+                            + "请先用「密钥」录入一次，再设为当前——否则整个助手的模型调用会立刻失败。"));
+            }
         }
 
         if (!await modelCatalog.ActivateModelAsync(modelId, row.Kind, userContext.UserId, token))
@@ -1338,15 +1379,6 @@ public sealed class AssistantAdminController(
             return "端点必须是完整 URL（含 http/https）。";
         }
 
-        // 留空 = **无凭据端点**（自建嵌入服务），是合法值而不是漏填：库里的列在迁移 307 已放宽，
-        // 校验却还要求非空的话，"换回本地只改数据、不再改 schema"（ADR-031 §5）就做不到
-        var envVar = request.ApiKeyEnvVar?.Trim() ?? string.Empty;
-        if (envVar.Length > 100) return "环境变量名不能超过 100 个字符。";
-        if (envVar.Length > 0 && !IsValidEnvVarName(envVar))
-        {
-            return "环境变量名只能由字母、数字与下划线组成，且不能以数字开头（留空表示这个端点不需要凭据）。";
-        }
-
         if (request.TimeoutSeconds is { } timeout && timeout is < 10 or > 3600)
         {
             return "超时需要在 10–3600 秒之间。";
@@ -1433,20 +1465,13 @@ public sealed class AssistantAdminController(
         return null;
     }
 
-    /// <summary>环境变量名的形状检查（不用 <c>char.IsLetterOrDigit</c>：那个会放进 Unicode 字母）。</summary>
-    private static bool IsValidEnvVarName(string name)
-    {
-        if (char.IsDigit(name[0])) return false;
-        return name.All(ch => (ch >= 'A' && ch <= 'Z') || (ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9') || ch == '_');
-    }
-
     private static AssistantProviderWrite ToProviderWrite(AssistantProviderRequest request) => new(
         // CODE 统一小写：它要和代码里的预设目录对上，大小写不一致会让"目录里有、库里对不上"
         request.Code!.Trim().ToLowerInvariant(),
         request.DisplayName!.Trim(),
         request.BaseUrl!.Trim(),
-        // 空串归一成 null：库里那一列可空，但**仍不许空串**（空串是脏数据，不是"没有密钥"）
-        string.IsNullOrWhiteSpace(request.ApiKeyEnvVar) ? null : request.ApiKeyEnvVar.Trim(),
+        // 不传 = 需要密钥（与其余可空布尔字段同一口径：缺省取安全的一侧）
+        request.ApiKeyRequired ?? true,
         request.TimeoutSeconds ?? 300,
         request.Enabled ?? true,
         request.SortIdx ?? 0,

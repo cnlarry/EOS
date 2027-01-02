@@ -89,7 +89,6 @@ public sealed class AssistantModelCatalogIntegrationTests : IDisposable
 
     /// <summary>
     /// 造一个测试用供应商。CODE 每次唯一：CODE 上有唯一约束，而测试之间不该互相绊倒。
-    /// 环境变量名用测试专用的，避免撞上真实密钥。
     /// </summary>
     private async Task<int> NewProviderAsync(CancellationToken token, bool enabled = true)
     {
@@ -97,7 +96,7 @@ public sealed class AssistantModelCatalogIntegrationTests : IDisposable
             Code: $"eosdev-{Guid.NewGuid():N}"[..16],
             DisplayName: "集成测试供应商",
             BaseUrl: "https://api.integration.test/v1",
-            ApiKeyEnvVar: "EOS_TEST_ASSISTANT_KEY",
+            ApiKeyRequired: true,
             TimeoutSeconds: 120,
             Enabled: enabled,
             SortIdx: 900,
@@ -143,7 +142,7 @@ public sealed class AssistantModelCatalogIntegrationTests : IDisposable
         Assert.NotNull(provider);
         // 端点在**供应商**上：再加一个模型时不必重复填它
         Assert.Equal("https://api.integration.test/v1", provider.BaseUrl);
-        Assert.Equal("EOS_TEST_ASSISTANT_KEY", provider.ApiKeyEnvVar);
+        Assert.True(provider.ApiKeyRequired);
 
         var model = await _catalog.GetModelAsync(modelId, token);
         Assert.NotNull(model);
@@ -249,7 +248,7 @@ public sealed class AssistantModelCatalogIntegrationTests : IDisposable
             Code: (await _catalog.GetProviderAsync(providerId, token))!.Code,
             DisplayName: "集成测试供应商",
             BaseUrl: "https://api.integration.test/v1",
-            ApiKeyEnvVar: "EOS_TEST_ASSISTANT_KEY",
+            ApiKeyRequired: true,
             TimeoutSeconds: 120,
             Enabled: false,
             SortIdx: 900,

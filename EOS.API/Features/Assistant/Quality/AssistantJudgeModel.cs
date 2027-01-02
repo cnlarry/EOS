@@ -105,7 +105,7 @@ public sealed class AssistantJudgeModel(
                     + "也没有可回落的对话当前模型。判定需要模型，因此这一步失败而不是静默跳过。");
             }
 
-            _settings = runtime.ComposeFor(active);
+            _settings = await runtime.ComposeForAsync(active, token);
             _descriptor = new AssistantModelDescriptor(
                 active.Provider.Code, active.Model.ModelCode,
                 $"{active.Provider.Code}/{active.Model.ModelCode}");

@@ -46,6 +46,9 @@ public sealed class AssistantModelDiscovery(
     /// <summary>密钥没配：发出去也只会换回一个 401，不如在这里把话说清。</summary>
     public const string NoKeyCode = "MODEL_DISCOVERY_NO_KEY";
 
+    /// <summary>密钥密文解不开（密钥环缺失或已更换）：需要管理员重新录入，而不是第一次录入。</summary>
+    public const string KeyUnreadableCode = "MODEL_DISCOVERY_KEY_UNREADABLE";
+
     /// <summary>厂商拒了这把密钥（401/403）。</summary>
     public const string KeyRejectedCode = "MODEL_DISCOVERY_KEY_REJECTED";
 
@@ -63,14 +66,21 @@ public sealed class AssistantModelDiscovery(
     {
         var authStyle = AssistantProviderCatalog.AuthStyleOf(provider.Code);
         string? apiKey = null;
-        if (authStyle != AssistantAuthStyle.None)
+        if (provider.ApiKeyRequired && authStyle != AssistantAuthStyle.None)
         {
-            apiKey = secrets.Read(provider.ApiKeyEnvVar);
+            var secret = await secrets.ReadAsync(provider.ProviderId, token);
+            if (secret.State == AssistantSecretState.Unreadable)
+            {
+                return ModelDiscoveryResult.Failure(KeyUnreadableCode,
+                    $"供应商「{provider.DisplayName}」的密钥无法解密（密钥环缺失或已更换）——"
+                    + "请在「模型与用量」里重新录入密钥后再拉取。");
+            }
+
+            apiKey = secret.Value;
             if (string.IsNullOrWhiteSpace(apiKey))
             {
                 return ModelDiscoveryResult.Failure(NoKeyCode,
-                    $"供应商「{provider.DisplayName}」的密钥还没配（环境变量 {provider.ApiKeyEnvVar} 为空）——"
-                    + "先设置密钥再来拉取。");
+                    $"供应商「{provider.DisplayName}」的密钥还没配——先在「模型与用量」里录入密钥再来拉取。");
             }
         }
 

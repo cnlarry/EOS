@@ -5,6 +5,7 @@ using EOS.API.Data.Assistant;
 using EOS.API.Features.Assistant.ModelAccess;
 using EOS.API.Features.Assistant.Parameters;
 using EOS.API.Features.Assistant.Quality;
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
@@ -21,7 +22,8 @@ namespace EOS.API.Tests;
 /// </para>
 ///
 /// <para>
-/// 前置：<c>$env:MSSQL_ERP_CONN</c> 指向业务库；3102 里已有可用的对话模型（或判官模型）且密钥环境变量生效。
+/// 前置：<c>$env:MSSQL_ERP_CONN</c> 指向业务库；3102 里已有可用的对话模型（或判官模型），
+/// 且其供应商的密钥已在「模型与用量」录入（本机存在与 EOS.API 同一份 Data Protection 密钥环）。
 /// 跑法：<c>dotnet test EOS.API.Tests/EOS.API.Tests.csproj --filter FullyQualifiedName~AssistantJudgeReplay</c>
 /// </para>
 /// </summary>
@@ -43,7 +45,7 @@ public sealed class AssistantJudgeReplay
         var resolver = new AssistantParameterResolver(
             connections, NullLogger<AssistantParameterResolver>.Instance);
         var registry = new AssistantRuntimeRegistry(
-            catalog, resolver, new EnvironmentSecretStore(), NullLogger<AssistantRuntimeRegistry>.Instance);
+            catalog, resolver, CreateSecretStore(connections), NullLogger<AssistantRuntimeRegistry>.Instance);
         await registry.RefreshAsync(CancellationToken.None);
 
         var repository = new AssistantJudgeRepository(connections);
@@ -136,24 +138,19 @@ public sealed class AssistantJudgeReplay
         }
     }
 
-    /// <summary>密钥从环境变量读（与生产同一口径：库里只存变量名）。</summary>
-    private sealed class EnvironmentSecretStore : IAssistantSecretStore
+    /// <summary>
+    /// 密钥按生产同一口径从库内密文解密（ADR-050）：与 EOS.API 共用同一个 Data Protection
+    /// 应用名与密钥环目录（appsettings 的 <c>DataProtection</c> 段）。
+    /// </summary>
+    private static IAssistantSecretStore CreateSecretStore(DbConnectionFactory connections)
     {
-        public string? Read(string? envVarName) =>
-            string.IsNullOrWhiteSpace(envVarName)
-                ? null
-                : Environment.GetEnvironmentVariable(envVarName);
-
-        public bool IsConfigured(string? envVarName) => !string.IsNullOrEmpty(Read(envVarName));
-
-        public string? MaskedTail(string? envVarName)
-        {
-            var value = Read(envVarName);
-            return string.IsNullOrEmpty(value) || value.Length <= 4 ? null : value[^4..];
-        }
-
-        // 回放只读密钥：写入口在这里没有意义，明确不做并如实返回"未写入"。
-        public (bool ProcessUpdated, bool Persisted) Write(string envVarName, string secret) => (false, false);
+        var keysDirectory = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "EOS", "DataProtection-Keys");
+        var provider = Microsoft.AspNetCore.DataProtection.DataProtectionProvider.Create(
+            new DirectoryInfo(keysDirectory),
+            builder => builder.SetApplicationName("EOS.API"));
+        return new DataProtectedSecretStore(
+            new AssistantSecretRepository(connections), provider, NullLogger<DataProtectedSecretStore>.Instance);
     }
 
     private sealed class StubHttpClientFactory : IHttpClientFactory

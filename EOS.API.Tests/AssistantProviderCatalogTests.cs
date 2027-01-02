@@ -7,7 +7,7 @@ namespace EOS.API.Tests;
 /// 预设目录（<see cref="AssistantProviderCatalog"/>）的完整性检查——**不需要数据库**。
 ///
 /// <para>
-/// 为什么值得单独测：目录是"给用户带出初值"的那份数据，一个拼错的环境变量名或一个不成立的端点，
+/// 为什么值得单独测：目录是"给用户带出初值"的那份数据，一个不成立的端点或非法默认值，
 /// 要到管理员真的点了"添加供应商"才会暴露，而那时看到的只是一个表单里的怪值。把它当成一份要交付的
 /// 数据来断言，比指望人工复核可靠。
 /// </para>
@@ -67,12 +67,8 @@ public sealed class AssistantProviderCatalogTests
 
         Assert.InRange(provider.TimeoutSeconds, 10, 3600);
 
-        // 环境变量名的形状：只允许字母/数字/下划线，且不以数字开头（与控制器里的校验同一条规则）
-        Assert.False(string.IsNullOrWhiteSpace(provider.SuggestedApiKeyEnvVar));
-        Assert.False(char.IsDigit(provider.SuggestedApiKeyEnvVar[0]));
-        Assert.All(provider.SuggestedApiKeyEnvVar, ch =>
-            Assert.True((ch >= 'A' && ch <= 'Z') || (ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9') || ch == '_',
-                $"{code} 的环境变量名里有非法字符：{ch}"));
+        // 认证头样式只能是目录定义的三种之一：界面按它决定发哪种头
+        Assert.True(Enum.IsDefined(provider.AuthStyle));
     }
 
     [Fact]

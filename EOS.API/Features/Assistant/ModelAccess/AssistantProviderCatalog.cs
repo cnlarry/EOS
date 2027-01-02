@@ -101,7 +101,7 @@ public enum AssistantModelProtocol
 }
 
 /// <summary>
-/// 预设供应商：一个接入点（端点 + 认证头样式 + 密钥环境变量名 + 默认超时 + 协议）及其可用模型清单。
+/// 预设供应商：一个接入点（端点 + 认证头样式 + 默认超时 + 协议）及其可用模型清单。
 ///
 /// <para>
 /// 界面上的用法是：选一个供应商 → 带出端点与它的模型清单 → 勾选要启用的模型批量落库。
@@ -118,7 +118,6 @@ public sealed record AssistantProviderPreset(
     string Code,
     string DisplayName,
     string BaseUrl,
-    string SuggestedApiKeyEnvVar,
     int TimeoutSeconds,
     IReadOnlyList<AssistantModelPreset> Models,
     string? Remark = null,
@@ -165,7 +164,6 @@ public static class AssistantProviderCatalog
             Code: "deepseek",
             DisplayName: "DeepSeek 开放平台",
             BaseUrl: "https://api.deepseek.com",
-            SuggestedApiKeyEnvVar: "EOS_ASSISTANT_KEY_DEEPSEEK",
             TimeoutSeconds: 300,
             // 官方文档的模型页列了思考模式 / 工具调用 / Responses API / 视觉等能力，**没有嵌入端点**；
             // 列出模型页则确有（除标识外还返回窗口、最大输出、模态与 effort 等级）
@@ -184,7 +182,6 @@ public static class AssistantProviderCatalog
             Code: "openai",
             DisplayName: "OpenAI",
             BaseUrl: "https://api.openai.com/v1",
-            SuggestedApiKeyEnvVar: "EOS_ASSISTANT_KEY_OPENAI",
             TimeoutSeconds: 300,
             Embedding: AssistantCapability.Supported,
             ModelListing: AssistantCapability.Supported,
@@ -207,7 +204,6 @@ public static class AssistantProviderCatalog
             Code: "dashscope",
             DisplayName: "阿里云百炼（通义千问）",
             BaseUrl: "https://dashscope.aliyuncs.com/compatible-mode/v1",
-            SuggestedApiKeyEnvVar: "EOS_ASSISTANT_KEY_DASHSCOPE",
             TimeoutSeconds: 300,
             Embedding: AssistantCapability.Supported,
             // 核过的上限：v3/v4 每次 10 条（qwen3.7 系列 20 条）——取小的那个
@@ -230,7 +226,6 @@ public static class AssistantProviderCatalog
             Code: "zhipu",
             DisplayName: "智谱 AI",
             BaseUrl: "https://open.bigmodel.cn/api/paas/v4",
-            SuggestedApiKeyEnvVar: "EOS_ASSISTANT_KEY_ZHIPU",
             TimeoutSeconds: 300,
             Embedding: AssistantCapability.Supported,
             // 核过的上限：嵌入每次 ≤64 条且单条 ≤3072 token
@@ -252,7 +247,6 @@ public static class AssistantProviderCatalog
             Code: "moonshot",
             DisplayName: "月之暗面（Kimi）",
             BaseUrl: "https://api.moonshot.cn/v1",
-            SuggestedApiKeyEnvVar: "EOS_ASSISTANT_KEY_MOONSHOT",
             TimeoutSeconds: 300,
             // 官方文档里有"列出模型"页，但没有嵌入端点。
             // 注意：第三方 API 目录站点声称它有 embeddings，那类目录是自动生成的，**不可采信**——
@@ -268,7 +262,6 @@ public static class AssistantProviderCatalog
             Code: "xiaomi",
             DisplayName: "小米 MiMo 开放平台",
             BaseUrl: "https://api.xiaomimimo.com/v1",
-            SuggestedApiKeyEnvVar: "EOS_ASSISTANT_KEY_XIAOMI",
             TimeoutSeconds: 300,
             // 这家最能说明"认证头也是数据"：curl 示例用的是 `api-key` 头，不是 Authorization: Bearer。
             AuthStyle: AssistantAuthStyle.ApiKeyHeader,
@@ -289,14 +282,13 @@ public static class AssistantProviderCatalog
             // **刻意留空**：自定义厂商没有已知端点。填一个像模像样的假地址比留空更危险——
             // 留空会被控制器的"端点不能为空"当场拦下，假地址则有可能被人一路保存下去。
             BaseUrl: string.Empty,
-            SuggestedApiKeyEnvVar: "EOS_ASSISTANT_KEY_CUSTOM",
             TimeoutSeconds: 300,
             // 自定义端点按最主流的形态假设：Bearer + 有对话 + 有没有嵌入不知道。
             // 假设成"没有嵌入"会挡住正当用法；假设成"有"会让界面给出不存在的承诺——所以是 Unknown。
             AuthStyle: AssistantAuthStyle.Bearer,
             Embedding: AssistantCapability.Unknown,
             Remark: "端点、模型名与参数都由你自己填；有嵌入端点的自建服务也走这一项（认证头样式固定为 Bearer，"
-                + "密钥环境变量名留空即不带凭据）。",
+                + "不需要凭据时在供应商上关掉「需要密钥」）。",
             Models: []),
     ];
 

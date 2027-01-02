@@ -278,7 +278,7 @@ public sealed class AssistantController(
                     await WriteEventAsync(writer, "done", new
                     {
                         message = done.Message,
-                        toolCalls = done.ToolCalls?.Select(t => new { name = t.Name, digest = t.ResultDigest }),
+                        toolCalls = done.ToolCalls?.Select(t => new { name = t.Name, digest = t.ResultDigest, arguments = t.ArgumentsJson }),
                         drafts = done.Drafts,
                         finishReason = done.FinishReason,
                     }, token);

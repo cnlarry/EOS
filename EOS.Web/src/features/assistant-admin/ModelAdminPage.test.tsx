@@ -55,8 +55,8 @@ function providerRow(overrides: Partial<Record<string, unknown>> = {}) {
     code: 'deepseek',
     displayName: 'DeepSeek 开放平台',
     baseUrl: 'https://api.deepseek.com',
-    apiKeyEnvVar: 'EOS_ASSISTANT_KEY_DEEPSEEK',
-    apiKeyConfigured: true,
+    apiKeyRequired: true,
+    apiKeyState: 'CONFIGURED',
     apiKeyMaskedTail: '****abcd',
     timeoutSeconds: 300,
     enabled: true,
@@ -74,7 +74,6 @@ function secondProviderRow(overrides: Partial<Record<string, unknown>> = {}) {
     code: 'dashscope',
     displayName: '阿里云百炼（通义千问）',
     baseUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1',
-    apiKeyEnvVar: 'EOS_ASSISTANT_KEY_DASHSCOPE',
     apiKeyMaskedTail: '****wxyz',
     models: [modelRow({
       modelId: 31, providerId: 2, modelCode: 'qwen-max', displayName: '通义千问 Max', isActive: false,
@@ -222,9 +221,11 @@ function installFetchMock(options: {
 
     if (url.includes('/admin/assistant/providers') && method === 'PUT' && url.includes('/key')) {
       return jsonResponse({
-        envVar: 'EOS_ASSISTANT_KEY_DEEPSEEK', configured: true, maskedTail: '****wxyz',
-        processUpdated: true, persisted: true,
+        providerId: 1, apiKeyState: 'CONFIGURED', configured: true, maskedTail: '****wxyz',
       })
+    }
+    if (url.includes('/admin/assistant/providers') && method === 'DELETE' && url.includes('/key')) {
+      return new Response(null, { status: 204 })
     }
     if (url.includes('/admin/assistant/providers') && method === 'POST') {
       return jsonResponse({ providerId: 2, modelsCreated: 2 })
@@ -271,7 +272,7 @@ function installFetchMock(options: {
       return jsonResponse(options.presets ?? [
         {
           code: 'deepseek', displayName: 'DeepSeek 开放平台', baseUrl: 'https://api.deepseek.com',
-          suggestedApiKeyEnvVar: 'EOS_ASSISTANT_KEY_DEEPSEEK', timeoutSeconds: 300, remark: null,
+          timeoutSeconds: 300, remark: null,
           authStyle: 'Bearer', embedding: options.presetEmbedding ?? 'Unsupported', modelListing: 'Supported',
           models: [
             {
@@ -377,7 +378,7 @@ describe('ModelAdminPage', () => {
 
     expect(await screen.findByText('按模型（近 30 天）')).toBeInTheDocument()
     // 页签是**条件渲染**而不是藏起来：切走之后供应商表不在文档里（藏起来会留一堆隐藏的可访问名）
-    expect(screen.queryByText('EOS_ASSISTANT_KEY_DEEPSEEK')).toBeNull()
+    expect(screen.queryByText('DeepSeek 开放平台')).toBeNull()
   })
 
   it('供应商表（主表）：端点 / 密钥状态 / 默认超时都摆出来', async () => {
@@ -388,7 +389,6 @@ describe('ModelAdminPage', () => {
 
     // 端点在**供应商**级：加第二个模型不必重复填它
     expect(within(row).getByText('https://api.deepseek.com')).toBeInTheDocument()
-    expect(within(row).getByText('EOS_ASSISTANT_KEY_DEEPSEEK')).toBeInTheDocument()
     expect(within(row).getByText(/已配置 \*\*\*\*abcd/)).toBeInTheDocument()
     expect(within(row).getByText('300 秒')).toBeInTheDocument()
     // "当前对话"是供应商级的徽标（真正"当前"的是它名下那条模型）
@@ -474,13 +474,13 @@ describe('ModelAdminPage', () => {
 
   it('标题行不重复用途状态：当前模型只由表里的「当前」徽标标出', async () => {
     installFetchMock({
-      providers: [providerRow({ apiKeyConfigured: false, apiKeyMaskedTail: null })],
+      providers: [providerRow({ apiKeyState: 'MISSING', apiKeyMaskedTail: null })],
       current: null,
     })
 
     renderPage()
 
-    await screen.findByText('EOS_ASSISTANT_KEY_DEEPSEEK')
+    await screen.findByText('DeepSeek 开放平台')
     // 标题行只有标题：配没配由表里看得出来（有「当前」徽标就是配了），
     // 同一件事在两个地方各说一遍，读的人还得核对两处结论是否一致
     expect(screen.queryByText(/对话：/)).toBeNull()
@@ -490,6 +490,17 @@ describe('ModelAdminPage', () => {
     expect(screen.getByText('未配置')).toBeInTheDocument()
     // 横幅同样没有：提醒夹在页签与表格之间会把两者割开
     expect(screen.queryAllByRole('alert')).toHaveLength(0)
+  })
+
+  it('密钥密文解不开时单独说清是重新录入，而不是当成"未配置"', async () => {
+    installFetchMock({
+      providers: [providerRow({ apiKeyState: 'UNREADABLE', apiKeyMaskedTail: null })],
+    })
+
+    renderPage()
+
+    expect(await screen.findByText('密钥无法解密（请重新录入）')).toBeInTheDocument()
+    expect(screen.queryByText('未配置')).toBeNull()
   })
 
   it('当前模型在表里标「当前」：对话有、嵌入没有时两者各看得出来', async () => {
@@ -523,10 +534,10 @@ describe('ModelAdminPage', () => {
     fireEvent.click(await screen.findByRole('button', { name: /添加供应商/ }))
     expect(await screen.findByLabelText('预设供应商')).toBeInTheDocument()
 
-    // 预设带出端点与建议的环境变量名——这是"预设"的意义。
+    // 预设带出端点与可用模型——这是"预设"的意义。
     // 用 waitFor：回填发生在 effect 里，比"下拉框出现"晚一帧，直接断言会撞上竞态
     await waitFor(() => expect(screen.getByLabelText('端点')).toHaveValue('https://api.deepseek.com'))
-    expect(screen.getByLabelText('密钥环境变量名')).toHaveValue('EOS_ASSISTANT_KEY_DEEPSEEK')
+    expect(screen.getByLabelText('需要密钥')).toBeChecked()
     // 目录里这家的型号默认全勾上（含嵌入那条，它带着维度）
     expect(screen.getByLabelText('deepseek-chat')).toBeChecked()
     expect(screen.getByLabelText('deepseek-reasoner')).toBeChecked()
@@ -543,8 +554,10 @@ describe('ModelAdminPage', () => {
     // 嵌入型号的维度也是目录带来的：不带它，落库的行等于"尺寸待定"
     expect(posted.models.find((item: { modelCode: string }) => item.modelCode === 'text-embedding-v4').dimension)
       .toBe(1024)
-    // 密钥不在这个 body 里：密钥只能走单独的「设置密钥」那条路，那条路不进库
+    // 密钥不在这个 body 里：密钥只能走单独的「密钥」那条路，那条路只写不读
     expect(Object.keys(posted)).not.toContain('apiKey')
+    expect(Object.keys(posted)).not.toContain('apiKeyEnvVar')
+    expect(posted.apiKeyRequired).toBe(true)
     expect(Object.keys(posted.models[0])).not.toContain('apiKey')
   })
 
@@ -557,7 +570,7 @@ describe('ModelAdminPage', () => {
     await screen.findByText('DeepSeek 开放平台')
     fireEvent.click(within(rowOf('DeepSeek 开放平台')).getByRole('button', { name: '密钥' }))
     expect(await screen.findByLabelText('密钥')).toBeInTheDocument()
-    expect(screen.getByText(/密钥不入库、也不会再显示出来/)).toBeInTheDocument()
+    expect(screen.getByText(/密钥加密后保存，不会再显示出来/)).toBeInTheDocument()
 
     fireEvent.change(screen.getByLabelText('密钥'), { target: { value: 'sk-super-secret-value' } })
     fireEvent.click(screen.getByRole('button', { name: '写入' }))
@@ -567,6 +580,20 @@ describe('ModelAdminPage', () => {
     ).toBe(true))
     await waitFor(() => expect(screen.queryByLabelText('密钥')).toBeNull())
     expect(document.body.textContent).not.toContain('sk-super-secret-value')
+  })
+
+  it('清除密钥只删密文行（DELETE /providers/{id}/key），供应商配置不动', async () => {
+    const harness = installFetchMock()
+    vi.spyOn(window, 'confirm').mockReturnValue(true)
+
+    renderPage()
+    await screen.findByText('DeepSeek 开放平台')
+    fireEvent.click(within(rowOf('DeepSeek 开放平台')).getByRole('button', { name: '密钥' }))
+    fireEvent.click(await screen.findByRole('button', { name: '清除密钥' }))
+
+    await waitFor(() => expect(
+      harness.calls.some(call => call.method === 'DELETE' && call.url.includes('/providers/1/key')),
+    ).toBe(true))
   })
 
   it('设为当前与取消当前都打各自的端点', async () => {
@@ -815,9 +842,9 @@ describe('ModelAdminPage', () => {
       && call.url.includes('kind=EMBEDDING'))).toBe(true))
   })
 
-  it('无凭据端点：变量名为空是"无需凭据"，不是"未配置"', async () => {
+  it('无凭据端点：关掉「需要密钥」是"无需凭据"，不是"未配置"', async () => {
     installFetchMock({
-      providers: [providerRow({ apiKeyEnvVar: null, apiKeyConfigured: false, apiKeyMaskedTail: null })],
+      providers: [providerRow({ apiKeyRequired: false, apiKeyState: 'MISSING', apiKeyMaskedTail: null })],
     })
 
     renderPage()
@@ -825,6 +852,8 @@ describe('ModelAdminPage', () => {
     // 把合法的"无凭据端点"显示成红色"未配置"，会让管理员去找一把根本不存在的密钥
     expect(await screen.findByText('无需凭据')).toBeInTheDocument()
     expect(screen.queryByText('未配置')).toBeNull()
+    // 无需凭据时不给点「密钥」：录了也不会被用于请求
+    expect(within(rowOf('DeepSeek 开放平台')).getByRole('button', { name: '密钥' })).toBeDisabled()
   })
 
   it('配置面动作与标题同处一行：图标 + 文字（统一按钮契约），不再另起一条只有「刷新」的命令栏', async () => {

@@ -192,7 +192,6 @@ export interface AssistantProviderPreset {
   code: string
   displayName: string
   baseUrl: string
-  suggestedApiKeyEnvVar: string
   timeoutSeconds: number
   remark: string | null
   /** 认证头样式（`Bearer` / `ApiKeyHeader` / `None`）：由目录给定，客户端不写死。 */
@@ -237,15 +236,20 @@ export interface AssistantModelItem {
   dimension: number | null
 }
 
-/** 一个供应商（**接入点**）：端点 + 密钥环境变量名 + 默认超时 + 它名下的模型。 */
+/** 供应商密钥的存储状态：未配置 / 已配置（可解密） / 密文无法解密（密钥环缺失或已更换）。 */
+export type AssistantSecretState = 'MISSING' | 'CONFIGURED' | 'UNREADABLE'
+
+/** 一个供应商（**接入点**）：端点 + 是否需要密钥 + 默认超时 + 它名下的模型。 */
 export interface AssistantProviderItem {
   providerId: number
   code: string
   displayName: string
   baseUrl: string
-  apiKeyEnvVar: string
-  apiKeyConfigured: boolean
-  /** 形如 `****abcd`；未配置时为 null。密钥本体永远不会下发。 */
+  /** false = 无凭据端点（请求不带认证头）。 */
+  apiKeyRequired: boolean
+  /** 密钥状态；密钥明文与密文都不会下发。 */
+  apiKeyState: AssistantSecretState
+  /** 形如 `****abcd`；未配置或无法解密时为 null。 */
   apiKeyMaskedTail: string | null
   timeoutSeconds: number
   enabled: boolean
@@ -333,7 +337,8 @@ export interface AssistantProviderWriteInput {
   code: string
   displayName: string
   baseUrl: string
-  apiKeyEnvVar: string
+  /** 是否需要密钥（false = 不需要凭据，请求不带认证头）。 */
+  apiKeyRequired: boolean
   timeoutSeconds: number
   enabled: boolean
   sortIdx: number
@@ -369,18 +374,21 @@ export function updateProvider(providerId: number, input: AssistantProviderWrite
 }
 
 /**
- * 写入**供应商**的密钥：服务端把它写进环境变量（进程级立即生效 + 用户级持久化），
- * **数据库里只留变量名**。返回值里的 `persisted` 为假表示只有本次进程生效
- * （受限账户 / 平台不支持用户级写入），界面要如实提示"重启后需重设"。
+ * 写入**供应商**的密钥：服务端加密后存入数据库（`ASSISTANT_PROVIDER_SECRET`，ADR-050），
+ * 立即生效、无需重启；界面只拿回状态与掩码末四位（明文永不回显）。
  */
 export function setProviderKey(providerId: number, apiKey: string) {
   return apiClient.put<{
-    envVar: string
+    providerId: number
+    apiKeyState: AssistantSecretState
     configured: boolean
     maskedTail: string | null
-    processUpdated: boolean
-    persisted: boolean
   }>(`/admin/assistant/providers/${providerId}/key`, { apiKey })
+}
+
+/** 清除供应商密钥：只删密文行，供应商与模型配置不动。 */
+export function clearProviderKey(providerId: number) {
+  return apiClient.delete<void>(`/admin/assistant/providers/${providerId}/key`)
 }
 
 /** 删除供应商。**名下还有模型时服务端会拒绝**（级联会一次带走整家配置）。 */
