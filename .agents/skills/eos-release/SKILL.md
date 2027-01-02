@@ -5,7 +5,7 @@ description: EOS 发布流程（唯一发布技能）。当用户说「发布一
 
 # EOS 发布一个新版本
 
-> **本技能是 EOS 唯一的发布流程**。原 `eos-publish`（双仓快照）已退役并删除，不要再从 git 历史里
+> **本技能是 EOS 唯一的发布流程**（普通分支推送不涉及发布时走 `eos-push` 技能）。原 `eos-publish`（双仓快照）已退役并删除，不要再从 git 历史里
 > 复活那套机制。权威规则见 [`docs/decisions/ADR-026-版本管理与发布流程.md`](../../../docs/decisions/ADR-026-版本管理与发布流程.md)，
 > 可执行脚本见 [`scripts/release.ps1`](../../../scripts/release.ps1)。
 
